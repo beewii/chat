@@ -219,7 +219,10 @@ one regenerated, and render as sanitized Markdown.
 - Markdown with goldmark and bluemonday; copy button; a reload during a reply
   rejoins it.
 - `assets/js/chat.js` for the composer; every action works without
-  JavaScript.
+  JavaScript. Sending a message stores it and redirects at once; without
+  JavaScript the conversation page refreshes while the reply is pending,
+  since slice 3 holds the POST for the whole generation, longer than common
+  reverse proxy timeouts.
 - Check: stream, stop, cancel and regenerate tests; CSP unchanged.
 
 ## Slice 5: history (1.5 days)

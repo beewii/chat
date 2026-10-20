@@ -76,7 +76,9 @@
 // the reply timeout. A pending reply whose generation vanished can be resumed
 // from the conversation. Gateway trouble degrades the pages without failing
 // them: a member keeps reading conversations and drafts are given back.
-// Message content is rendered as escaped text and never logged.
+// Message content is rendered as escaped text and never logged. Every rendered
+// page and fragment is sent with Cache-Control: no-store, since conversations
+// and their titles appear in them.
 //
 // Presentation-only validation stays in this adapter. Product rules and use
 // case orchestration belong to their core context and are reached through

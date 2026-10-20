@@ -48,7 +48,7 @@ type storedConversation struct {
 	conversation domain.Conversation
 	owner        domain.Owner
 	messages     []domain.Message
-	claimed      map[int64]bool
+	claimed      map[int64]string
 }
 
 // fakeStore keeps the store contract in memory.
@@ -79,7 +79,7 @@ func (s *fakeStore) CreateConversation(_ context.Context, owner domain.Owner, co
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	id := fmt.Sprintf("conversation-%d", len(s.conversations)+1)
-	stored := &storedConversation{conversation: domain.Conversation{ID: id, Title: conversation.Title, Model: conversation.Model}, owner: owner, claimed: map[int64]bool{}}
+	stored := &storedConversation{conversation: domain.Conversation{ID: id, Title: conversation.Title, Model: conversation.Model}, owner: owner, claimed: map[int64]string{}}
 	s.conversations[id] = stored
 	s.add(stored, domain.RoleUser, domain.StatusComplete, content)
 	return stored.conversation, s.add(stored, domain.RoleAssistant, domain.StatusPending, ""), nil
@@ -101,24 +101,27 @@ func (s *fakeStore) SubmitMessage(_ context.Context, owner domain.Owner, convers
 	return s.add(stored, domain.RoleAssistant, domain.StatusPending, ""), nil
 }
 
-func (s *fakeStore) ClaimReply(_ context.Context, owner domain.Owner, conversationID string, replyID int64, _ time.Duration) (domain.Conversation, []domain.Message, bool, error) {
+func (s *fakeStore) ClaimReply(_ context.Context, owner domain.Owner, conversationID string, replyID int64, _ time.Duration) (domain.Conversation, []domain.Message, string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	stored, err := s.owned(owner, conversationID)
 	if err != nil {
-		return domain.Conversation{}, nil, false, err
+		return domain.Conversation{}, nil, "", err
 	}
 	for _, message := range stored.messages {
 		if message.ID == replyID && message.Role == domain.RoleAssistant {
-			claimed := message.Status == domain.StatusPending && !stored.claimed[replyID]
-			stored.claimed[replyID] = true
-			return stored.conversation, append([]domain.Message(nil), stored.messages...), claimed, nil
+			token := ""
+			if message.Status == domain.StatusPending && stored.claimed[replyID] == "" {
+				token = fmt.Sprintf("claim-%d", replyID)
+				stored.claimed[replyID] = token
+			}
+			return stored.conversation, append([]domain.Message(nil), stored.messages...), token, nil
 		}
 	}
-	return domain.Conversation{}, nil, false, domain.ErrNotFound
+	return domain.Conversation{}, nil, "", domain.ErrNotFound
 }
 
-func (s *fakeStore) FinishReply(_ context.Context, owner domain.Owner, conversationID string, replyID int64, reply domain.Reply) (domain.Message, error) {
+func (s *fakeStore) FinishReply(_ context.Context, owner domain.Owner, conversationID string, replyID int64, token string, reply domain.Reply) (domain.Message, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	stored, err := s.owned(owner, conversationID)
@@ -127,7 +130,8 @@ func (s *fakeStore) FinishReply(_ context.Context, owner domain.Owner, conversat
 	}
 	for i, message := range stored.messages {
 		if message.ID == replyID {
-			if message.Status == domain.StatusPending {
+			if message.Status == domain.StatusPending && stored.claimed[replyID] == token {
+				delete(stored.claimed, replyID)
 				message.Status, message.Failure, message.Content = reply.Status, reply.Failure, reply.Content
 				stored.messages[i] = message
 			}

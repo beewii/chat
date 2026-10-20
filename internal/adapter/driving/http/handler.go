@@ -324,8 +324,13 @@ func writeHealth(w http.ResponseWriter, status int, state string) {
 	w.WriteHeader(status)
 	_, _ = fmt.Fprintf(w, `{"status":%q}`+"\n", state)
 }
+
+// render writes a page or fragment. Pages carry conversations, member lists
+// and the sidebar's conversation titles, so no browser or proxy keeps them:
+// after sign-out, Back reloads from the server.
 func (h *handler) render(w http.ResponseWriter, r *http.Request, status int, component templ.Component) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
 	if err := component.Render(appcomponents.WithBrand(r.Context(), h.brand), w); err != nil {
 		h.logger.ErrorContext(r.Context(), "render response", "error", err)

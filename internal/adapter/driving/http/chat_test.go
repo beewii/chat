@@ -31,7 +31,7 @@ type memoryConversation struct {
 	conversation chatdomain.Conversation
 	owner        chatdomain.Owner
 	messages     []chatdomain.Message
-	claimed      map[int64]bool
+	claimed      map[int64]string
 }
 
 func (s *memoryChatStore) find(owner chatdomain.Owner, id string) (*memoryConversation, error) {
@@ -55,7 +55,7 @@ func (s *memoryChatStore) turn(stored *memoryConversation, content string) chatd
 func (s *memoryChatStore) CreateConversation(_ context.Context, owner chatdomain.Owner, conversation chatdomain.NewConversation, content string) (chatdomain.Conversation, chatdomain.Message, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	stored := &memoryConversation{conversation: chatdomain.Conversation{ID: fmt.Sprintf("00000000-0000-0000-0000-%012d", len(s.conversations)+1), Title: conversation.Title, Model: conversation.Model}, owner: owner, claimed: map[int64]bool{}}
+	stored := &memoryConversation{conversation: chatdomain.Conversation{ID: fmt.Sprintf("00000000-0000-0000-0000-%012d", len(s.conversations)+1), Title: conversation.Title, Model: conversation.Model}, owner: owner, claimed: map[int64]string{}}
 	s.conversations = append([]*memoryConversation{stored}, s.conversations...)
 	reply := s.turn(stored, content)
 	return stored.conversation, reply, nil
@@ -74,24 +74,27 @@ func (s *memoryChatStore) SubmitMessage(_ context.Context, owner chatdomain.Owne
 	return s.turn(stored, content), nil
 }
 
-func (s *memoryChatStore) ClaimReply(_ context.Context, owner chatdomain.Owner, conversationID string, replyID int64, _ time.Duration) (chatdomain.Conversation, []chatdomain.Message, bool, error) {
+func (s *memoryChatStore) ClaimReply(_ context.Context, owner chatdomain.Owner, conversationID string, replyID int64, _ time.Duration) (chatdomain.Conversation, []chatdomain.Message, string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	stored, err := s.find(owner, conversationID)
 	if err != nil {
-		return chatdomain.Conversation{}, nil, false, err
+		return chatdomain.Conversation{}, nil, "", err
 	}
 	for _, message := range stored.messages {
 		if message.ID == replyID && message.Role == chatdomain.RoleAssistant {
-			claimed := message.Status == chatdomain.StatusPending && !stored.claimed[replyID]
-			stored.claimed[replyID] = true
-			return stored.conversation, append([]chatdomain.Message(nil), stored.messages...), claimed, nil
+			token := ""
+			if message.Status == chatdomain.StatusPending && stored.claimed[replyID] == "" {
+				token = fmt.Sprintf("claim-%d", replyID)
+				stored.claimed[replyID] = token
+			}
+			return stored.conversation, append([]chatdomain.Message(nil), stored.messages...), token, nil
 		}
 	}
-	return chatdomain.Conversation{}, nil, false, chatdomain.ErrNotFound
+	return chatdomain.Conversation{}, nil, "", chatdomain.ErrNotFound
 }
 
-func (s *memoryChatStore) FinishReply(_ context.Context, owner chatdomain.Owner, conversationID string, replyID int64, reply chatdomain.Reply) (chatdomain.Message, error) {
+func (s *memoryChatStore) FinishReply(_ context.Context, owner chatdomain.Owner, conversationID string, replyID int64, token string, reply chatdomain.Reply) (chatdomain.Message, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	stored, err := s.find(owner, conversationID)
@@ -100,7 +103,8 @@ func (s *memoryChatStore) FinishReply(_ context.Context, owner chatdomain.Owner,
 	}
 	for i, message := range stored.messages {
 		if message.ID == replyID {
-			if message.Status == chatdomain.StatusPending {
+			if message.Status == chatdomain.StatusPending && stored.claimed[replyID] == token {
+				delete(stored.claimed, replyID)
 				message.Status, message.Failure, message.Content = reply.Status, reply.Failure, reply.Content
 				stored.messages[i] = message
 			}
@@ -252,6 +256,14 @@ func TestNewChatOffersTheGatewayModels(t *testing.T) {
 func TestConversationGetsItsReplyAndKeepsItsHistory(t *testing.T) {
 	f := newChatFixture(t)
 	path := f.start(t, "Bonjour <b>le</b> monde")
+	for _, htmx := range []bool{false, true} {
+		if cache := pageRequest(t, f.handler, path, htmx).Header().Get("Cache-Control"); cache != "no-store" {
+			t.Fatalf("conversation cache control (htmx=%v) = %q", htmx, cache)
+		}
+	}
+	if rec := f.post(t, path+"/messages", url.Values{"message": {""}}); rec.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("refused send cache control = %q", rec.Header().Get("Cache-Control"))
+	}
 	full, fragment := pageBodies(t, f.handler, path)
 	for _, body := range []string{full, fragment} {
 		assertContains(t, body,
@@ -416,8 +428,8 @@ func TestChatWithoutGatewaySaysSo(t *testing.T) {
 	if rec := request(t, handler, http.MethodPost, "http://demo.localhost/o/main/chat", strings.NewReader("model=a&message=b"), session()); rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("start without gateway status=%d", rec.Code)
 	}
-	if rec := pageRequest(t, handler, "/o/main/", false); rec.Code != http.StatusOK {
-		t.Fatalf("home without gateway status=%d", rec.Code)
+	if rec := pageRequest(t, handler, "/o/main/", false); rec.Code != http.StatusOK || rec.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("home without gateway status=%d cache=%q", rec.Code, rec.Header().Get("Cache-Control"))
 	}
 }
 

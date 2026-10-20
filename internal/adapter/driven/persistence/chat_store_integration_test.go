@@ -40,26 +40,34 @@ func TestChatStoreRepliesArePrivateClaimedOnceAndOrdered(t *testing.T) {
 		t.Fatalf("submit during a pending reply error = %v", err)
 	}
 
-	conversation, messages, claimed, err := store.ClaimReply(ctx, alice, first.ID, pending.ID, time.Hour)
-	if err != nil || !claimed || conversation.Model != "acme/a" || len(messages) != 2 || messages[0].Content != "Hello" {
-		t.Fatalf("ClaimReply() = %+v, %+v, %v, %v", conversation, messages, claimed, err)
+	conversation, messages, stale, err := store.ClaimReply(ctx, alice, first.ID, pending.ID, time.Hour)
+	if err != nil || stale == "" || conversation.Model != "acme/a" || len(messages) != 2 || messages[0].Content != "Hello" {
+		t.Fatalf("ClaimReply() = %+v, %+v, %q, %v", conversation, messages, stale, err)
 	}
-	if _, _, claimed, err := store.ClaimReply(ctx, alice, first.ID, pending.ID, time.Hour); err != nil || claimed {
-		t.Fatalf("second claim = %v, %v, want refused while the lease runs", claimed, err)
+	if _, _, token, err := store.ClaimReply(ctx, alice, first.ID, pending.ID, time.Hour); err != nil || token != "" {
+		t.Fatalf("second claim = %q, %v, want refused while the lease runs", token, err)
 	}
-	if _, _, claimed, err := store.ClaimReply(ctx, alice, first.ID, pending.ID, 0); err != nil || !claimed {
-		t.Fatalf("claim after the lease = %v, %v", claimed, err)
+	_, _, token, err := store.ClaimReply(ctx, alice, first.ID, pending.ID, 0)
+	if err != nil || token == "" || token == stale {
+		t.Fatalf("claim after the lease = %q, %v", token, err)
 	}
-	finished, err := store.FinishReply(ctx, alice, first.ID, pending.ID, chat.Reply{Status: chat.StatusFailed, Failure: chat.FailureContextTooLong, Content: "Half"})
+	// The generation whose lease expired no longer holds the reply.
+	if late, err := store.FinishReply(ctx, alice, first.ID, pending.ID, stale, chat.Reply{Status: chat.StatusStopped, Content: "Stale"}); err != nil || late.Status != chat.StatusPending {
+		t.Fatalf("finish with an expired claim = %+v, %v, want the reply left pending", late, err)
+	}
+	if late, err := store.FinishReply(ctx, alice, first.ID, pending.ID, "", chat.Reply{Status: chat.StatusStopped}); err != nil || late.Status != chat.StatusPending {
+		t.Fatalf("finish without the claim = %+v, %v, want the reply left pending", late, err)
+	}
+	finished, err := store.FinishReply(ctx, alice, first.ID, pending.ID, token, chat.Reply{Status: chat.StatusFailed, Failure: chat.FailureContextTooLong, Content: "Half"})
 	if err != nil || finished.Status != chat.StatusFailed || finished.Failure != chat.FailureContextTooLong || finished.Content != "Half" {
 		t.Fatalf("FinishReply() = %+v, %v", finished, err)
 	}
-	again, err := store.FinishReply(ctx, alice, first.ID, pending.ID, chat.Reply{Status: chat.StatusComplete, Content: "Late"})
+	again, err := store.FinishReply(ctx, alice, first.ID, pending.ID, token, chat.Reply{Status: chat.StatusComplete, Content: "Late"})
 	if err != nil || !reflect.DeepEqual(again, finished) {
 		t.Fatalf("finishing twice = %+v, %v, want the first final state", again, err)
 	}
-	if _, _, claimed, err := store.ClaimReply(ctx, alice, first.ID, pending.ID, 0); err != nil || claimed {
-		t.Fatalf("claim of a finished reply = %v, %v", claimed, err)
+	if _, _, token, err := store.ClaimReply(ctx, alice, first.ID, pending.ID, 0); err != nil || token != "" {
+		t.Fatalf("claim of a finished reply = %q, %v", token, err)
 	}
 
 	second, secondPending, err := store.CreateConversation(ctx, alice, chat.NewConversation{Title: "Second", Model: "acme/b"}, "Other")
@@ -70,7 +78,7 @@ func TestChatStoreRepliesArePrivateClaimedOnceAndOrdered(t *testing.T) {
 	if err != nil || next.Status != chat.StatusPending {
 		t.Fatalf("SubmitMessage() = %+v, %v", next, err)
 	}
-	if _, err := store.FinishReply(ctx, alice, first.ID, next.ID, chat.Reply{Status: chat.StatusStopped, Content: "Partial"}); err != nil {
+	if _, err := store.FinishReply(ctx, alice, first.ID, next.ID, "", chat.Reply{Status: chat.StatusStopped, Content: "Partial"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -117,7 +125,7 @@ func TestChatStoreRepliesArePrivateClaimedOnceAndOrdered(t *testing.T) {
 		if _, _, _, err := store.ClaimReply(ctx, stranger, second.ID, secondPending.ID, 0); !errors.Is(err, chat.ErrNotFound) {
 			t.Errorf("%s claim error = %v", name, err)
 		}
-		if _, err := store.FinishReply(ctx, stranger, first.ID, next.ID, chat.Reply{Status: chat.StatusStopped}); !errors.Is(err, chat.ErrNotFound) {
+		if _, err := store.FinishReply(ctx, stranger, first.ID, next.ID, "", chat.Reply{Status: chat.StatusStopped}); !errors.Is(err, chat.ErrNotFound) {
 			t.Errorf("%s finish error = %v", name, err)
 		}
 		if listed, err := store.ListConversations(ctx, stranger, 10); err != nil || len(listed) != 0 {
@@ -142,13 +150,13 @@ func TestChatStoreRepliesArePrivateClaimedOnceAndOrdered(t *testing.T) {
 	if _, _, err := store.CreateConversation(ctx, alice, chat.NewConversation{Title: strings.Repeat("t", 81), Model: "acme/a"}, "x"); err == nil || errors.Is(err, chat.ErrNotFound) {
 		t.Fatalf("oversized title error = %v", err)
 	}
-	if _, err := store.FinishReply(ctx, alice, second.ID, secondPending.ID, chat.Reply{Status: chat.StatusComplete}); err == nil {
+	if _, err := store.FinishReply(ctx, alice, second.ID, secondPending.ID, "", chat.Reply{Status: chat.StatusComplete}); err == nil {
 		t.Fatal("empty complete reply accepted")
 	}
-	if _, err := store.FinishReply(ctx, alice, second.ID, secondPending.ID, chat.Reply{Status: chat.StatusFailed}); err == nil {
+	if _, err := store.FinishReply(ctx, alice, second.ID, secondPending.ID, "", chat.Reply{Status: chat.StatusFailed}); err == nil {
 		t.Fatal("failed reply without failure kind accepted")
 	}
-	if _, err := store.FinishReply(ctx, alice, second.ID, secondPending.ID, chat.Reply{Status: chat.StatusFailed, Failure: chat.Failure("unknown")}); err == nil {
+	if _, err := store.FinishReply(ctx, alice, second.ID, secondPending.ID, "", chat.Reply{Status: chat.StatusFailed, Failure: chat.Failure("unknown")}); err == nil {
 		t.Fatal("unknown failure kind accepted")
 	}
 	if err := withTenant(ctx, app, tenant.ID, func(tx pgx.Tx) error {
@@ -220,7 +228,7 @@ func TestChatStoreFollowsMembershipLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.FinishReply(ctx, purged, conversation.ID, pending.ID, chat.Reply{Status: chat.StatusStopped}); !errors.Is(err, chat.ErrNotFound) {
+	if _, err := store.FinishReply(ctx, purged, conversation.ID, pending.ID, "", chat.Reply{Status: chat.StatusStopped}); !errors.Is(err, chat.ErrNotFound) {
 		t.Fatalf("write for a deleted member error = %v", err)
 	}
 	if err := withTenant(ctx, journalPool(t, f, "chat_app"), tenant.ID, func(tx pgx.Tx) error {

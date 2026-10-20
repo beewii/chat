@@ -79,23 +79,25 @@ func (s *ChatStore) SubmitMessage(ctx context.Context, owner domain.Owner, conve
 	return reply, nil
 }
 
-func (s *ChatStore) ClaimReply(ctx context.Context, owner domain.Owner, conversationID string, replyID int64, lease time.Duration) (domain.Conversation, []domain.Message, bool, error) {
+// ClaimReply gives each claim a new token, so a generation whose lease expired
+// cannot finish the reply once another one has taken it over.
+func (s *ChatStore) ClaimReply(ctx context.Context, owner domain.Owner, conversationID string, replyID int64, lease time.Duration) (domain.Conversation, []domain.Message, string, error) {
 	var conversation domain.Conversation
 	var messages []domain.Message
-	var claimed bool
+	var token string
 	err := withTenant(ctx, s.pool, owner.TenantID, func(tx pgx.Tx) error {
 		if err := lockConversation(ctx, tx, owner, conversationID, &conversation); err != nil {
 			return err
 		}
-		tag, err := tx.Exec(ctx, `
-			UPDATE chat_messages SET claimed_at = clock_timestamp()
+		err := tx.QueryRow(ctx, `
+			UPDATE chat_messages SET claimed_at = clock_timestamp(), claim_token = gen_random_uuid()
 			WHERE tenant_id = $1 AND conversation_id = $2 AND id = $3 AND role = 'assistant' AND status = 'pending'
-			  AND (claimed_at IS NULL OR claimed_at < clock_timestamp() - make_interval(secs => $4))`,
-			owner.TenantID, conversationID, replyID, lease.Seconds())
-		if err != nil {
+			  AND (claimed_at IS NULL OR claimed_at < clock_timestamp() - make_interval(secs => $4))
+			RETURNING claim_token::text`,
+			owner.TenantID, conversationID, replyID, lease.Seconds()).Scan(&token)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
-		claimed = tag.RowsAffected() == 1
 		if messages, err = readMessages(ctx, tx, owner.TenantID, conversationID); err != nil {
 			return err
 		}
@@ -107,26 +109,27 @@ func (s *ChatStore) ClaimReply(ctx context.Context, owner domain.Owner, conversa
 		return nil
 	})
 	if err != nil {
-		return domain.Conversation{}, nil, false, chatError("claim reply", err)
+		return domain.Conversation{}, nil, "", chatError("claim reply", err)
 	}
-	return conversation, messages, claimed, nil
+	return conversation, messages, token, nil
 }
 
-func (s *ChatStore) FinishReply(ctx context.Context, owner domain.Owner, conversationID string, replyID int64, reply domain.Reply) (domain.Message, error) {
+func (s *ChatStore) FinishReply(ctx context.Context, owner domain.Owner, conversationID string, replyID int64, token string, reply domain.Reply) (domain.Message, error) {
 	var finished domain.Message
 	err := withTenant(ctx, s.pool, owner.TenantID, func(tx pgx.Tx) error {
 		if err := lockConversation(ctx, tx, owner, conversationID, nil); err != nil {
 			return err
 		}
 		err := scanMessage(tx.QueryRow(ctx, `
-			UPDATE chat_messages SET status = $4, failure = NULLIF($5, ''), content = $6, claimed_at = NULL
+			UPDATE chat_messages SET status = $5, failure = NULLIF($6, ''), content = $7, claimed_at = NULL, claim_token = NULL
 			WHERE tenant_id = $1 AND conversation_id = $2 AND id = $3 AND role = 'assistant' AND status = 'pending'
+			  AND claim_token IS NOT DISTINCT FROM NULLIF($4, '')::uuid
 			RETURNING `+messageColumns,
-			owner.TenantID, conversationID, replyID, string(reply.Status), string(reply.Failure), reply.Content), &finished)
+			owner.TenantID, conversationID, replyID, token, string(reply.Status), string(reply.Failure), reply.Content), &finished)
 		if !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
-		// Already finished by another generation: report it as is.
+		// Finished or claimed by another generation: report it as is.
 		return scanMessage(tx.QueryRow(ctx, `
 			SELECT `+messageColumns+` FROM chat_messages
 			WHERE tenant_id = $1 AND conversation_id = $2 AND id = $3 AND role = 'assistant'`,

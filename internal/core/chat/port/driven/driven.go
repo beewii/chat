@@ -31,12 +31,14 @@ type ConversationStore interface {
 	// pending.
 	SubmitMessage(ctx context.Context, owner domain.Owner, conversationID, content string) (domain.Message, error)
 	// ClaimReply claims a pending reply unclaimed for at least lease and
-	// returns the conversation with all its messages. claimed is false when
-	// the reply is finished or claimed by another generation.
-	ClaimReply(ctx context.Context, owner domain.Owner, conversationID string, replyID int64, lease time.Duration) (conversation domain.Conversation, messages []domain.Message, claimed bool, err error)
-	// FinishReply sets the final state of a pending reply and returns it. A
-	// reply that is no longer pending is returned unchanged.
-	FinishReply(ctx context.Context, owner domain.Owner, conversationID string, replyID int64, reply domain.Reply) (domain.Message, error)
+	// returns the conversation with all its messages, and the claim token
+	// that finishes the reply. token is empty when the reply is finished or
+	// claimed by another generation.
+	ClaimReply(ctx context.Context, owner domain.Owner, conversationID string, replyID int64, lease time.Duration) (conversation domain.Conversation, messages []domain.Message, token string, err error)
+	// FinishReply sets the final state of a pending reply still held by token
+	// and returns it. A reply that is no longer pending, or that another
+	// generation claimed since, is returned unchanged.
+	FinishReply(ctx context.Context, owner domain.Owner, conversationID string, replyID int64, token string, reply domain.Reply) (domain.Message, error)
 	Conversation(ctx context.Context, owner domain.Owner, conversationID string) (domain.Conversation, []domain.Message, error)
 	// ListConversations returns the most recently active conversations
 	// first.

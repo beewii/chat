@@ -127,11 +127,11 @@ func (s *Service) SendMessage(ctx context.Context, owner domain.Owner, conversat
 // onDelta error ends the reply as stopped with its partial content. A reply
 // that another generation claimed is awaited briefly and returned as found.
 func (s *Service) GenerateReply(ctx context.Context, owner domain.Owner, conversationID string, replyID int64, onDelta func(string) error) (domain.Message, error) {
-	conversation, messages, claimed, err := s.store.ClaimReply(ctx, owner, conversationID, replyID, replyLease)
+	conversation, messages, token, err := s.store.ClaimReply(ctx, owner, conversationID, replyID, replyLease)
 	if err != nil {
 		return domain.Message{}, fmt.Errorf("claim reply: %w", err)
 	}
-	if !claimed {
+	if token == "" {
 		return s.awaitReply(ctx, owner, conversationID, replyID, messages)
 	}
 
@@ -169,7 +169,7 @@ func (s *Service) GenerateReply(ctx context.Context, owner domain.Owner, convers
 	// The caller may be gone; the final state is stored regardless.
 	finishCtx, cancelFinish := context.WithTimeout(context.WithoutCancel(ctx), finishTimeout)
 	defer cancelFinish()
-	final, err := s.store.FinishReply(finishCtx, owner, conversationID, replyID, reply)
+	final, err := s.store.FinishReply(finishCtx, owner, conversationID, replyID, token, reply)
 	if err != nil {
 		return domain.Message{}, fmt.Errorf("finish reply: %w", err)
 	}

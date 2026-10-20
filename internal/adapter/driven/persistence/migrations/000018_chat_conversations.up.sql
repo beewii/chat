@@ -31,6 +31,8 @@ CREATE TABLE chat_messages (
     failure         text CHECK (failure IN ('unavailable', 'rejected', 'rate_limited', 'model_unavailable', 'context_too_long')),
     content         text NOT NULL,
     claimed_at      timestamptz,
+    -- Each claim gets a new token; only its holder finishes the reply.
+    claim_token     uuid,
     created_at      timestamptz NOT NULL DEFAULT clock_timestamp(),
     FOREIGN KEY (tenant_id, conversation_id) REFERENCES chat_conversations (tenant_id, id) ON DELETE CASCADE,
     CONSTRAINT chat_messages_state_check CHECK (
@@ -39,7 +41,9 @@ CREATE TABLE chat_messages (
         OR (status = 'stopped' AND role = 'assistant' AND failure IS NULL AND octet_length(content) <= 1048576)
         OR (status = 'pending' AND role = 'assistant' AND failure IS NULL AND content = '')
     ),
-    CONSTRAINT chat_messages_claim_check CHECK (claimed_at IS NULL OR status = 'pending')
+    CONSTRAINT chat_messages_claim_check CHECK (
+        (claimed_at IS NULL) = (claim_token IS NULL) AND (claimed_at IS NULL OR status = 'pending')
+    )
 );
 CREATE INDEX chat_messages_conversation_idx ON chat_messages (tenant_id, conversation_id, id);
 -- One reply at a time per conversation.
