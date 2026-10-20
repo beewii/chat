@@ -7,10 +7,13 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/beewii/chat/internal/config"
 )
 
 type testAddr string
@@ -67,5 +70,15 @@ func TestRunServersGracefullyStopsAllOnCancellation(t *testing.T) {
 		default:
 			t.Fatal("listener remained open")
 		}
+	}
+}
+
+// The brand is loaded before the database pool opens, so a bad file stops
+// serve with a brand error and nothing else to unwind.
+func TestServeRefusesAnInvalidBrandBeforeOpeningAnything(t *testing.T) {
+	cfg := config.Config{BrandName: "Chat", BrandLogoFile: filepath.Join(t.TempDir(), "missing.svg"), DatabaseURL: "postgres://unreachable.invalid:1/chat"}
+	err := serve(context.Background(), cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), BuildInfo{})
+	if err == nil || !strings.Contains(err.Error(), "load brand") {
+		t.Fatalf("serve error = %v", err)
 	}
 }

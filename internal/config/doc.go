@@ -25,6 +25,11 @@
 // configuration accepts but the resolver rejects is a startup that looks
 // healthy and serves nothing. Keep this the only core dependency here; anything
 // beyond validation helpers belongs in an adapter.
+// Brand values are text and paths only: BrandName is 1 to 40 characters and
+// BrandTagline at most 60, both without surrounding spaces or control
+// characters; brand file paths follow the WebhookCAFile rule. The HTTP adapter
+// reads and validates the files when the server starts. SourceURL must be
+// https.
 // DeletionRetention defaults to 30 days (one second through ten years); it is
 // persisted when deletion is scheduled. PurgePollInterval defaults to one minute
 // (one second through one hour). Expiry alone never authorizes a purge.

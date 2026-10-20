@@ -30,6 +30,7 @@ templ AppShell(shell Shell) {
 			}
 			@sidebar.Footer(sidebar.FooterProps{Class: "relative gap-0 border-t border-border px-2.5 pt-2 pb-2.5"}) {
 				@accountMenu(shell)
+				@SourceNotice("px-2 pt-1.5")
 			}
 		}
 		@sidebar.Inset(sidebar.InsetProps{ID: "contenu", Class: "min-h-0 min-w-0 overflow-hidden bg-background"}) {
@@ -39,6 +40,7 @@ templ AppShell(shell Shell) {
 			<noscript>
 				<nav aria-label="Navigation sans JavaScript" class={ "border-b border-border", templ.KV("md:hidden", !shell.Collapsed) }>
 					@accountFallback(shell)
+					@SourceNotice("px-4 pb-2")
 				</nav>
 			</noscript>
 			{ children... }
@@ -62,7 +64,6 @@ templ LiveRegions() {
 templ sidebarBrand() {
 	<div class="flex items-center gap-2.5 pt-3 pr-2.5 pb-2 pl-4">
 		@BrandName()
-		<span class="flex-1"></span>
 		@button.Button(button.Props{Variant: button.VariantGhost, Class: iconButton + " max-md:hidden", Attributes: templ.Attributes{"aria-label": "Masquer la barre latérale", "title": "Masquer la barre latérale", "data-templ-sidebar-trigger": SidebarID}}) {
 			@icon.PanelLeftClose(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
 		}
@@ -72,9 +73,34 @@ templ sidebarBrand() {
 	</div>
 }
 
-// BrandName is the product name shown in every shell.
+// BrandName shows the configured brand: its logo, which is decorative since
+// the name follows it, the name and the optional tagline. The text takes the
+// remaining width and wraps anywhere, so a long configured name never pushes
+// the controls next to it out of view.
 templ BrandName() {
-	<span class="font-brand text-[17px] leading-[1.1] font-bold tracking-[-0.02em]">{ DefaultBrandName }</span>
+	{{ brand := BrandFrom(ctx) }}
+	if brand.LogoURL != "" {
+		<img src={ brand.LogoURL } alt="" aria-hidden="true" width="30" height="30" class="size-[30px] flex-none rounded-[8px] object-contain"/>
+	}
+	<span class="flex min-w-0 flex-1 flex-col leading-[1.1]">
+		<span class="font-brand text-[17px] font-bold tracking-[-0.02em] [overflow-wrap:anywhere]">{ brand.Name }</span>
+		if brand.Tagline != "" {
+			<span class="text-[11px] text-muted-foreground [overflow-wrap:anywhere]">{ brand.Tagline }</span>
+		}
+	</span>
+}
+
+// SourceNotice states the license and links to the source code, which the
+// AGPL requires to offer every user of the service.
+templ SourceNotice(class string) {
+	{{ brand := BrandFrom(ctx) }}
+	<p class={ "text-[11px] leading-snug text-muted-foreground " + class }>
+		Logiciel libre sous licence AGPL-3.0
+		if brand.SourceURL != "" {
+			{ " - " }
+			<a href={ templ.URL(brand.SourceURL) } rel="noopener" class="text-muted-foreground underline underline-offset-2 hover:text-foreground">code source</a>
+		}
+	</p>
 }
 
 // SidebarOpenButton shows the navigation: it opens the sheet below md and
@@ -225,11 +251,14 @@ templ accountFallback(shell Shell) {
 // sign-in, tenant choice, notices and errors.
 templ CenteredShell() {
 	<main id="contenu" class="flex h-svh overflow-y-auto p-6">
-		<div class="m-auto grid w-full max-w-sm gap-4 rounded-[14px] border border-border bg-card p-5 shadow-xl">
-			<div class="flex items-center gap-2.5">
-				@BrandName()
+		<div class="m-auto grid w-full max-w-sm gap-4">
+			<div class="grid gap-4 rounded-[14px] border border-border bg-card p-5 shadow-xl">
+				<div class="flex min-w-0 items-center gap-2.5">
+					@BrandName()
+				</div>
+				{ children... }
 			</div>
-			{ children... }
+			@SourceNotice("text-center")
 		</div>
 	</main>
 	@LiveRegions()
@@ -241,7 +270,7 @@ templ ConsoleShell() {
 	<div class="flex h-svh flex-col bg-background">
 		<header class="flex-none border-b border-border bg-card">
 			<div class="mx-auto flex min-h-14 max-w-4xl items-center justify-between gap-3 px-6">
-				<div class="flex items-center gap-2.5">
+				<div class="flex min-w-0 flex-1 items-center gap-2.5">
 					@BrandName()
 				</div>
 				<form method="post" action="/sign-out" hx-boost="false">
@@ -255,6 +284,7 @@ templ ConsoleShell() {
 		<div class="min-h-0 flex-1 overflow-y-auto">
 			<main id="contenu" class="mx-auto grid max-w-4xl gap-5 px-6 pt-3 pb-14">
 				{ children... }
+				@SourceNotice("pt-6")
 			</main>
 		</div>
 	</div>

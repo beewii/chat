@@ -14,7 +14,7 @@ func TestOrganizationHomeOffersWhatTheRolePermits(t *testing.T) {
 	handler := newTestHandler(auth, tenancy, true)
 	full, fragment := pageBodies(t, handler, "/o/main/")
 	for _, body := range []string{full, fragment} {
-		assertContains(t, body, "<title>Main</title>", `class="eyebrow"`, "Organisation", "Vous travaillez dans Main en tant que Membre.")
+		assertContains(t, body, "<title>Main - Chat</title>", `class="eyebrow"`, "Organisation", "Vous travaillez dans Main en tant que Membre.")
 		refuteContains(t, body, "Gérer les membres", "Gérer les équipes", "make ")
 	}
 }

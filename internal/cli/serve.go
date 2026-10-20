@@ -18,6 +18,7 @@ import (
 	"github.com/beewii/chat/internal/adapter/driven/oidc"
 	"github.com/beewii/chat/internal/adapter/driven/persistence"
 	httpadapter "github.com/beewii/chat/internal/adapter/driving/http"
+	"github.com/beewii/chat/internal/adapter/driving/http/brand"
 	provisioningadapter "github.com/beewii/chat/internal/adapter/driving/provisioning"
 	"github.com/beewii/chat/internal/config"
 	"github.com/beewii/chat/internal/core/auth/port/driven"
@@ -65,6 +66,12 @@ type runningServer struct {
 }
 
 func serve(ctx context.Context, cfg config.Config, logger *slog.Logger, build BuildInfo) error {
+	// The brand files are read before anything else opens, so a bad file
+	// stops the server without side effects.
+	brandPack, err := brand.Load(brand.Config{Name: cfg.BrandName, Tagline: cfg.BrandTagline, SourceURL: cfg.SourceURL, LogoFile: cfg.BrandLogoFile, FaviconFile: cfg.BrandFaviconFile, StylesheetFile: cfg.BrandStylesheetFile, AssetsDir: cfg.BrandAssetsDir})
+	if err != nil {
+		return err
+	}
 	publicPool, err := persistence.Open(ctx, cfg.DatabaseURL, cfg.DatabaseMaxConns)
 	if err != nil {
 		return err
@@ -89,7 +96,7 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger, build Bu
 		return err
 	}
 	logger.InfoContext(ctx, "deployment mode configured", "mode", cfg.DeploymentMode, "ownership", cfg.Ownership())
-	publicServer := &http.Server{Addr: cfg.HTTPAddress, Handler: httpadapter.NewHandler(httpadapter.Options{Ownership: cfg.Ownership(), Logger: logger, Readiness: publicPool, Auth: auth, Tenancy: tenancy, Teams: tenantservice.NewTeams(persistence.NewTeamStore(publicPool)), Platform: platform, BaseURL: cfg.BaseURL, FormActionOrigins: auth.FormActionOrigins(), SessionTTL: cfg.SessionTTL, AuthRequestTTL: cfg.AuthRequestTTL, AuthHandoffTTL: cfg.AuthHandoffTTL, AuthRateLimitPerClient: cfg.AuthRateLimitPerClient, AuthRateLimitGlobal: cfg.AuthRateLimitGlobal, TrustedProxies: trustedProxies, TenantCacheTTL: cfg.TenantCacheTTL, Standalone: cfg.LocalAdministration(), Development: cfg.Environment == config.Development}), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
+	publicServer := &http.Server{Addr: cfg.HTTPAddress, Handler: httpadapter.NewHandler(httpadapter.Options{Ownership: cfg.Ownership(), Logger: logger, Readiness: publicPool, Auth: auth, Tenancy: tenancy, Teams: tenantservice.NewTeams(persistence.NewTeamStore(publicPool)), Platform: platform, BaseURL: cfg.BaseURL, FormActionOrigins: auth.FormActionOrigins(), SessionTTL: cfg.SessionTTL, AuthRequestTTL: cfg.AuthRequestTTL, AuthHandoffTTL: cfg.AuthHandoffTTL, AuthRateLimitPerClient: cfg.AuthRateLimitPerClient, AuthRateLimitGlobal: cfg.AuthRateLimitGlobal, TrustedProxies: trustedProxies, TenantCacheTTL: cfg.TenantCacheTTL, Standalone: cfg.LocalAdministration(), Development: cfg.Environment == config.Development, Brand: brandPack}), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
 	publicListener, err := net.Listen("tcp", publicServer.Addr)
 	if err != nil {
 		return fmt.Errorf("listen on public address %s: %w", publicServer.Addr, err)

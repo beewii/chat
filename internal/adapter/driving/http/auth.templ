@@ -15,7 +15,7 @@ templ signInPage(state signInState) {
 }
 
 templ signInMain(state signInState) {
-	<title>Se connecter</title>
+	<title>{ appcomponents.PageTitle(ctx, "Se connecter") }</title>
 	@appcomponents.CenteredShell() {
 		<div class="grid gap-1.5">
 			<h1 class="text-xl font-semibold tracking-[-0.02em]">Se connecter</h1>
@@ -56,7 +56,7 @@ templ tenantsPage(state tenantsState) {
 }
 
 templ tenantsMain(state tenantsState) {
-	<title>Choisir un tenant</title>
+	<title>{ appcomponents.PageTitle(ctx, "Choisir un tenant") }</title>
 	@appcomponents.CenteredShell() {
 		<h1 class="text-xl font-semibold tracking-[-0.02em]">Choisir un tenant</h1>
 		if len(state.Tenants) == 0 {
@@ -98,7 +98,7 @@ templ authFailurePage(message, returnURL string) {
 }
 
 templ authFailureMain(message, returnURL string) {
-	<title>Connexion impossible</title>
+	<title>{ appcomponents.PageTitle(ctx, "Connexion impossible") }</title>
 	@appcomponents.CenteredShell() {
 		<div class="grid gap-1.5">
 			<h1 class="text-xl font-semibold tracking-[-0.02em]">La connexion n'a pas abouti</h1>

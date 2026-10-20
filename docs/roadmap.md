@@ -1,6 +1,6 @@
 # Roadmap: the production chat by functional slice
 
-Status: plan, 2026-10-20. Slices 0 and 1 are implemented.
+Status: plan, 2026-10-20. Slices 0 to 2 are implemented.
 
 This plan brings the chat capabilities of [Vision](vision.md) into this
 repository. `../demo/chat-demo` (`internal/core/chat/doc.go`,
@@ -148,6 +148,18 @@ documented brand pack.
   kept in the deployment repository.
 - Check: tests render the default and a configured brand; a stylesheet cannot
   load third-party origins under the CSP.
+- Differences from the plan: the files are read by
+  `internal/adapter/driving/http/brand` before `serve` opens anything else,
+  and served from memory. Assets keep their names, which the stylesheet
+  references relatively, and are revalidated by ETag instead of carrying a
+  hash; the assets directory is flat and read through `os.Root`. A stylesheet
+  with `@import` or any absolute URL, `data:` included, is refused at startup
+  rather than left for the CSP to block. Brand responses carry a sandboxing
+  CSP of their own, so an SVG opened on its own runs nothing. The access
+  email, still English after slice 1, is now French: the brand names the
+  sender and the product, the subject is RFC 2047 encoded and the body
+  quoted-printable. The source link sits under the account menu, below the
+  centered card and at the end of the platform console, with the AGPL notice.
 
 ## Slice 3: model catalog and conversations (3 days)
 

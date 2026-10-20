@@ -60,6 +60,11 @@
 // components.CenteredShell. Pages are French. Theme changes belong in the
 // assets/css sources.
 //
+// The brand comes from Options.Brand, loaded by the brand subpackage at
+// startup. render stores it in the request context (components.WithBrand),
+// so the shells and page titles read one value; its files are served under
+// /brand/ on every host, behind the same middleware as the assets.
+//
 // Presentation-only validation stays in this adapter. Product rules and use
 // case orchestration belong to their core context and are reached through
 // narrow driving contracts only when a shared contract is useful.

@@ -282,6 +282,10 @@ func TestLoadRejectsInvalidValues(t *testing.T) {
 		{name: "provisioning rate invalid window", values: map[string]string{"PROVISIONING_RATE_LIMIT_WINDOW": "oops"}},
 		{name: "trusted proxy hostname", values: map[string]string{"TRUSTED_PROXIES": "proxy.internal"}},
 		{name: "trusted proxy prefix", values: map[string]string{"TRUSTED_PROXIES": "10.0.0.0/33"}},
+		{name: "SMTP from without domain", values: map[string]string{"SMTP_FROM": "no-reply"}},
+		{name: "SMTP from with display name", values: map[string]string{"SMTP_FROM": "Chat <no-reply@example.com>"}},
+		{name: "SMTP from with two addresses", values: map[string]string{"SMTP_FROM": "a@example.com, b@example.com"}},
+		{name: "SMTP from with surrounding spaces", values: map[string]string{"SMTP_FROM": " no-reply@example.com"}},
 	}
 
 	for _, tt := range tests {
@@ -462,5 +466,48 @@ func TestProductionRejectsDirectProviders(t *testing.T) {
 	t.Setenv(Prefix+"AUTH_GITHUB_CLIENT_SECRET", "secret")
 	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "only the generic OpenID Connect provider") {
 		t.Fatalf("error=%v", err)
+	}
+}
+
+func TestBrandDefaultsAndBounds(t *testing.T) {
+	clearAuthEnvironment(t)
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.BrandName != "Chat" || cfg.BrandTagline != "" || cfg.SourceURL != "https://github.com/beewii/chat" {
+		t.Fatalf("brand defaults = %q %q %q", cfg.BrandName, cfg.BrandTagline, cfg.SourceURL)
+	}
+
+	t.Setenv(Prefix+"BRAND_NAME", strings.Repeat("é", 40))
+	t.Setenv(Prefix+"BRAND_TAGLINE", strings.Repeat("a", 60))
+	t.Setenv(Prefix+"BRAND_STYLESHEET_FILE", "/etc/brand/theme.css")
+	t.Setenv(Prefix+"SOURCE_URL", "https://git.example.org/chat")
+	if _, err := Load(); err != nil {
+		t.Fatalf("boundary brand rejected: %v", err)
+	}
+
+	for name, value := range map[string]string{
+		"BRAND_NAME":       strings.Repeat("a", 41),
+		"BRAND_TAGLINE":    strings.Repeat("a", 61),
+		"BRAND_LOGO_FILE":  " logo.svg",
+		"BRAND_ASSETS_DIR": "/brand\n",
+		"SOURCE_URL":       "http://git.example.org/chat",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv(Prefix+name, value)
+			if _, err := Load(); err == nil {
+				t.Fatal("invalid brand setting accepted")
+			}
+		})
+	}
+	// Environment variables cannot carry NUL, so the rule is checked on the
+	// value itself: these names would also reach the email From header.
+	for _, name := range []string{" Chat", "Ch\tat", "Ch\x00at", "Chat\r\nBcc: x@example.com", "Chat\u0085"} {
+		invalid := cfg
+		invalid.BrandName = name
+		if err := invalid.Validate(); err == nil {
+			t.Fatalf("brand name %q accepted", name)
+		}
 	}
 }

@@ -4,11 +4,14 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/mail"
 	"net/netip"
 	"net/url"
 	"slices"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/caarlos0/env/v11"
 
@@ -99,6 +102,14 @@ type Config struct {
 	WorkerMaxAttempts        int           `env:"WORKER_MAX_ATTEMPTS" envDefault:"5"`
 	AccessEmailRetention     time.Duration `env:"ACCESS_EMAIL_RETENTION" envDefault:"720h"`
 	OrphanPrincipalRetention time.Duration `env:"ORPHAN_PRINCIPAL_RETENTION" envDefault:"720h"`
+
+	BrandName           string `env:"BRAND_NAME" envDefault:"Chat"`
+	BrandTagline        string `env:"BRAND_TAGLINE" envDefault:""`
+	BrandLogoFile       string `env:"BRAND_LOGO_FILE" envDefault:""`
+	BrandFaviconFile    string `env:"BRAND_FAVICON_FILE" envDefault:""`
+	BrandStylesheetFile string `env:"BRAND_STYLESHEET_FILE" envDefault:""`
+	BrandAssetsDir      string `env:"BRAND_ASSETS_DIR" envDefault:""`
+	SourceURL           string `env:"SOURCE_URL" envDefault:"https://github.com/beewii/chat"`
 }
 
 // AuthRedirectURL is derived from BaseURL rather than configured, so the
@@ -363,8 +374,10 @@ func (c Config) Validate() error {
 	if strings.TrimSpace(c.SMTPAddress) == "" {
 		errs = append(errs, errors.New("SMTP address must not be empty"))
 	}
-	if from := strings.TrimSpace(c.SMTPFrom); from == "" || !strings.Contains(from, "@") || strings.ContainsAny(from, "\r\n") {
-		errs = append(errs, errors.New("SMTP from must be an email address"))
+	// The value is both the SMTP envelope sender and the From address the
+	// brand name is attached to, so it must be a bare address.
+	if from, err := mail.ParseAddress(c.SMTPFrom); err != nil || from.Name != "" || from.Address != c.SMTPFrom {
+		errs = append(errs, errors.New("SMTP from must be a bare email address, such as no-reply@example.com"))
 	}
 	errs = append(errs, validateCredentialPair("SMTP", c.SMTPUsername, c.SMTPPassword)...)
 	// net/smtp refuses PLAIN authentication over an unencrypted connection to
@@ -407,7 +420,43 @@ func (c Config) Validate() error {
 	if strings.TrimSpace(c.WebhookCAFile) != c.WebhookCAFile || strings.ContainsAny(c.WebhookCAFile, "\r\n\x00") {
 		errs = append(errs, errors.New("webhook CA file must be empty or a valid path"))
 	}
+	errs = append(errs, c.validateBrand()...)
 	return errors.Join(errs...)
+}
+
+// validateBrand checks the brand values and paths. The brand files themselves
+// are read and validated by the HTTP adapter when the server starts.
+func (c Config) validateBrand() []error {
+	var errs []error
+	if !validBrandText(c.BrandName, 1, 40) {
+		errs = append(errs, errors.New("brand name must be 1 to 40 characters without surrounding spaces or control characters"))
+	}
+	if !validBrandText(c.BrandTagline, 0, 60) {
+		errs = append(errs, errors.New("brand tagline must be at most 60 characters without surrounding spaces or control characters"))
+	}
+	for _, path := range []struct{ name, value string }{
+		{"brand logo file", c.BrandLogoFile},
+		{"brand favicon file", c.BrandFaviconFile},
+		{"brand stylesheet file", c.BrandStylesheetFile},
+		{"brand assets directory", c.BrandAssetsDir},
+	} {
+		if strings.TrimSpace(path.value) != path.value || strings.ContainsAny(path.value, "\r\n\x00") {
+			errs = append(errs, fmt.Errorf("%s must be empty or a valid path", path.name))
+		}
+	}
+	source, err := url.Parse(c.SourceURL)
+	if err != nil || source.Scheme != "https" || source.Host == "" || source.User != nil || source.Fragment != "" {
+		errs = append(errs, errors.New("source URL must be an absolute https URL without credentials or fragment"))
+	}
+	return errs
+}
+
+func validBrandText(value string, minimum, maximum int) bool {
+	length := utf8.RuneCountInString(value)
+	if length < minimum || length > maximum || strings.TrimSpace(value) != value {
+		return false
+	}
+	return !strings.ContainsFunc(value, unicode.IsControl)
 }
 
 func validateDatabaseURL(name, value string, environment Environment) (*url.URL, error) {

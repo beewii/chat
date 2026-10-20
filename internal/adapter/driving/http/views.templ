@@ -26,10 +26,17 @@ templ layout(title string) {
 			     History is not cached: Back reloads the page from the server, so a
 			     snapshot never restores an open menu or sheet without its scripts. -->
 			<meta name="htmx-config" content='{"includeIndicatorStyles":false,"attributesToSettle":["class","width","height"],"historyCacheSize":0,"refreshOnHistoryMiss":true}'/>
-			<title>{ title }</title>
+			{{ brand := appcomponents.BrandFrom(ctx) }}
+			<title>{ appcomponents.PageTitle(ctx, title) }</title>
+			if brand.FaviconURL != "" {
+				<link rel="icon" href={ brand.FaviconURL }/>
+			}
 			<!-- Applies the stored theme before the first paint. -->
 			<script src="/assets/js/theme.js"></script>
 			<link rel="stylesheet" href="/assets/css/output.css"/>
+			if brand.StylesheetURL != "" {
+				<link rel="stylesheet" href={ brand.StylesheetURL }/>
+			}
 			<script defer src="/assets/vendor/htmx.min.js"></script>
 			<script defer src="/assets/js/shell.js"></script>
 			@ui.Scripts()
@@ -63,7 +70,7 @@ templ organizationsPage(state organizationsState) {
 }
 
 templ organizationsMain(state organizationsState) {
-	<title>Choisir une organisation</title>
+	<title>{ appcomponents.PageTitle(ctx, "Choisir une organisation") }</title>
 	@appcomponents.AppShell(state.Shell) {
 		@pageFrame() {
 			@appcomponents.PageHeader(state.TenantName, "Choisir une organisation", "Votre accès est vérifié à chaque ouverture d'une organisation.")
@@ -84,7 +91,7 @@ templ organizationPage(state organizationState) {
 
 // organizationMain is the landing page of an organization.
 templ organizationMain(state organizationState) {
-	<title>{ state.Access.Organization.Name }</title>
+	<title>{ appcomponents.PageTitle(ctx, state.Access.Organization.Name) }</title>
 	@appcomponents.AppShell(state.Shell) {
 		@pageFrame() {
 			@appcomponents.PageHeader("Organisation", state.Access.Organization.Name, "Vous travaillez dans "+state.Access.Organization.Name+" en tant que "+organizationRoleLabels[state.Access.Role]+".")
@@ -144,7 +151,7 @@ templ adminOrganizationsPage(state adminOrganizationsState) {
 }
 
 templ adminOrganizationsMain(state adminOrganizationsState) {
-	<title>Organisations - Console du tenant</title>
+	<title>{ appcomponents.PageTitle(ctx, "Organisations - Console du tenant") }</title>
 	@appcomponents.AppShell(state.Shell) {
 		@pageFrame() {
 			@consoleHeader("Organisations", "Superviser le tenant n'ouvre pas une organisation. Ajoutez-vous comme membre pour y travailler ; cette attribution est inscrite au journal d'audit.", "/admin")
@@ -197,7 +204,7 @@ templ adminAccountsPage(state adminAccountsState) {
 }
 
 templ adminAccountsMain(state adminAccountsState) {
-	<title>Comptes - Console du tenant</title>
+	<title>{ appcomponents.PageTitle(ctx, "Comptes - Console du tenant") }</title>
 	@appcomponents.AppShell(state.Shell) {
 		@pageFrame() {
 			@consoleHeader("Comptes", "Métadonnées d'identité et cycle de vie des comptes de ce tenant. Le contenu des organisations n'est pas affiché ici.", "/admin/accounts")
@@ -287,7 +294,7 @@ templ adminAuditPage(state adminAuditState) {
 }
 
 templ adminAuditMain(state adminAuditState) {
-	<title>Journal d'audit - Console du tenant</title>
+	<title>{ appcomponents.PageTitle(ctx, "Journal d'audit - Console du tenant") }</title>
 	@appcomponents.AppShell(state.Shell) {
 		@pageFrame() {
 			@consoleHeader("Journal d'audit", "Chaque modification des tenants et des organisations, y compris l'accès qu'un propriétaire du tenant s'accorde à une organisation. Les enregistrements ne sont jamais modifiés.", "/admin/audit")
@@ -344,7 +351,7 @@ templ membersPage(state membersState) {
 }
 
 templ membersMain(state membersState) {
-	<title>{ "Membres - " + state.Organization.Name }</title>
+	<title>{ appcomponents.PageTitle(ctx, "Membres - " + state.Organization.Name) }</title>
 	@appcomponents.AppShell(state.Shell) {
 		@pageFrame() {
 			if state.Administrative {
@@ -430,7 +437,7 @@ templ noticePage(title, heading, message string) {
 }
 
 templ noticeMain(title, heading, message string) {
-	<title>{ title }</title>
+	<title>{ appcomponents.PageTitle(ctx, title) }</title>
 	@appcomponents.CenteredShell() {
 		<div class="grid gap-1.5">
 			<h1 class="text-xl font-semibold tracking-[-0.02em]">{ heading }</h1>
@@ -449,7 +456,7 @@ templ forbiddenPage() {
 }
 
 templ forbiddenMain() {
-	<title>Accès indisponible</title>
+	<title>{ appcomponents.PageTitle(ctx, "Accès indisponible") }</title>
 	@appcomponents.CenteredShell() {
 		<div class="grid gap-1.5">
 			<h1 class="text-xl font-semibold tracking-[-0.02em]">Aucun accès à une organisation</h1>
@@ -470,7 +477,7 @@ templ notFoundPage() {
 }
 
 templ notFoundMain() {
-	<title>Page introuvable</title>
+	<title>{ appcomponents.PageTitle(ctx, "Page introuvable") }</title>
 	@appcomponents.CenteredShell() {
 		<div class="grid gap-1.5">
 			<h1 class="text-xl font-semibold tracking-[-0.02em]">Page introuvable</h1>

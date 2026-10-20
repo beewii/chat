@@ -17,7 +17,7 @@ templ platformPage(state platformState) {
 }
 
 templ platformMain(state platformState) {
-	<title>Plateforme</title>
+	<title>{ appcomponents.PageTitle(ctx, "Plateforme") }</title>
 	@appcomponents.ConsoleShell() {
 		<div class="-ml-2 flex min-h-11 items-center">
 			@appcomponents.LinkButton(button.Props{Href: "/tenants", Variant: button.VariantGhost, Size: button.SizeSm}) {

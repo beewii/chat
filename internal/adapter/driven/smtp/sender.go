@@ -6,7 +6,10 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"mime"
+	"mime/quotedprintable"
 	"net"
+	"net/mail"
 	netsmtp "net/smtp"
 	"net/url"
 	"strings"
@@ -18,8 +21,10 @@ import (
 
 type Config struct {
 	Address, From, Username, Password, BaseURL string
-	StartTLS                                   bool
-	Timeout                                    time.Duration
+	// BrandName names the product in the sender and the message.
+	BrandName string
+	StartTLS  bool
+	Timeout   time.Duration
 }
 type Sender struct{ config Config }
 
@@ -33,8 +38,14 @@ func New(config Config) *Sender {
 }
 
 func (s *Sender) SendAccess(ctx context.Context, message domain.Message) error {
-	if strings.ContainsAny(s.config.From, "\r\n") || strings.ContainsAny(message.Recipient, "\r\n") || strings.ContainsAny(message.TenantName, "\r\n") {
-		return errors.New("invalid SMTP message fields")
+	for _, field := range []string{s.config.From, s.config.BrandName, message.ID, message.Recipient, message.TenantName} {
+		if strings.ContainsAny(field, "\r\n") {
+			return errors.New("invalid SMTP message fields")
+		}
+	}
+	body, err := s.compose(message)
+	if err != nil {
+		return err
 	}
 	dialer := net.Dialer{Timeout: s.config.Timeout}
 	conn, err := dialer.DialContext(ctx, "tcp", s.config.Address)
@@ -81,13 +92,6 @@ func (s *Sender) SendAccess(ctx context.Context, message domain.Message) error {
 	if err != nil {
 		return fmt.Errorf("open SMTP body: %w", err)
 	}
-	base, _ := url.Parse(s.config.BaseURL)
-	link := strings.TrimSuffix(s.config.BaseURL, "/") + "/sign-in"
-	messageIDHost := base.Hostname()
-	if messageIDHost == "" {
-		messageIDHost = "localhost"
-	}
-	body := fmt.Sprintf("From: %s\r\nTo: %s\r\nSubject: Access to %s\r\nMessage-ID: <%s@%s>\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\nAccess to %s is ready. Sign in with your verified provider email:\r\n%s\r\n", s.config.From, message.Recipient, message.TenantName, message.ID, messageIDHost, message.TenantName, link)
 	bw := bufio.NewWriter(w)
 	if _, err := bw.WriteString(body); err != nil {
 		_ = w.Close()
@@ -104,4 +108,39 @@ func (s *Sender) SendAccess(ctx context.Context, message domain.Message) error {
 		return fmt.Errorf("quit SMTP: %w", err)
 	}
 	return nil
+}
+
+// compose writes the access message in French. Headers that may carry
+// non-ASCII text (sender name, subject) are RFC 2047 encoded and the body is
+// quoted-printable, so no SMTP server has to accept 8-bit data.
+func (s *Sender) compose(message domain.Message) (string, error) {
+	base, _ := url.Parse(s.config.BaseURL)
+	link := strings.TrimSuffix(s.config.BaseURL, "/") + "/sign-in"
+	messageIDHost := base.Hostname()
+	if messageIDHost == "" {
+		messageIDHost = "localhost"
+	}
+	from := foldEncodedWords((&mail.Address{Name: s.config.BrandName, Address: s.config.From}).String())
+	subject := foldEncodedWords(mime.QEncoding.Encode("utf-8", "Votre accès à "+message.TenantName+" sur "+s.config.BrandName))
+	text := "Bonjour,\r\n\r\nVotre accès à " + message.TenantName + " sur " + s.config.BrandName + " est prêt. " +
+		"Connectez-vous avec l'adresse e-mail vérifiée de votre fournisseur d'identité :\r\n" + link + "\r\n"
+	var body strings.Builder
+	fmt.Fprintf(&body, "From: %s\r\nTo: %s\r\nSubject: %s\r\nMessage-ID: <%s@%s>\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n", from, message.Recipient, subject, message.ID, messageIDHost)
+	encoder := quotedprintable.NewWriter(&body)
+	if _, err := encoder.Write([]byte(text)); err != nil {
+		return "", fmt.Errorf("encode SMTP body: %w", err)
+	}
+	if err := encoder.Close(); err != nil {
+		return "", fmt.Errorf("encode SMTP body: %w", err)
+	}
+	return body.String(), nil
+}
+
+// foldEncodedWords puts each RFC 2047 encoded word of a header value on its
+// own line. The encoder splits long text into words of at most 75 characters
+// but keeps them on one line, which a long multibyte tenant name pushes past
+// the 998 characters RFC 5322 allows. Encoded words hold no space, so the
+// space between two of them is a safe folding point.
+func foldEncodedWords(value string) string {
+	return strings.ReplaceAll(value, "?= =?", "?=\r\n =?")
 }
