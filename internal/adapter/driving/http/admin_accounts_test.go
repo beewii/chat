@@ -79,7 +79,7 @@ func TestAdminCreateAccountWithAndWithoutCache(t *testing.T) {
 					}
 					body := response.Body.String()
 					if strings.HasPrefix(body, "<!doctype html>") != (mode == "document") ||
-						!strings.Contains(body, "contenu") {
+						!strings.Contains(body, `id="contenu"`) {
 						t.Fatalf("unexpected %s response: %s", mode, body)
 					}
 					if tt.ownership == "control_plane" && !strings.Contains(body, "plan de contrôle") {

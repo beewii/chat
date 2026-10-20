@@ -112,7 +112,7 @@ func TestTeamPagesRenderBothDocumentAndFragment(t *testing.T) {
 		req.AddCookie(session())
 		fragment := httptest.NewRecorder()
 		handler.ServeHTTP(fragment, req)
-		if fragment.Code != http.StatusOK || strings.Contains(fragment.Body.String(), "<!doctype html>") || !strings.Contains(fragment.Body.String(), "contenu") {
+		if fragment.Code != http.StatusOK || strings.Contains(fragment.Body.String(), "<!doctype html>") || !strings.Contains(fragment.Body.String(), `id="contenu"`) {
 			t.Errorf("GET %s fragment status=%d", path, fragment.Code)
 		}
 	}

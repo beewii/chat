@@ -3,7 +3,9 @@
 //
 // The base-origin OIDC continuation is an intentionally bodyless, non-cacheable
 // redirect that consumes the start token in one request. The shared layout
-// boosts every internal navigation and form submission with HTMX (hx-boost).
+// boosts every internal navigation and form submission with HTMX (hx-boost)
+// and disables the HTMX history cache, so Back reloads the page from the
+// server instead of restoring a snapshot with menus open.
 // Handlers bound their input, run with the request context and render templ
 // components. The middleware chain (security
 // headers, request ID, panic recovery, logging, body limit, cross-origin

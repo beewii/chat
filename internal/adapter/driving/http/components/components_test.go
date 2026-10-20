@@ -3,6 +3,7 @@ package components
 import (
 	"context"
 	"io"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -71,6 +72,9 @@ func TestResourceListRows(t *testing.T) {
 	}))
 	assertHTML(t, html, `role="list"`, `aria-label="Membres"`, `role="listitem"`, "ada@example.com", "Actif", "Suspendre",
 		"&lt;b&gt;bold&lt;/b&gt;", `href="/o/main/"`, `font-mono`)
+	if regexp.MustCompile(`<a[^>]*\brole=`).MatchString(html) || !strings.Contains(html, `<div role="listitem"><a href="/o/main/"`) {
+		t.Fatalf("a link row overrides its anchor role: %s", html)
+	}
 	if strings.Count(html, `data-slot="item-actions"`) != 1 {
 		t.Fatalf("rows without actions render an actions slot: %s", html)
 	}

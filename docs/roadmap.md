@@ -119,7 +119,9 @@ dark themes, with no brand named.
   The sidebar lists the organization's pages (home, members, teams) until
   conversations replace them in slices 3 and 5. The settings dialog is left
   for the slices whose settings it holds (send key, text size, drafts); the
-  account menu toggles the theme, which defaults to the system preference.
+  account menu toggles the theme, which defaults to the system preference;
+  going back to the system preference after a toggle comes with that
+  dialog.
   The axe-core pass is not automated and stays a manual check.
 
 ## Slice 2: runtime branding (1 day)

@@ -191,7 +191,7 @@ func TestConsolePagesRenderBothDocumentAndFragment(t *testing.T) {
 		if fragment.Code != http.StatusOK || strings.Contains(fragment.Body.String(), "<!doctype html>") {
 			t.Errorf("GET %s fragment status=%d rendered a document", path, fragment.Code)
 		}
-		if !strings.Contains(fragment.Body.String(), "contenu") {
+		if !strings.Contains(fragment.Body.String(), `id="contenu"`) {
 			t.Errorf("GET %s fragment has no main content", path)
 		}
 	}

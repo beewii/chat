@@ -170,6 +170,7 @@ func TestLayoutLoadsTheShellScriptsOnce(t *testing.T) {
 		refuteContains(t, fragment, script)
 	}
 	refuteContains(t, full, `src="/components/`)
+	assertContains(t, full, `"historyCacheSize":0`, `"refreshOnHistoryMiss":true`)
 }
 
 func TestEmbeddedAssetsServeWhatTheLayoutLoads(t *testing.T) {

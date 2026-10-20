@@ -22,8 +22,10 @@ templ layout(title string) {
 			<meta name="viewport" content="width=device-width, initial-scale=1"/>
 			<meta name="color-scheme" content="light dark"/>
 			<!-- The CSP refuses inline styles: globals.css defines the indicator styles,
-			     and htmx must not copy style attributes while settling swapped content. -->
-			<meta name="htmx-config" content='{"includeIndicatorStyles":false,"attributesToSettle":["class","width","height"]}'/>
+			     and htmx must not copy style attributes while settling swapped content.
+			     History is not cached: Back reloads the page from the server, so a
+			     snapshot never restores an open menu or sheet without its scripts. -->
+			<meta name="htmx-config" content='{"includeIndicatorStyles":false,"attributesToSettle":["class","width","height"],"historyCacheSize":0,"refreshOnHistoryMiss":true}'/>
 			<title>{ title }</title>
 			<!-- Applies the stored theme before the first paint. -->
 			<script src="/assets/js/theme.js"></script>

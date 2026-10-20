@@ -715,7 +715,7 @@ func TestFullDocumentsHTMXFragmentsAndProductionCookies(t *testing.T) {
 	req.AddCookie(session)
 	fragment := httptest.NewRecorder()
 	handler.ServeHTTP(fragment, req)
-	if strings.Contains(fragment.Body.String(), "<!doctype html>") || !strings.Contains(fragment.Body.String(), "contenu") {
+	if strings.Contains(fragment.Body.String(), "<!doctype html>") || !strings.Contains(fragment.Body.String(), `id="contenu"`) {
 		t.Fatal("invalid HTMX fragment")
 	}
 	production := newTestHandler(auth, tenancy, false)
