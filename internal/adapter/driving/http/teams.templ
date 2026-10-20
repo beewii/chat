@@ -41,7 +41,9 @@ templ teamsMain(state teamsState) {
 							@appcomponents.FormField("team-name", "Nom") {
 								@input.Input(input.Props{ID: "team-name", Name: "name", Required: true, Placeholder: "Ex. : Support", Attributes: templ.Attributes{"maxlength": "200"}})
 							}
-							@button.Button(button.Props{Type: button.TypeSubmit}) { Créer l'équipe }
+							@button.Button(button.Props{Type: button.TypeSubmit}) {
+								Créer l'équipe 
+							}
 						}
 					</form>
 				}
@@ -66,7 +68,9 @@ templ teamMain(state teamState) {
 	@appcomponents.AppShell(state.Shell) {
 		@pageFrame() {
 			<div class="-ml-2">
-				@button.Button(button.Props{Href: "/o/" + state.Organization.Slug + "/teams", Variant: button.VariantLink, Size: button.SizeSm}) { Toutes les équipes }
+				@appcomponents.LinkButton(button.Props{Href: "/o/" + state.Organization.Slug + "/teams", Variant: button.VariantLink, Size: button.SizeSm}) {
+					Toutes les équipes 
+				}
 			</div>
 			@appcomponents.PageHeader("Équipe de "+state.Organization.Name, state.Team.Name, "")
 			<div class="-mt-2 flex flex-wrap items-center gap-1.5">
@@ -85,22 +89,30 @@ templ teamMain(state teamState) {
 							@appcomponents.FormField("team-name", "Nom") {
 								@input.Input(input.Props{ID: "team-name", Name: "name", Value: state.Team.Name, Required: true, Attributes: templ.Attributes{"maxlength": "200"}})
 							}
-							@button.Button(button.Props{Type: button.TypeSubmit}) { Renommer l'équipe }
+							@button.Button(button.Props{Type: button.TypeSubmit}) {
+								Renommer l'équipe 
+							}
 						}
 					</form>
 					<div class="flex flex-wrap gap-2">
 						<form method="post" action={ templ.SafeURL(state.Path() + "/status") } hx-boost="false">
 							if state.Team.Status == tenantdomain.StatusActive {
 								<input type="hidden" name="status" value="suspended"/>
-								@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) { Suspendre l'équipe }
+								@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) {
+									Suspendre l'équipe 
+								}
 							} else {
 								<input type="hidden" name="status" value="active"/>
-								@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) { Réactiver l'équipe }
+								@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) {
+									Réactiver l'équipe 
+								}
 							}
 						</form>
 						if len(state.Members) == 0 {
 							<form method="post" action={ templ.SafeURL(state.Path() + "/delete") } hx-boost="false">
-								@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) { Supprimer l'équipe }
+								@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) {
+									Supprimer l'équipe 
+								}
 							</form>
 						}
 					</div>
@@ -131,7 +143,9 @@ templ teamMain(state teamState) {
 									@choiceSelect("team-member", "user_id", state.Candidates[0].UserID, teamCandidateOptions(state.Candidates))
 								}
 								<input type="hidden" name="status" value="active"/>
-								@button.Button(button.Props{Type: button.TypeSubmit}) { Ajouter le membre }
+								@button.Button(button.Props{Type: button.TypeSubmit}) {
+									Ajouter le membre 
+								}
 							}
 						</form>
 					}
@@ -146,13 +160,19 @@ templ teamMemberActions(state teamState, member tenantdomain.TeamMember) {
 		<input type="hidden" name="user_id" value={ member.UserID }/>
 		if member.Status == tenantdomain.StatusActive {
 			<input type="hidden" name="status" value="suspended"/>
-			@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) { Suspendre }
+			@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) {
+				Suspendre 
+			}
 		} else {
 			<input type="hidden" name="status" value="active"/>
-			@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) { Réactiver }
+			@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) {
+				Réactiver 
+			}
 		}
 	</form>
 	<form method="post" action={ templ.SafeURL(state.Path() + "/members/" + member.UserID + "/delete") } hx-boost="false">
-		@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) { Retirer }
+		@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) {
+			Retirer 
+		}
 	</form>
 }

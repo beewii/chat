@@ -3,7 +3,8 @@ package components
 import (
 	"github.com/beewii/chat/internal/adapter/driving/http/ui/alert"
 	"github.com/beewii/chat/internal/adapter/driving/http/ui/badge"
-		"github.com/beewii/chat/internal/adapter/driving/http/ui/icon"
+	"github.com/beewii/chat/internal/adapter/driving/http/ui/button"
+	"github.com/beewii/chat/internal/adapter/driving/http/ui/icon"
 	"github.com/beewii/chat/internal/adapter/driving/http/ui/item"
 
 	tenantdomain "github.com/beewii/chat/internal/core/tenancy/domain"
@@ -157,8 +158,12 @@ templ TableCard() {
 templ ErrorAlert(title, message string) {
 	@alert.Alert(alert.Props{Variant: alert.VariantDestructive}) {
 		@icon.CircleAlert(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
-		@alert.Title() { { title } }
-		@alert.Description() { { message } }
+		@alert.Title() {
+			{ title }
+		}
+		@alert.Description() {
+			{ message }
+		}
 	}
 }
 
@@ -166,6 +171,16 @@ templ ErrorAlert(title, message string) {
 templ InfoNotice(message string) {
 	@alert.Alert(alert.Props{Class: "border-[color-mix(in_srgb,var(--info)_40%,var(--border))] bg-info-soft"}) {
 		@icon.Info(icon.Props{Class: "text-info", Attributes: templ.Attributes{"aria-hidden": "true"}})
-		@alert.Description() { { message } }
+		@alert.Description() {
+			{ message }
+		}
+	}
+}
+
+// LinkButton is a navigation link styled as a button. It keeps the link role,
+// so assistive technologies list it with the other links.
+templ LinkButton(props button.Props) {
+	@button.Button(linkProps(props)) {
+		{ children... }
 	}
 }

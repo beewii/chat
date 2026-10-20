@@ -63,6 +63,16 @@
   color-scheme: dark;
 }
 
+/* The offcanvas sidebar collapses by sliding off screen. Hiding it once the
+   slide ends takes its controls out of the tab order and the accessibility
+   tree. */
+[data-slot="sidebar"][data-state="collapsed"][data-collapsible="offcanvas"] [data-slot="sidebar-container"] {
+  visibility: hidden;
+  transition-property: left, right, width, visibility;
+  transition-duration: 200ms, 200ms, 200ms, 0s;
+  transition-delay: 0s, 0s, 0s, 200ms;
+}
+
 [data-sidebar="sidebar"][data-mobile="true"] {
   --sidebar-width: min(320px, 88vw);
   --sidebar: var(--muted);

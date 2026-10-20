@@ -9,6 +9,8 @@ import (
 
 	"github.com/a-h/templ"
 
+	"github.com/beewii/chat/internal/adapter/driving/http/ui/button"
+
 	tenantdomain "github.com/beewii/chat/internal/core/tenancy/domain"
 )
 
@@ -91,4 +93,10 @@ func TestFormCardFieldsAndErrors(t *testing.T) {
 
 func TestBrandNameShowsTheProductName(t *testing.T) {
 	assertHTML(t, render(t, BrandName()), ">"+DefaultBrandName+"</span>", "font-brand")
+}
+
+func TestLinkButtonKeepsTheLinkRole(t *testing.T) {
+	html := render(t, LinkButton(button.Props{Href: "/o/main/members", Variant: button.VariantOutline, Attributes: templ.Attributes{"data-test": "x"}}))
+	assertHTML(t, html, `href="/o/main/members"`, `role="link"`, `data-test="x"`)
+	refuteHTML(t, html, `role="button"`)
 }

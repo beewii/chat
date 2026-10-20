@@ -13,6 +13,7 @@ templ signInPage(state signInState) {
 		@signInMain(state)
 	}
 }
+
 templ signInMain(state signInState) {
 	<title>Se connecter</title>
 	@appcomponents.CenteredShell() {
@@ -27,7 +28,9 @@ templ signInMain(state signInState) {
 		if state.Error != "" {
 			@alert.Alert(alert.Props{Variant: alert.VariantDestructive}) {
 				@icon.CircleAlert(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
-				@alert.Description() { { state.Error } }
+				@alert.Description() {
+					{ state.Error }
+				}
 			}
 		}
 		if len(state.Providers) == 0 {
@@ -36,7 +39,9 @@ templ signInMain(state signInState) {
 			<div class="grid gap-2">
 				for _, provider := range state.Providers {
 					<form method="post" action={ "/sign-in/" + provider.ID } hx-boost="false">
-						@button.Button(button.Props{Type: button.TypeSubmit, Class: "w-full"}) { Continuer avec { provider.Name } }
+						@button.Button(button.Props{Type: button.TypeSubmit, Class: "w-full"}) {
+							Continuer avec { provider.Name }
+						}
 					</form>
 				}
 			</div>
@@ -65,17 +70,23 @@ templ tenantsMain(state tenantsState) {
 							<span class="font-mono text-xs text-muted-foreground">{ tenant.TenantSlug }</span>
 						</div>
 						<form method="post" action={ "/tenants/" + tenant.TenantID + "/select" } hx-boost="false">
-							@button.Button(button.Props{Type: button.TypeSubmit, Size: button.SizeSm}) { Ouvrir }
+							@button.Button(button.Props{Type: button.TypeSubmit, Size: button.SizeSm}) {
+								Ouvrir 
+							}
 						</form>
 					</li>
 				}
 			</ul>
 		}
 		if state.PlatformAdmin {
-			@button.Button(button.Props{Href: "/platform", Variant: button.VariantLink, Size: button.SizeSm, Class: "justify-self-start"}) { Console de la plateforme }
+			@appcomponents.LinkButton(button.Props{Href: "/platform", Variant: button.VariantLink, Size: button.SizeSm, Class: "justify-self-start"}) {
+				Console de la plateforme 
+			}
 		}
 		<form method="post" action="/sign-out" hx-boost="false">
-			@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Class: "w-full"}) { Se déconnecter }
+			@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Class: "w-full"}) {
+				Se déconnecter 
+			}
 		</form>
 	}
 }
@@ -85,6 +96,7 @@ templ authFailurePage(message, returnURL string) {
 		@authFailureMain(message, returnURL)
 	}
 }
+
 templ authFailureMain(message, returnURL string) {
 	<title>Connexion impossible</title>
 	@appcomponents.CenteredShell() {
@@ -93,7 +105,9 @@ templ authFailureMain(message, returnURL string) {
 			<p class="text-sm leading-normal text-muted-foreground">{ message }</p>
 		</div>
 		if returnURL != "" {
-			@button.Button(button.Props{Href: returnURL, Class: "w-full"}) { Revenir à la connexion }
+			@appcomponents.LinkButton(button.Props{Href: returnURL, Class: "w-full"}) {
+				Revenir à la connexion 
+			}
 		}
 	}
 }

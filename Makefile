@@ -83,8 +83,10 @@ assets:
 	npm run assets:vendor
 	npm run css:build
 
-fmt:
+# The shadcn-templ primitives in http/ui keep their upstream formatting.
+fmt: $(TEMPL)
 	$(GO) fmt ./...
+	for path in internal/adapter/driving/http/*.templ internal/adapter/driving/http/components; do $(TEMPL) fmt "$$path" || exit 1; done
 
 vet:
 	$(GO) vet ./...

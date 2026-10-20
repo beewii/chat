@@ -15,7 +15,7 @@ import (
 )
 
 templ layout(title string) {
-	<!doctype html>
+	<!DOCTYPE html>
 	<html lang="fr">
 		<head>
 			<meta charset="utf-8"/>
@@ -91,10 +91,14 @@ templ organizationMain(state organizationState) {
 			if state.CanManage || state.CanManageTeams {
 				<div class="flex flex-wrap gap-2">
 					if state.CanManage {
-						@button.Button(button.Props{Href: "/o/" + state.Access.Organization.Slug + "/members", Variant: button.VariantOutline}) { Gérer les membres }
+						@appcomponents.LinkButton(button.Props{Href: "/o/" + state.Access.Organization.Slug + "/members", Variant: button.VariantOutline}) {
+							Gérer les membres 
+						}
 					}
 					if state.CanManageTeams {
-						@button.Button(button.Props{Href: "/o/" + state.Access.Organization.Slug + "/teams", Variant: button.VariantOutline}) { Gérer les équipes }
+						@appcomponents.LinkButton(button.Props{Href: "/o/" + state.Access.Organization.Slug + "/teams", Variant: button.VariantOutline}) {
+							Gérer les équipes 
+						}
 					}
 				</div>
 			}
@@ -121,10 +125,14 @@ templ statusForm(action string, status tenantdomain.Status) {
 	<form method="post" action={ templ.SafeURL(action) } hx-boost="false">
 		if status == tenantdomain.StatusActive {
 			<input type="hidden" name="status" value="suspended"/>
-			@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) { Suspendre }
+			@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) {
+				Suspendre 
+			}
 		} else {
 			<input type="hidden" name="status" value="active"/>
-			@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) { Réactiver }
+			@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) {
+				Réactiver 
+			}
 		}
 	</form>
 }
@@ -162,7 +170,9 @@ templ adminOrganizationsMain(state adminOrganizationsState) {
 							@appcomponents.FormField("organization-name", "Nom") {
 								@input.Input(input.Props{ID: "organization-name", Name: "name", Required: true, Placeholder: "Ex. : Projet Alpha", Attributes: templ.Attributes{"maxlength": "200"}})
 							}
-							@button.Button(button.Props{Type: button.TypeSubmit}) { Créer l'organisation }
+							@button.Button(button.Props{Type: button.TypeSubmit}) {
+								Créer l'organisation 
+							}
 						}
 					</form>
 				}
@@ -213,7 +223,9 @@ templ adminAccountsMain(state adminAccountsState) {
 							@appcomponents.FormField("account-role", "Rôle dans le tenant") {
 								@choiceSelect("account-role", "tenant_role", "member", []selectOption{{"member", "Membre du tenant"}, {"owner", "Propriétaire du tenant"}})
 							}
-							@button.Button(button.Props{Type: button.TypeSubmit}) { Créer le compte }
+							@button.Button(button.Props{Type: button.TypeSubmit}) {
+								Créer le compte 
+							}
 						}
 					</form>
 				}
@@ -223,7 +235,9 @@ templ adminAccountsMain(state adminAccountsState) {
 }
 
 templ accountMeta(account tenantdomain.Account) {
-	@badge.Badge(badge.Props{Variant: badge.VariantSecondary}) { { tenantRoleLabels[account.TenantRole] } }
+	@badge.Badge(badge.Props{Variant: badge.VariantSecondary}) {
+		{ tenantRoleLabels[account.TenantRole] }
+	}
 	@appcomponents.StatusBadge(account.Status)
 	if account.FirstLoginCompleted {
 		<span>Connexion effectuée</span>
@@ -236,10 +250,14 @@ templ accountActions(account tenantdomain.Account) {
 	<form method="post" action={ templ.SafeURL("/admin/accounts/" + account.UserID + "/role") } hx-boost="false">
 		if account.TenantRole == tenantdomain.TenantRoleOwner {
 			<input type="hidden" name="tenant_role" value="member"/>
-			@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) { Retirer le rôle de propriétaire }
+			@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) {
+				Retirer le rôle de propriétaire 
+			}
 		} else {
 			<input type="hidden" name="tenant_role" value="owner"/>
-			@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) { Nommer propriétaire du tenant }
+			@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) {
+				Nommer propriétaire du tenant 
+			}
 		}
 	</form>
 	@statusForm("/admin/accounts/"+account.UserID+"/status", account.Status)
@@ -255,7 +273,9 @@ type selectOption struct {
 templ choiceSelect(id, name, value string, options []selectOption) {
 	@nativeselect.NativeSelect(nativeselect.Props{ID: id, Name: name, Required: true, Class: "w-full", Size: nativeselect.SizeDefault}) {
 		for _, option := range options {
-			@nativeselect.Option(nativeselect.OptionProps{Value: option.Value, Selected: option.Value == value}) { { option.Label } }
+			@nativeselect.Option(nativeselect.OptionProps{Value: option.Value, Selected: option.Value == value}) {
+				{ option.Label }
+			}
 		}
 	}
 }
@@ -275,16 +295,26 @@ templ adminAuditMain(state adminAuditState) {
 				@table.Table(table.Props{Class: "min-w-[40rem]"}) {
 					@table.Header() {
 						@table.Row() {
-							@table.Head() { Date (UTC) }
-							@table.Head() { Acteur }
-							@table.Head() { Action }
-							@table.Head() { Sujet }
+							@table.Head() {
+								Date (UTC) 
+							}
+							@table.Head() {
+								Acteur 
+							}
+							@table.Head() {
+								Action 
+							}
+							@table.Head() {
+								Sujet 
+							}
 						}
 					}
 					@table.Body() {
 						for _, event := range state.Events {
 							@table.Row() {
-								@table.Cell(table.CellProps{Class: "font-mono text-xs whitespace-nowrap"}) { { event.OccurredAt.UTC().Format(time.RFC3339) } }
+								@table.Cell(table.CellProps{Class: "font-mono text-xs whitespace-nowrap"}) {
+									{ event.OccurredAt.UTC().Format(time.RFC3339) }
+								}
 								@table.Cell(table.CellProps{Class: "font-mono text-xs whitespace-normal [overflow-wrap:anywhere]"}) {
 									if event.ActorURI != "" {
 										{ event.ActorURI }
@@ -292,8 +322,12 @@ templ adminAuditMain(state adminAuditState) {
 										{ event.ActorUserID }
 									}
 								}
-								@table.Cell(table.CellProps{Class: "font-mono text-xs"}) { { string(event.Action) } }
-								@table.Cell(table.CellProps{Class: "font-mono text-xs whitespace-normal [overflow-wrap:anywhere]"}) { { string(event.SubjectType) }:{ event.SubjectID } }
+								@table.Cell(table.CellProps{Class: "font-mono text-xs"}) {
+									{ string(event.Action) }
+								}
+								@table.Cell(table.CellProps{Class: "font-mono text-xs whitespace-normal [overflow-wrap:anywhere]"}) {
+									{ string(event.SubjectType) }:{ event.SubjectID }
+								}
 							}
 						}
 					}
@@ -316,7 +350,9 @@ templ membersMain(state membersState) {
 			if state.Administrative {
 				@consoleHeader(state.Organization.Name, "Adhésions de "+state.Organization.Slug+". Superviser ces adhésions n'ouvre pas le contenu de l'organisation.", "/admin")
 				<div class="-mt-2">
-					@button.Button(button.Props{Href: "/admin", Variant: button.VariantLink, Size: button.SizeSm}) { Toutes les organisations }
+					@appcomponents.LinkButton(button.Props{Href: "/admin", Variant: button.VariantLink, Size: button.SizeSm}) {
+						Toutes les organisations 
+					}
 				</div>
 			} else {
 				@appcomponents.PageHeader("Organisation - "+state.Organization.Name, "Membres", "Membres de "+state.Organization.Slug+". Une adhésion est ce qui donne accès à cette organisation.")
@@ -348,7 +384,9 @@ templ membersMain(state membersState) {
 								}
 							}
 							<input type="hidden" name="status" value="active"/>
-							@button.Button(button.Props{Type: button.TypeSubmit}) { Enregistrer l'adhésion }
+							@button.Button(button.Props{Type: button.TypeSubmit}) {
+								Enregistrer l'adhésion 
+							}
 						}
 					</form>
 				}
@@ -358,7 +396,9 @@ templ membersMain(state membersState) {
 }
 
 templ memberMeta(member tenantdomain.OrganizationMember, me bool) {
-	@badge.Badge(badge.Props{Variant: badge.VariantSecondary}) { { organizationRoleLabels[member.Role] } }
+	@badge.Badge(badge.Props{Variant: badge.VariantSecondary}) {
+		{ organizationRoleLabels[member.Role] }
+	}
 	@appcomponents.StatusBadge(member.Status)
 	if me {
 		<span>Vous</span>
@@ -371,10 +411,14 @@ templ memberStatusForm(state membersState, member tenantdomain.OrganizationMembe
 		<input type="hidden" name="role" value={ string(member.Role) }/>
 		if member.Status == tenantdomain.StatusActive {
 			<input type="hidden" name="status" value="suspended"/>
-			@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) { Suspendre }
+			@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) {
+				Suspendre 
+			}
 		} else {
 			<input type="hidden" name="status" value="active"/>
-			@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) { Réactiver }
+			@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) {
+				Réactiver 
+			}
 		}
 	</form>
 }
@@ -392,7 +436,9 @@ templ noticeMain(title, heading, message string) {
 			<h1 class="text-xl font-semibold tracking-[-0.02em]">{ heading }</h1>
 			<p class="text-sm leading-normal text-muted-foreground">{ message }</p>
 		</div>
-		@button.Button(button.Props{Href: "/", Variant: button.VariantOutline, Class: "w-full"}) { Revenir à l'accueil }
+		@appcomponents.LinkButton(button.Props{Href: "/", Variant: button.VariantOutline, Class: "w-full"}) {
+			Revenir à l'accueil 
+		}
 	}
 }
 
@@ -410,7 +456,9 @@ templ forbiddenMain() {
 			<p class="text-sm leading-normal text-muted-foreground">Votre compte est actif, mais il n'a aucune adhésion active à une organisation. Contactez un administrateur.</p>
 		</div>
 		<form method="post" action="/sign-out" hx-boost="false">
-			@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Class: "w-full"}) { Se déconnecter }
+			@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Class: "w-full"}) {
+				Se déconnecter 
+			}
 		</form>
 	}
 }
@@ -428,6 +476,8 @@ templ notFoundMain() {
 			<h1 class="text-xl font-semibold tracking-[-0.02em]">Page introuvable</h1>
 			<p class="text-sm leading-normal text-muted-foreground">Cette page n'existe pas ou n'est plus disponible.</p>
 		</div>
-		@button.Button(button.Props{Href: "/", Variant: button.VariantOutline, Class: "w-full"}) { Revenir à l'accueil }
+		@appcomponents.LinkButton(button.Props{Href: "/", Variant: button.VariantOutline, Class: "w-full"}) {
+			Revenir à l'accueil 
+		}
 	}
 }

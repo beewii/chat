@@ -7,9 +7,12 @@
   var SETTINGS_KEY = "chat-settings";
   var FLASH_KEY = "chat-flash";
 
+  // Storage is named rather than passed: reading window.localStorage itself
+  // throws when the browser blocks it, and a setting must never stop a
+  // navigation.
   function read(storage, key, fallback) {
     try {
-      var value = storage.getItem(key);
+      var value = window[storage].getItem(key);
       return value ? JSON.parse(value) : fallback;
     } catch (error) {
       return fallback;
@@ -18,16 +21,24 @@
 
   function write(storage, key, value) {
     try {
-      storage.setItem(key, JSON.stringify(value));
+      window[storage].setItem(key, JSON.stringify(value));
     } catch (error) {
       // Private windows and blocked storage keep the defaults.
     }
   }
 
+  function remove(storage, key) {
+    try {
+      window[storage].removeItem(key);
+    } catch (error) {
+      // Nothing stored.
+    }
+  }
+
   function setTheme(preference) {
-    var settings = read(window.localStorage, SETTINGS_KEY, {}) || {};
+    var settings = read("localStorage", SETTINGS_KEY, {}) || {};
     settings.themePref = preference;
-    write(window.localStorage, SETTINGS_KEY, settings);
+    write("localStorage", SETTINGS_KEY, settings);
     document.documentElement.classList.toggle("dark", preference === "dark");
   }
 
@@ -39,15 +50,11 @@
 
   // A flash survives one navigation, for the toast that confirms it.
   function showFlash() {
-    var text = read(window.sessionStorage, FLASH_KEY, null);
+    var text = read("sessionStorage", FLASH_KEY, null);
     if (!text) {
       return;
     }
-    try {
-      window.sessionStorage.removeItem(FLASH_KEY);
-    } catch (error) {
-      // Nothing stored.
-    }
+    remove("sessionStorage", FLASH_KEY);
     toast(text);
   }
 
@@ -69,10 +76,24 @@
     } else {
       var name = target.querySelector("[data-organization-name]");
       if (name) {
-        write(window.sessionStorage, FLASH_KEY, "Organisation : " + name.textContent);
+        write("sessionStorage", FLASH_KEY, "Organisation : " + name.textContent);
       }
       window.location.assign(target.getAttribute("data-href"));
     }
+  });
+
+  // Collapsing the sidebar from its own button hides that button, so focus
+  // moves to the visible button that brings the sidebar back.
+  document.addEventListener("click", function (event) {
+    if (!(event.target instanceof Element) || !event.target.closest("[data-slot='sidebar-container'] [data-templ-sidebar-trigger]")) {
+      return;
+    }
+    window.setTimeout(function () {
+      var reopen = document.querySelector("#contenu [data-templ-sidebar-trigger]");
+      if (reopen && reopen.offsetParent !== null) {
+        reopen.focus();
+      }
+    }, 0);
   });
 
   htmx.onLoad(function () {

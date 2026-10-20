@@ -86,3 +86,24 @@ func TestAccessEmailStatus(t *testing.T) {
 		}
 	}
 }
+
+// linkAsButton matches a navigation link announced as a button.
+var linkAsButton = regexp.MustCompile(`<a[^>]*role="button"`)
+
+func TestNavigationLinksKeepTheLinkRole(t *testing.T) {
+	auth, tenancy := ownerFakes()
+	tenancy.membershipRole = tenantdomain.OrganizationRoleOwner
+	handler := newTestHandler(auth, tenancy, true)
+	for _, path := range []string{"/o/main/", "/admin/organizations/main/members"} {
+		full, fragment := pageBodies(t, handler, path)
+		for _, body := range []string{full, fragment} {
+			assertContains(t, body, `role="link"`)
+			if linkAsButton.MatchString(body) {
+				t.Errorf("%s renders a link with the button role", path)
+			}
+		}
+	}
+	if body := request(t, handler, "GET", "http://demo.localhost/missing", nil).Body.String(); linkAsButton.MatchString(body) || !strings.Contains(body, `role="link"`) {
+		t.Error("the not found page renders its way home with the button role")
+	}
+}

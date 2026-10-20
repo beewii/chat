@@ -6,6 +6,7 @@ import (
 	"github.com/beewii/chat/internal/adapter/driving/http/ui/table"
 
 	appcomponents "github.com/beewii/chat/internal/adapter/driving/http/components"
+	platformdomain "github.com/beewii/chat/internal/core/platform/domain"
 	tenantdomain "github.com/beewii/chat/internal/core/tenancy/domain"
 )
 
@@ -19,7 +20,9 @@ templ platformMain(state platformState) {
 	<title>Plateforme</title>
 	@appcomponents.ConsoleShell() {
 		<div class="-ml-2 flex min-h-11 items-center">
-			@button.Button(button.Props{Href: "/tenants", Variant: button.VariantGhost, Size: button.SizeSm}) { Choisir un tenant }
+			@appcomponents.LinkButton(button.Props{Href: "/tenants", Variant: button.VariantGhost, Size: button.SizeSm}) {
+				Choisir un tenant 
+			}
 		</div>
 		@appcomponents.PageHeader("Plateforme", "Tenants", "Chaque tenant est un client isolé, avec son domaine, ses comptes et ses organisations.")
 		if state.Create {
@@ -39,7 +42,9 @@ templ platformMain(state platformState) {
 						@appcomponents.FormField("tenant-owner", "E-mail du premier propriétaire") {
 							@input.Input(input.Props{ID: "tenant-owner", Name: "owner_email", Type: "email", Required: true, Placeholder: "Ex. : utilisateur.a@exemple.fr", Attributes: templ.Attributes{"maxlength": "320"}})
 						}
-						@button.Button(button.Props{Type: button.TypeSubmit}) { Créer le tenant }
+						@button.Button(button.Props{Type: button.TypeSubmit}) {
+							Créer le tenant 
+						}
 					}
 				</form>
 			}
@@ -51,10 +56,18 @@ templ platformMain(state platformState) {
 				@table.Table(table.Props{Class: "min-w-[44rem]"}) {
 					@table.Header() {
 						@table.Row() {
-							@table.Head() { Tenant }
-							@table.Head() { Domaine }
-							@table.Head() { E-mail d'accès }
-							@table.Head() { Actions }
+							@table.Head() {
+								Tenant 
+							}
+							@table.Head() {
+								Domaine 
+							}
+							@table.Head() {
+								E-mail d'accès 
+							}
+							@table.Head() {
+								Actions 
+							}
 						}
 					}
 					@table.Body() {
@@ -76,19 +89,25 @@ templ platformMain(state platformState) {
 										{ tenant.Domain }
 									}
 								}
-								@table.Cell() { { accessEmailStatus(tenant.InitialEmailStatus) } }
+								@table.Cell() {
+									{ accessEmailStatus(tenant.InitialEmailStatus) }
+								}
 								@table.Cell() {
 									<div class="flex flex-wrap gap-2">
-										if state.TenantsWritable && string(tenant.Status) != "deleted" {
+										if state.TenantsWritable && tenant.Status != platformdomain.StatusDeleted {
 											<form method="post" action={ templ.SafeURL("/platform/tenants/" + tenant.ID + "/status") } hx-boost="false">
 												<input type="hidden" name="status" value={ oppositePlatformStatus(tenant.Status) }/>
-												@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) { { platformStatusAction(tenant.Status) } }
+												@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) {
+													{ platformStatusAction(tenant.Status) }
+												}
 											</form>
 										}
-										if tenant.Domain != "" && state.DomainsWritable && string(tenant.Status) != "deleted" {
+										if tenant.Domain != "" && state.DomainsWritable && tenant.Status != platformdomain.StatusDeleted {
 											<form method="post" action={ templ.SafeURL("/platform/tenants/" + tenant.ID + "/domains/" + tenant.Domain + "/status") } hx-boost="false">
 												<input type="hidden" name="status" value="suspended"/>
-												@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) { Suspendre le domaine }
+												@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) {
+													Suspendre le domaine 
+												}
 											</form>
 										}
 									</div>
