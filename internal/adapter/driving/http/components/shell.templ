@@ -33,6 +33,13 @@ templ AppShell(shell Shell) {
 			}
 		}
 		@sidebar.Inset(sidebar.InsetProps{ID: "contenu", Class: "min-h-0 min-w-0 overflow-hidden bg-background"}) {
+			// Below md the sidebar opens only through its script, so the
+			// fallback links are repeated here for browsers without it.
+			<noscript>
+				<nav aria-label="Navigation sans JavaScript" class="border-b border-border md:hidden">
+					@accountFallback(shell)
+				</nav>
+			</noscript>
 			{ children... }
 		}
 	}
@@ -64,9 +71,9 @@ templ sidebarBrand() {
 	</div>
 }
 
-// BrandName is the product name the deployment configures.
+// BrandName is the product name shown in every shell.
 templ BrandName() {
-	<span class="font-brand text-[17px] leading-[1.1] font-bold tracking-[-0.02em]">{ BrandFrom(ctx).Name }</span>
+	<span class="font-brand text-[17px] leading-[1.1] font-bold tracking-[-0.02em]">{ DefaultBrandName }</span>
 }
 
 // SidebarOpenButton shows the navigation: it opens the sheet below md and
@@ -165,8 +172,12 @@ templ accountMenu(shell Shell) {
 					Passer en thème clair
 				</span>
 			}
+			@dropdownmenu.Separator(dropdownmenu.SeparatorProps{Class: menuSeparator})
+			@dropdownmenu.Item(dropdownmenu.ItemProps{Href: "/organizations", Class: menuItem}) {
+				@icon.ArrowLeftRight(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
+				Changer d'organisation
+			}
 			if shell.User.TenantConsole {
-				@dropdownmenu.Separator(dropdownmenu.SeparatorProps{Class: menuSeparator})
 				@dropdownmenu.Item(dropdownmenu.ItemProps{Href: "/admin", Class: menuItem}) {
 					@icon.Layers(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
 					Console du tenant
@@ -190,7 +201,13 @@ templ accountMenu(shell Shell) {
 // accountFallback keeps every destination reachable without JavaScript, when
 // the account menu cannot open.
 templ accountFallback(shell Shell) {
-	<ul class="grid gap-1 px-2 pt-2 text-sm">
+	<ul class="grid gap-1 px-4 py-2 text-sm">
+		if shell.User.MembersHref != "" {
+			<li><a href={ templ.SafeURL(shell.User.MembersHref) }>Membres</a></li>
+		}
+		if shell.User.TeamsHref != "" {
+			<li><a href={ templ.SafeURL(shell.User.TeamsHref) }>Équipes</a></li>
+		}
 		<li><a href="/organizations">Changer d'organisation</a></li>
 		if shell.User.TenantConsole {
 			<li><a href="/admin">Console du tenant</a></li>

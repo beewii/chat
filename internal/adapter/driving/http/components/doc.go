@@ -8,7 +8,7 @@
 // ConsoleTabs, StatusBadge, ResourceList and its rows, FormCard and its
 // fields, TableCard, ErrorAlert, InfoNotice). A Shell value carries what the
 // sidebar shows; the HTTP adapter builds it from the request so templates
-// never decide what the viewer may do. The product name comes from the Brand
-// the handler stores in the request context (WithBrand, BrandFrom); no
-// component names a brand itself. UI copy is French.
+// never decide what the viewer may do. The product name is rendered by
+// BrandName only, from DefaultBrandName until the brand is configurable; no
+// other component names a brand. UI copy is French.
 package components

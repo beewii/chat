@@ -91,8 +91,6 @@ dark themes, with no brand named.
 - Translate the sign-in, organization, members, teams, tenant console and
   platform pages to French. The setup page of the template becomes the
   organization home.
-- Add the `use_chat` organization permission, granted to every organization
-  role, without any chat route yet.
 - Check: full document and HTMX fragment tests per page; axe-core clean in
   light and dark on the shell states.
 - Differences from the plan: shadcn-templ v2 left the module import workflow
@@ -105,7 +103,13 @@ dark themes, with no brand named.
   (raw values, Tailwind blue and zinc) and `tokens.css` (the semantic layer of
   the demo's design system, renamed); the BeeWii palette stays out of the
   repository for the slice 2 brand pack. Until slice 2 the product name is the
-  neutral `Chat`, read from the request context by `components.BrandName`.
+  neutral `Chat`, rendered by `components.BrandName` alone. The `use_chat`
+  permission moves to slice 3, where routes consume it. Form choices (roles,
+  team members) are native selects, so they work without JavaScript. The
+  organization switcher reads every accessible organization with its role in
+  one query: `ListAccessibleOrganizations` returns `OrganizationAccess`
+  values. The account menu always links to `/organizations`, and the
+  no-JavaScript links are repeated in the main region on narrow screens.
   The sidebar lists the organization's pages (home, members, teams) until
   conversations replace them in slices 3 and 5. The settings dialog is left
   for the slices whose settings it holds (send key, text size, drafts); the
@@ -142,6 +146,8 @@ documented brand pack.
 Outcome: a member with `use_chat` opens `/o/{slug}/chat`, picks a model the
 gateway lists, sends a message and gets a reply, kept across reloads.
 
+- `use_chat` organization permission, granted to every organization role;
+  every chat route requires it.
 - `internal/core/chat` (standard library only): domain, ports `ModelCatalog`,
   `Completer`, `ConversationStore`; conversations private to one member of one
   organization; a member message stored with its pending reply before Xolo is

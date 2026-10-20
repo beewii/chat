@@ -60,7 +60,7 @@ func (f *fakeTenancyStore) EnsureOrganizationMembership(_ context.Context, actor
 func (f *fakeTenancyStore) ResolveActiveTenantByHostname(context.Context, string) (tenantdomain.Tenant, error) {
 	return tenantdomain.Tenant{}, tenantdomain.ErrNotFound
 }
-func (f *fakeTenancyStore) ListAccessibleOrganizations(context.Context, string, string) ([]tenantdomain.Organization, error) {
+func (f *fakeTenancyStore) ListAccessibleOrganizations(context.Context, string, string) ([]tenantdomain.OrganizationAccess, error) {
 	return nil, nil
 }
 func (f *fakeTenancyStore) ResolveAccessibleOrganization(context.Context, string, string, string) (tenantdomain.OrganizationAccess, error) {

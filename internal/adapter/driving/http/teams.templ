@@ -128,7 +128,7 @@ templ teamMain(state teamState) {
 						<form method="post" action={ templ.SafeURL(state.Path() + "/members") } hx-boost="false">
 							@appcomponents.FormFields() {
 								@appcomponents.FormField("team-member", "Membre de l'organisation") {
-									@roleSelect("team-member", "user_id", state.Candidates[0].UserID, teamCandidateOptions(state.Candidates))
+									@choiceSelect("team-member", "user_id", state.Candidates[0].UserID, teamCandidateOptions(state.Candidates))
 								}
 								<input type="hidden" name="status" value="active"/>
 								@button.Button(button.Props{Type: button.TypeSubmit}) { Ajouter le membre }

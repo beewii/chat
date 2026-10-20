@@ -49,9 +49,7 @@
 // never representations or actors. Transport signing and CloudEvents encoding
 // remain adapter responsibilities; expired history requires reconstruction.
 // TenantRoles and OrganizationRoles return fresh closed role catalogues used
-// by both Permits and discovery. Every organization role holds use_chat; chat
-// content stays private to its author, so the grant exposes nobody else's.
-// Exported catalogue values cannot mutate policy.
+// by both Permits and discovery. Exported catalogue values cannot mutate policy.
 // ResourceDeleter validates the provisioning actor and immutable leaf keys.
 // Its narrow store port requires atomic conditional deletion, journal facts and
 // last-owner protection; missing unconditional leaves succeed. Parent deletion

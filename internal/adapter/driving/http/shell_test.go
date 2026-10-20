@@ -1,6 +1,7 @@
 package httpadapter
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
@@ -79,17 +80,24 @@ func TestShellFollowsPermissions(t *testing.T) {
 	assertContains(t, full, `href="/admin"`, "Console du tenant", "Ada Lovelace", ">AL</span>", `href="/o/main/members"`, "Membres", "Gérer les membres", "Rôle : Administrateur")
 }
 
-// The fake resolves only the current organization, so another one whose
-// role cannot be read is left out of the switcher instead of failing the page.
-func TestShellSwitcherSkipsOrganizationsWithoutARole(t *testing.T) {
+func TestShellSwitcherListsOrganizationsWithTheirRole(t *testing.T) {
 	auth, tenancy := defaultFakes()
 	tenancy.organizations = []tenantdomain.Organization{
+		tenancy.resolveOrganization,
 		{Slug: "research", Name: "Research Lab", Status: tenantdomain.StatusActive},
 	}
 	handler := newTestHandler(auth, tenancy, true)
 	full, _ := pageBodies(t, handler, "/o/main/")
-	assertContains(t, full, `data-href="/o/main/"`, "data-organization-name", ">M</span>")
-	refuteContains(t, full, `data-href="/o/research/"`, "Research Lab")
+	assertContains(t, full, `data-href="/o/main/"`, `data-href="/o/research/"`, "Research Lab", ">RL</span>", "data-organization-name")
+	if strings.Count(full, `data-href="/o/main/"`) != 1 || strings.Count(full, "Rôle : Membre") != 2 {
+		t.Fatal("the switcher repeats or misses an organization")
+	}
+
+	// A failed list keeps the current organization rather than failing the page.
+	tenancy.listErr = errors.New("database unavailable")
+	full, _ = pageBodies(t, handler, "/o/main/")
+	assertContains(t, full, `data-href="/o/main/"`)
+	refuteContains(t, full, `data-href="/o/research/"`)
 }
 
 func TestShellRestoresTheCollapsedSidebar(t *testing.T) {
@@ -105,16 +113,32 @@ func TestShellRestoresTheCollapsedSidebar(t *testing.T) {
 	}
 }
 
-func TestTenantConsoleShellHasNoOrganizationNavigation(t *testing.T) {
+// The tenant console has no organization switcher, so the account menu is the
+// way back to an organization, with and without JavaScript.
+func TestTenantConsoleShellLeadsBackToTheOrganizations(t *testing.T) {
 	auth, tenancy := ownerFakes()
 	handler := newTestHandler(auth, tenancy, true)
 	for _, path := range []string{"/admin", "/admin/accounts", "/admin/audit"} {
 		full, fragment := pageBodies(t, handler, path)
 		for _, body := range []string{full, fragment} {
-			assertContains(t, body, `id="app-sidebar"`, `id="contenu"`, `href="/admin/audit"`)
+			assertContains(t, body, `id="app-sidebar"`, `id="contenu"`, `href="/admin/audit"`,
+				`<a href="/organizations" data-slot="dropdown-menu-item"`, "Changer d'organisation")
 			refuteContains(t, body, "data-organization-switcher", "Accueil")
 		}
 	}
+}
+
+// Below md the sidebar needs its script to open, so the fallback links are
+// repeated in the main region, visible on narrow screens only.
+func TestNoScriptFallbackReachesNarrowScreens(t *testing.T) {
+	auth, tenancy := defaultFakes()
+	tenancy.membershipRole = tenantdomain.OrganizationRoleAdmin
+	handler := newTestHandler(auth, tenancy, true)
+	full, _ := pageBodies(t, handler, "/o/main/")
+	inset := full[strings.Index(full, `id="contenu"`):]
+	fallback := inset[strings.Index(inset, "<noscript>"):strings.Index(inset, "</noscript>")]
+	assertContains(t, fallback, `aria-label="Navigation sans JavaScript"`, "md:hidden",
+		`href="/o/main/members"`, `href="/organizations"`, `action="/sign-out"`)
 }
 
 func TestSignedOutPagesUseTheCenteredShell(t *testing.T) {

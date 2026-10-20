@@ -7,7 +7,7 @@ import (
 	"github.com/beewii/chat/internal/adapter/driving/http/ui/badge"
 	"github.com/beewii/chat/internal/adapter/driving/http/ui/button"
 	"github.com/beewii/chat/internal/adapter/driving/http/ui/input"
-	selectbox "github.com/beewii/chat/internal/adapter/driving/http/ui/select"
+	"github.com/beewii/chat/internal/adapter/driving/http/ui/nativeselect"
 	"github.com/beewii/chat/internal/adapter/driving/http/ui/table"
 
 	appcomponents "github.com/beewii/chat/internal/adapter/driving/http/components"
@@ -66,8 +66,8 @@ templ organizationsMain(state organizationsState) {
 		@pageFrame() {
 			@appcomponents.PageHeader(state.TenantName, "Choisir une organisation", "Votre accès est vérifié à chaque ouverture d'une organisation.")
 			@appcomponents.ResourceList("Organisations") {
-				for _, organization := range state.Organizations {
-					@appcomponents.ResourceLinkRow("/o/"+organization.Slug+"/", appcomponents.Text(organization.Name), appcomponents.Mono(organization.Slug), nil)
+				for _, access := range state.Organizations {
+					@appcomponents.ResourceLinkRow("/o/"+access.Organization.Slug+"/", appcomponents.Text(access.Organization.Name), appcomponents.Mono(access.Organization.Slug), nil)
 				}
 			}
 		}
@@ -209,7 +209,7 @@ templ adminAccountsMain(state adminAccountsState) {
 								@input.Input(input.Props{ID: "account-email", Name: "email", Type: "email", Required: true, Placeholder: "Ex. : utilisateur.a@exemple.fr", Attributes: templ.Attributes{"maxlength": "320"}})
 							}
 							@appcomponents.FormField("account-role", "Rôle dans le tenant") {
-								@roleSelect("account-role", "tenant_role", "member", []roleOption{{"member", "Membre du tenant"}, {"owner", "Propriétaire du tenant"}})
+								@choiceSelect("account-role", "tenant_role", "member", []selectOption{{"member", "Membre du tenant"}, {"owner", "Propriétaire du tenant"}})
 							}
 							@button.Button(button.Props{Type: button.TypeSubmit}) { Créer le compte }
 						}
@@ -243,22 +243,17 @@ templ accountActions(account tenantdomain.Account) {
 	@statusForm("/admin/accounts/"+account.UserID+"/status", account.Status)
 }
 
-type roleOption struct {
+type selectOption struct {
 	Value string
 	Label string
 }
 
-// roleSelect is the shadcn-templ select of a form; its hidden input carries
-// the value, the default one without JavaScript.
-templ roleSelect(id, name, value string, options []roleOption) {
-	@selectbox.Select(selectbox.Props{Name: name, DefaultValue: value}) {
-		@selectbox.Trigger(selectbox.TriggerProps{ID: id, Class: "w-full"}) {
-			@selectbox.Value()
-		}
-		@selectbox.Content() {
-			for _, option := range options {
-				@selectbox.Item(selectbox.ItemProps{Value: option.Value, Label: option.Label}) { { option.Label } }
-			}
+// choiceSelect is a native select, so the choice works without JavaScript
+// and every option submits its own value.
+templ choiceSelect(id, name, value string, options []selectOption) {
+	@nativeselect.NativeSelect(nativeselect.Props{ID: id, Name: name, Required: true, Class: "w-full", Size: nativeselect.SizeDefault}) {
+		for _, option := range options {
+			@nativeselect.Option(nativeselect.OptionProps{Value: option.Value, Selected: option.Value == value}) { { option.Label } }
 		}
 	}
 }
@@ -345,9 +340,9 @@ templ membersMain(state membersState) {
 							}
 							@appcomponents.FormField("membership-role", "Rôle") {
 								if state.ManageOwners {
-									@roleSelect("membership-role", "role", "member", []roleOption{{"member", "Membre"}, {"admin", "Administrateur"}, {"owner", "Propriétaire"}})
+									@choiceSelect("membership-role", "role", "member", []selectOption{{"member", "Membre"}, {"admin", "Administrateur"}, {"owner", "Propriétaire"}})
 								} else {
-									@roleSelect("membership-role", "role", "member", []roleOption{{"member", "Membre"}, {"admin", "Administrateur"}})
+									@choiceSelect("membership-role", "role", "member", []selectOption{{"member", "Membre"}, {"admin", "Administrateur"}})
 								}
 							}
 							<input type="hidden" name="status" value="active"/>

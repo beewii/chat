@@ -33,7 +33,7 @@ func (h *handler) home(w http.ResponseWriter, r *http.Request) {
 		}
 		h.renderPageOrFragment(w, r, http.StatusForbidden, forbiddenPage(), forbiddenMain())
 	case 1:
-		http.Redirect(w, r, "/o/"+organizations[0].Slug+"/", http.StatusSeeOther)
+		http.Redirect(w, r, "/o/"+organizations[0].Organization.Slug+"/", http.StatusSeeOther)
 	default:
 		http.Redirect(w, r, "/organizations", http.StatusSeeOther)
 	}

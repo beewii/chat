@@ -19,7 +19,7 @@ type tenantsState struct {
 type organizationsState struct {
 	TenantName    string
 	Shell         appcomponents.Shell
-	Organizations []tenantdomain.Organization
+	Organizations []tenantdomain.OrganizationAccess
 }
 
 type organizationState struct {
@@ -65,10 +65,10 @@ func candidateLabel(member tenantdomain.OrganizationMember) string {
 
 // teamCandidateOptions lists the members that may join a team, for the
 // add-member select.
-func teamCandidateOptions(candidates []tenantdomain.OrganizationMember) []roleOption {
-	options := make([]roleOption, 0, len(candidates))
+func teamCandidateOptions(candidates []tenantdomain.OrganizationMember) []selectOption {
+	options := make([]selectOption, 0, len(candidates))
 	for _, candidate := range candidates {
-		options = append(options, roleOption{Value: candidate.UserID, Label: candidateLabel(candidate)})
+		options = append(options, selectOption{Value: candidate.UserID, Label: candidateLabel(candidate)})
 	}
 	return options
 }

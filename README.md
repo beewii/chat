@@ -228,10 +228,12 @@ configuration, never raw `Host`.
 Pages are server-rendered in French, with the formal "vous". Signed-in tenant
 pages share one application shell: a sidebar with the organization switcher,
 the organization's pages the member may open and the account menu (theme,
-tenant console, sign-out), which becomes a sheet below 768 px. Sign-in, tenant
+organization choice, tenant console, sign-out), which becomes a sheet below
+768 px. Sign-in, tenant
 choice and notices use a centered card; the platform console has its own
-header. Every action works without JavaScript; the account menu falls back to
-plain links.
+header. Every action works without JavaScript: form choices are native
+selects, and the account menu falls back to plain links, repeated in the main
+region on narrow screens.
 
 The UI composes shadcn-templ v2 primitives, copied into
 `internal/adapter/driving/http/ui/` by its CLI (`components.json`, `go tool

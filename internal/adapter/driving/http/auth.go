@@ -63,7 +63,7 @@ type authenticator interface {
 
 type tenancyResolver interface {
 	ResolveActiveTenantByHostname(context.Context, string) (tenantdomain.Tenant, error)
-	ListAccessibleOrganizations(context.Context, string, string) ([]tenantdomain.Organization, error)
+	ListAccessibleOrganizations(context.Context, string, string) ([]tenantdomain.OrganizationAccess, error)
 	ResolveAccessibleOrganization(context.Context, string, string, string) (tenantdomain.OrganizationAccess, error)
 
 	ListTenantOrganizations(context.Context, tenantdomain.Actor) ([]tenantdomain.Organization, error)

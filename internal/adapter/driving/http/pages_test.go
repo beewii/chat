@@ -1,6 +1,7 @@
 package httpadapter
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -18,6 +19,9 @@ func TestOrganizationHomeOffersWhatTheRolePermits(t *testing.T) {
 	}
 }
 
+// ownerOption matches a role choice that appoints an organization owner.
+var ownerOption = regexp.MustCompile(`<option[^>]*value="owner"`)
+
 func TestMembersPagesNameRolesAndTheViewer(t *testing.T) {
 	auth, tenancy := defaultFakes()
 	tenancy.membershipRole = tenantdomain.OrganizationRoleAdmin
@@ -29,17 +33,27 @@ func TestMembersPagesNameRolesAndTheViewer(t *testing.T) {
 	full, fragment := pageBodies(t, handler, "/o/main/members")
 	for _, body := range []string{full, fragment} {
 		assertContains(t, body, "Organisation - Main", ">Membres</h1>", "Administrateur", "Propriétaire", "Actif", "Suspendu", "Vous",
-			"Ajouter ou modifier une adhésion", `for="membership-user"`, `name="role"`, "Enregistrer l'adhésion")
+			"Ajouter ou modifier une adhésion", `for="membership-user"`, `<select`, `name="role"`, `value="admin"`, ">Administrateur</option>", "Enregistrer l'adhésion")
 		// An admin manages members but not owners, nor appoints them.
-		if strings.Contains(body, `data-tui-select-value="owner"`) || strings.Count(body, "Suspendre") != 1 {
+		if ownerOption.MatchString(body) || strings.Count(body, "Suspendre") != 1 || strings.Contains(body, "Réactiver") {
 			t.Fatal("an organization admin may act on owners")
 		}
 	}
 
+	// The same page lets an organization owner appoint and act on owners, so
+	// the assertions above can fail.
+	tenancy.membershipRole = tenantdomain.OrganizationRoleOwner
+	full, _ = pageBodies(t, handler, "/o/main/members")
+	if !ownerOption.MatchString(full) || !strings.Contains(full, "Réactiver") {
+		t.Fatal("an organization owner cannot act on owners")
+	}
+	tenancy.membershipRole = tenantdomain.OrganizationRoleAdmin
+
 	auth.identity.TenantRole = string(tenantdomain.TenantRoleOwner)
 	full, _ = pageBodies(t, handler, "/admin/organizations/main/members")
 	assertContains(t, full, "Console du tenant", `aria-current="page"`, "Toutes les organisations", `action="/admin/organizations/main/members"`)
-	if strings.Contains(full, `data-tui-select-value="owner"`) {
+	assertContains(t, full, `name="role"`, `value="admin"`)
+	if ownerOption.MatchString(full) {
 		t.Fatal("the tenant console appoints organization owners")
 	}
 }

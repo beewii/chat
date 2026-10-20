@@ -85,15 +85,6 @@ func TestFormCardFieldsAndErrors(t *testing.T) {
 	assertHTML(t, render(t, InfoNotice("Lecture seule.")), "bg-info-soft", "Lecture seule.")
 }
 
-func TestBrandNameFollowsTheContext(t *testing.T) {
-	assertHTML(t, render(t, BrandName()), ">Chat</span>", "font-brand")
-
-	var html strings.Builder
-	if err := BrandName().Render(WithBrand(context.Background(), Brand{Name: "<Acme>"}), &html); err != nil {
-		t.Fatal(err)
-	}
-	assertHTML(t, html.String(), ">&lt;Acme&gt;</span>")
-	if got := BrandFrom(WithBrand(context.Background(), Brand{})).Name; got != DefaultBrandName {
-		t.Fatalf("empty brand name = %q", got)
-	}
+func TestBrandNameShowsTheProductName(t *testing.T) {
+	assertHTML(t, render(t, BrandName()), ">"+DefaultBrandName+"</span>", "font-brand")
 }

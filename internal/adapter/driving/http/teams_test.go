@@ -94,9 +94,9 @@ func TestTeamPagesRenderBothDocumentAndFragment(t *testing.T) {
 	for path, want := range map[string][]string{
 		"/o/main/teams": {"Platform team", `action="/o/main/teams"`, "Créer une équipe"},
 		"/o/main/teams/platform": {"ada@example.com", `action="/o/main/teams/platform/members"`, `action="/o/main/teams/platform/members/` + httpUserID + `/delete"`, "Renommer l'équipe", "Suspendre l'équipe",
-			`name="user_id" value="00000000-0000-0000-0000-000000000105"`,
-			"Grace Hopper (grace@example.com)",
-			"linus@example.com - Suspendu"},
+			`id="team-member"`, `name="user_id"`,
+			`value="00000000-0000-0000-0000-000000000105" selected>Grace Hopper (grace@example.com)</option>`,
+			`value="00000000-0000-0000-0000-000000000106">linus@example.com - Suspendu</option>`},
 	} {
 		document := request(t, handler, http.MethodGet, "http://demo.localhost"+path, nil, session())
 		if document.Code != http.StatusOK || !strings.HasPrefix(document.Body.String(), "<!doctype html>") {
