@@ -4,8 +4,8 @@ umask 077
 root=$(cd "$(dirname "$0")/.." && pwd)
 covenant=$(cd "${1:-$root/../app-covenant}" && pwd)
 test -f "$covenant/go.mod"
-work=$(mktemp -d /tmp/go-saas-contract.XXXXXX)
-project="go-saas-contract-$(basename "$work" | tr '[:upper:].' '[:lower:]-')"
+work=$(mktemp -d /tmp/chat-contract.XXXXXX)
+project="chat-contract-$(basename "$work" | tr '[:upper:].' '[:lower:]-')"
 server_pid=
 test_pid=
 cleanup() {
@@ -35,28 +35,28 @@ for kind in server client; do
     if [[ "$kind" == server ]]; then
         printf 'subjectAltName=DNS:localhost,IP:127.0.0.1\nextendedKeyUsage=serverAuth\n' > "$work/extensions"
     else
-        printf 'subjectAltName=URI:spiffe://go-saas/contract-test\nextendedKeyUsage=clientAuth\n' > "$work/extensions"
+        printf 'subjectAltName=URI:spiffe://chat/contract-test\nextendedKeyUsage=clientAuth\n' > "$work/extensions"
     fi
     openssl x509 -req -in "$work/$kind.csr" -CA "$work/ca.pem" -CAkey "$work/ca.key" -CAcreateserial -out "$work/$kind.pem" -days 1 -extfile "$work/extensions" >/dev/null 2>&1
 done
 (cd "$covenant" && GOCACHE="$root/.tmp/go-build" go build -o "$work/provisioning-conformance" ./cmd/provisioning-conformance)
 cd "$root"
-GOCACHE="$root/.tmp/go-build" go build -ldflags "-X main.version=contract-fixture" -o "$work/go-saas" ./cmd/go-saas
+GOCACHE="$root/.tmp/go-build" go build -ldflags "-X main.version=contract-fixture" -o "$work/chat" ./cmd/chat
 # Avoid inherited application credentials and provider settings in this fixture.
-while IFS='=' read -r name _; do [[ "$name" != GO_SAAS_* ]] || unset "$name"; done < <(env)
+while IFS='=' read -r name _; do [[ "$name" != CHAT_* ]] || unset "$name"; done < <(env)
 export GO_ENV=production
-export GO_SAAS_ENVIRONMENT=development GO_SAAS_DEPLOYMENT_MODE=managed
-export GO_SAAS_HTTP_ADDRESS=127.0.0.1:0 GO_SAAS_PROVISIONING_HTTP_ADDRESS=127.0.0.1:0
-export GO_SAAS_BASE_URL=http://reserved.localhost:8080
-export GO_SAAS_DATABASE_URL="postgres://go_saas_app:go_saas_app@127.0.0.1:$port/go_saas?sslmode=disable"
-export GO_SAAS_DATABASE_MIGRATION_URL="postgres://go_saas:go_saas@127.0.0.1:$port/go_saas?sslmode=disable"
-export GO_SAAS_WEBHOOK_DATABASE_URL="postgres://go_saas_webhook:go_saas_webhook@127.0.0.1:$port/go_saas?sslmode=disable"
-export GO_SAAS_PROVISIONING_DATABASE_URL="postgres://go_saas_provisioner:go_saas_provisioner@127.0.0.1:$port/go_saas?sslmode=disable"
-export GO_SAAS_PROVISIONING_TLS_CERT_FILE="$work/server.pem" GO_SAAS_PROVISIONING_TLS_KEY_FILE="$work/server.key"
-export GO_SAAS_PROVISIONING_CLIENT_CA_FILE="$work/ca.pem" GO_SAAS_PROVISIONING_ALLOWED_CLIENT_URI_SANS=spiffe://go-saas/contract-test,spiffe://go-saas/contract-rate
+export CHAT_ENVIRONMENT=development CHAT_DEPLOYMENT_MODE=managed
+export CHAT_HTTP_ADDRESS=127.0.0.1:0 CHAT_PROVISIONING_HTTP_ADDRESS=127.0.0.1:0
+export CHAT_BASE_URL=http://reserved.localhost:8080
+export CHAT_DATABASE_URL="postgres://chat_app:chat_app@127.0.0.1:$port/chat?sslmode=disable"
+export CHAT_DATABASE_MIGRATION_URL="postgres://chat:chat@127.0.0.1:$port/chat?sslmode=disable"
+export CHAT_WEBHOOK_DATABASE_URL="postgres://chat_webhook:chat_webhook@127.0.0.1:$port/chat?sslmode=disable"
+export CHAT_PROVISIONING_DATABASE_URL="postgres://chat_provisioner:chat_provisioner@127.0.0.1:$port/chat?sslmode=disable"
+export CHAT_PROVISIONING_TLS_CERT_FILE="$work/server.pem" CHAT_PROVISIONING_TLS_KEY_FILE="$work/server.key"
+export CHAT_PROVISIONING_CLIENT_CA_FILE="$work/ca.pem" CHAT_PROVISIONING_ALLOWED_CLIENT_URI_SANS=spiffe://chat/contract-test,spiffe://chat/contract-rate
 # Keep the primary suite below its budget and exhaust the second URI in S-05.
-export GO_SAAS_PROVISIONING_RATE_LIMIT_PER_URI=500 GO_SAAS_PROVISIONING_RATE_LIMIT_WINDOW=15s
-"$work/go-saas" serve >"$work/server.log" 2>&1 &
+export CHAT_PROVISIONING_RATE_LIMIT_PER_URI=500 CHAT_PROVISIONING_RATE_LIMIT_WINDOW=15s
+"$work/chat" serve >"$work/server.log" 2>&1 &
 server_pid=$!
 ready=false
 for _ in {1..100}; do
@@ -66,15 +66,15 @@ for _ in {1..100}; do
     sleep 0.1
 done
 [[ "$ready" == true ]] || { echo 'Managed fixture readiness timed out.' >&2; exit 1; }
-export GO_SAAS_TEST_PROVISIONING_URL="https://$address/v1"
-export GO_SAAS_TEST_DATABASE_URL="$GO_SAAS_DATABASE_MIGRATION_URL"
+export CHAT_TEST_PROVISIONING_URL="https://$address/v1"
+export CHAT_TEST_DATABASE_URL="$CHAT_DATABASE_MIGRATION_URL"
 public_address=$(sed -n 's/.*listener=public address=\([^ ]*\).*/\1/p' "$work/server.log" | tail -1)
-export GO_SAAS_TEST_PUBLIC_URL="http://$public_address"
-export GO_SAAS_TEST_CA_KEY="$work/ca.key"
-export GO_SAAS_TEST_CLIENT_CERT="$work/client.pem" GO_SAAS_TEST_CLIENT_KEY="$work/client.key"
-export GO_SAAS_TEST_COVENANT_BINARY="$work/provisioning-conformance" GO_SAAS_TEST_COVENANT_DIR="$covenant"
-export GO_SAAS_TEST_APP_BINARY="$work/go-saas"
-export GO_SAAS_TEST_CONTRACT_REPORT="$root/.tmp/contract-report.json"
+export CHAT_TEST_PUBLIC_URL="http://$public_address"
+export CHAT_TEST_CA_KEY="$work/ca.key"
+export CHAT_TEST_CLIENT_CERT="$work/client.pem" CHAT_TEST_CLIENT_KEY="$work/client.key"
+export CHAT_TEST_COVENANT_BINARY="$work/provisioning-conformance" CHAT_TEST_COVENANT_DIR="$covenant"
+export CHAT_TEST_APP_BINARY="$work/chat"
+export CHAT_TEST_CONTRACT_REPORT="$root/.tmp/contract-report.json"
 # A separate process group lets interruption terminate go test and its children.
 setsid env GOCACHE="$root/.tmp/go-build" go test -v -count=1 -race -tags=integration -timeout=7m ./internal/adapter/driving/provisioning -run 'TestManagedContract' &
 test_pid=$!

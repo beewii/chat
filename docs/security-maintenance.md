@@ -5,19 +5,19 @@ owner must verify deployment controls against the real environment.
 
 ## Release gates
 
-- Set `GO_SAAS_ENVIRONMENT=production`, use an HTTPS shared public
-  `GO_SAAS_BASE_URL`, and set `sslmode=verify-full` on migration, data-plane,
+- Set `CHAT_ENVIRONMENT=production`, use an HTTPS shared public
+  `CHAT_BASE_URL`, and set `sslmode=verify-full` on migration, data-plane,
   provisioning, and webhook PostgreSQL URLs. Startup requires four distinct usernames.
-- Create `go_saas`, `go_saas_app`, and `go_saas_provisioner` before migration
+- Create `chat`, `chat_app`, and `chat_provisioner` before migration
   `000004`. Runtime roles stay `NOBYPASSRLS`; public traffic never uses the
-  migration owner. Create the non-superuser `go_saas_webhook` with CONNECT and
+  migration owner. Create the non-superuser `chat_webhook` with CONNECT and
   schema USAGE before migration `000011`.
 - Terminate public TLS at a trusted edge, redirect HTTP to HTTPS, and enable
   `Strict-Transport-Security` there. Verify base-origin and tenant DNS/TLS
   independently; wildcard tenant TLS does not cover arbitrary custom domains.
 - Apply trusted-edge authentication rate limits. The application keys its
   limiter by socket peer. Behind a reverse proxy, list the proxy addresses in
-  `GO_SAAS_TRUSTED_PROXIES`, otherwise every client shares the proxy's budget;
+  `CHAT_TRUSTED_PROXIES`, otherwise every client shares the proxy's budget;
   `X-Forwarded-For` is read only from those peers. Each listed proxy must
   append that header, and the listed prefixes must not cover client
   addresses, or clients fall back to sharing the proxy's budget.
@@ -102,7 +102,7 @@ URI-attributed tenant audit fact; restore the previous binary at the same time.
 Historical facts remain in the audit without replayable sequences on upgrade.
 
 Standalone operators schedule `prune_change_history(audit_before, publication_before)`
-under the migration/maintenance owner. Managed deployments run `go-saas worker`
+under the migration/maintenance owner. Managed deployments run `chat worker`
 with the dedicated webhook role; its narrowly granted `maintain_webhook_history`
 function calls the same pruning function, deletes orphan principals, and removes
 terminal delivery rows. Direct pruning remains revoked from runtime roles. It
@@ -147,7 +147,7 @@ and domain names still require restricted access and a retention policy.
 ## Webhook secrets and operations
 
 Migration 000011 stores recoverable HMAC keys in `webhook_subscriptions`, readable
-by the control plane, the dedicated worker, and the owner, never `go_saas_app`.
+by the control plane, the dedicated worker, and the owner, never `chat_app`.
 They are write-only at the HTTP boundary and excluded from ETags, delivery rows,
 logs and error responses. Protect database volumes, backups and operator access;
 database encryption at rest is a deployment responsibility. Rotate with a two-key
@@ -155,7 +155,7 @@ PUT, switch receiver trust, then retire the old key with a one-key PUT. Allow th
 configured lease and HTTP timeout for attempts already in flight.
 
 The worker verifies receiver TLS, disables redirects/proxies and bounds HTTP
-calls. Provide private roots with `GO_SAAS_WEBHOOK_CA_FILE` when required; never
+calls. Provide private roots with `CHAT_WEBHOOK_CA_FILE` when required; never
 disable certificate verification. Restrict outbound connectivity to the console.
 Monitor per-subscription delivery status, failed counts, oldest fact age and
 history-loss markers. A history-loss marker requires full console reconstruction;

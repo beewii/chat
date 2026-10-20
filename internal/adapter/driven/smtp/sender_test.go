@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/kvitrvn/go-saas/internal/core/accessmail/domain"
+	"github.com/beewii/chat/internal/core/accessmail/domain"
 )
 
 func TestSenderRejectsHeaderInjectionBeforeConnecting(t *testing.T) {

@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	tenantdomain "github.com/kvitrvn/go-saas/internal/core/tenancy/domain"
+	tenantdomain "github.com/beewii/chat/internal/core/tenancy/domain"
 )
 
 type accountCreatingResolver struct {

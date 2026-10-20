@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/kvitrvn/go-saas/internal/core/tenancy/domain"
+	"github.com/beewii/chat/internal/core/tenancy/domain"
 )
 
 type changeReader interface {

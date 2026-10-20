@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	core "github.com/kvitrvn/go-saas/internal/core/webhook"
+	core "github.com/beewii/chat/internal/core/webhook"
 )
 
 func TestSignedDeliveryRotationAndRetry(t *testing.T) {

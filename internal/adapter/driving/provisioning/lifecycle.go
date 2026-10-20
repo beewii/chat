@@ -7,8 +7,8 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/kvitrvn/go-saas/internal/core/tenancy/domain"
-	"github.com/kvitrvn/go-saas/internal/core/tenancy/service"
+	"github.com/beewii/chat/internal/core/tenancy/domain"
+	"github.com/beewii/chat/internal/core/tenancy/service"
 )
 
 type lifecycleManager interface {

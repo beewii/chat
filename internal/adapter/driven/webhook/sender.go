@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	core "github.com/kvitrvn/go-saas/internal/core/webhook"
+	core "github.com/beewii/chat/internal/core/webhook"
 )
 
 type Sender struct {

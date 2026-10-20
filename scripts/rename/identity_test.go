@@ -57,14 +57,14 @@ func TestSuggestionsFollowDisplayNameAndModule(t *testing.T) {
 }
 
 func TestDisplayFormsPreserveCapitalizedAcronyms(t *testing.T) {
-	forms := formsForDisplay("Go SaaS API")
+	forms := formsForDisplay("chat API")
 	wants := nameForms{
-		spacedLower: "go saas api",
-		spacedUpper: "GO SAAS API",
-		pascal:      "GoSaaSAPI",
-		camel:       "goSaaSAPI",
-		compactLow:  "gosaasapi",
-		compactUp:   "GOSAASAPI",
+		spacedLower: "chat api",
+		spacedUpper: "CHAT API",
+		pascal:      "ChatAPI",
+		camel:       "chatAPI",
+		compactLow:  "chatapi",
+		compactUp:   "CHATAPI",
 	}
 	if forms != wants {
 		t.Fatalf("forms = %#v, want %#v", forms, wants)

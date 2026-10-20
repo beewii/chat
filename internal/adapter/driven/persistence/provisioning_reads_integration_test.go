@@ -8,15 +8,15 @@ import (
 	"testing"
 	"time"
 
-	authdomain "github.com/kvitrvn/go-saas/internal/core/auth/domain"
-	platformdomain "github.com/kvitrvn/go-saas/internal/core/platform/domain"
-	"github.com/kvitrvn/go-saas/internal/core/tenancy/domain"
+	authdomain "github.com/beewii/chat/internal/core/auth/domain"
+	platformdomain "github.com/beewii/chat/internal/core/platform/domain"
+	"github.com/beewii/chat/internal/core/tenancy/domain"
 )
 
 func TestProvisioningReadTimestampsAndCursorKey(t *testing.T) {
 	fixture := newPlatformStoreFixture(t)
 	ctx := t.Context()
-	pool, err := Open(ctx, roleDatabaseURL(t, fixture.databaseURL, "go_saas_provisioner", "go_saas_provisioner"), 2)
+	pool, err := Open(ctx, roleDatabaseURL(t, fixture.databaseURL, "chat_provisioner", "chat_provisioner"), 2)
 	if err != nil {
 		t.Fatal(err)
 	}

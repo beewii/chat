@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/kvitrvn/go-saas/internal/core/auth/domain"
-	authservice "github.com/kvitrvn/go-saas/internal/core/auth/service"
+	"github.com/beewii/chat/internal/core/auth/domain"
+	authservice "github.com/beewii/chat/internal/core/auth/service"
 )
 
 type logoutAuth struct {

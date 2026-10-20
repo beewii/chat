@@ -1,9 +1,9 @@
 DO $$
 BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'go_saas') OR
-       NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'go_saas_app') OR
-       NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'go_saas_provisioner') THEN
-        RAISE EXCEPTION 'roles go_saas, go_saas_app, and go_saas_provisioner must exist before migration 000004';
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'chat') OR
+       NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'chat_app') OR
+       NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'chat_provisioner') THEN
+        RAISE EXCEPTION 'roles chat, chat_app, and chat_provisioner must exist before migration 000004';
     END IF;
 END $$;
 
@@ -158,9 +158,9 @@ AS $$
       AND d.disabled_at IS NULL
       AND t.disabled_at IS NULL
 $$;
-ALTER FUNCTION resolve_active_tenant_by_hostname(text) OWNER TO go_saas;
+ALTER FUNCTION resolve_active_tenant_by_hostname(text) OWNER TO chat;
 REVOKE ALL ON FUNCTION resolve_active_tenant_by_hostname(text) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION resolve_active_tenant_by_hostname(text) TO go_saas_app;
+GRANT EXECUTE ON FUNCTION resolve_active_tenant_by_hostname(text) TO chat_app;
 
 ALTER TABLE organizations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE organizations FORCE ROW LEVEL SECURITY;
@@ -202,9 +202,9 @@ CREATE POLICY session_handoffs_tenant_policy ON session_handoffs
 REVOKE ALL ON tenants, tenant_domains, organizations, organization_memberships,
     users, external_identities, sessions, auth_requests, session_handoffs FROM PUBLIC;
 
-GRANT SELECT ON organizations, organization_memberships TO go_saas_app;
-GRANT SELECT, INSERT, UPDATE ON users, external_identities TO go_saas_app;
-GRANT SELECT, INSERT, UPDATE, DELETE ON sessions, auth_requests, session_handoffs TO go_saas_app;
+GRANT SELECT ON organizations, organization_memberships TO chat_app;
+GRANT SELECT, INSERT, UPDATE ON users, external_identities TO chat_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON sessions, auth_requests, session_handoffs TO chat_app;
 
-GRANT SELECT, INSERT, UPDATE ON tenants, tenant_domains TO go_saas_provisioner;
-GRANT SELECT, INSERT, UPDATE ON organizations, organization_memberships, users TO go_saas_provisioner;
+GRANT SELECT, INSERT, UPDATE ON tenants, tenant_domains TO chat_provisioner;
+GRANT SELECT, INSERT, UPDATE ON organizations, organization_memberships, users TO chat_provisioner;
