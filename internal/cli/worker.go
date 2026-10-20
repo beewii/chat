@@ -69,7 +69,7 @@ func accessEmailWorker(ctx context.Context, cfg config.Config, logger *slog.Logg
 		return err
 	}
 	defer pool.Close()
-	sender := smtpadapter.New(smtpadapter.Config{Address: cfg.SMTPAddress, From: cfg.SMTPFrom, Username: cfg.SMTPUsername, Password: cfg.SMTPPassword, StartTLS: cfg.SMTPStartTLS, BaseURL: cfg.BaseURL, Timeout: 15 * time.Second})
+	sender := smtpadapter.New(smtpadapter.Config{Address: cfg.SMTPAddress, From: cfg.SMTPFrom, Username: cfg.SMTPUsername, Password: cfg.SMTPPassword, StartTLS: cfg.SMTPStartTLS, BaseURL: cfg.BaseURL, BrandName: cfg.BrandName, Timeout: 15 * time.Second})
 	worker, err := mailservice.New(persistence.NewAccessEmailStore(pool), sender, logger, cfg.WorkerPollInterval, cfg.WorkerLease, cfg.WorkerMaxAttempts, cfg.AccessEmailRetention, cfg.OrphanPrincipalRetention)
 	if err != nil {
 		return err

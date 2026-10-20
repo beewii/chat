@@ -15,7 +15,7 @@ templ teamsPage(state teamsState) {
 }
 
 templ teamsMain(state teamsState) {
-	<title>{ "Équipes - " + state.Organization.Name }</title>
+	<title>{ appcomponents.PageTitle(ctx, "Équipes - " + state.Organization.Name) }</title>
 	@appcomponents.AppShell(state.Shell) {
 		@pageFrame() {
 			@appcomponents.PageHeader("Organisation - "+state.Organization.Name, "Équipes", "Équipes de "+state.Organization.Slug+". Une équipe regroupe des membres de l'organisation ; elle ne donne à elle seule aucun accès à l'organisation.")
@@ -64,7 +64,7 @@ templ teamPage(state teamState) {
 }
 
 templ teamMain(state teamState) {
-	<title>{ state.Team.Name + " - Équipes" }</title>
+	<title>{ appcomponents.PageTitle(ctx, state.Team.Name + " - Équipes") }</title>
 	@appcomponents.AppShell(state.Shell) {
 		@pageFrame() {
 			<div class="-ml-2">

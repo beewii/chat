@@ -464,3 +464,43 @@ func TestProductionRejectsDirectProviders(t *testing.T) {
 		t.Fatalf("error=%v", err)
 	}
 }
+
+func TestBrandDefaultsAndBounds(t *testing.T) {
+	clearAuthEnvironment(t)
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.BrandName != "Chat" || cfg.BrandTagline != "" || cfg.SourceURL != "https://github.com/beewii/chat" {
+		t.Fatalf("brand defaults = %q %q %q", cfg.BrandName, cfg.BrandTagline, cfg.SourceURL)
+	}
+
+	t.Setenv(Prefix+"BRAND_NAME", strings.Repeat("é", 40))
+	t.Setenv(Prefix+"BRAND_TAGLINE", strings.Repeat("a", 60))
+	t.Setenv(Prefix+"BRAND_STYLESHEET_FILE", "/etc/brand/theme.css")
+	t.Setenv(Prefix+"SOURCE_URL", "https://git.example.org/chat")
+	if _, err := Load(); err != nil {
+		t.Fatalf("boundary brand rejected: %v", err)
+	}
+
+	for name, value := range map[string]string{
+		"BRAND_NAME":       strings.Repeat("a", 41),
+		"BRAND_TAGLINE":    strings.Repeat("a", 61),
+		"BRAND_LOGO_FILE":  " logo.svg",
+		"BRAND_ASSETS_DIR": "/brand\n",
+		"SOURCE_URL":       "http://git.example.org/chat",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv(Prefix+name, value)
+			if _, err := Load(); err == nil {
+				t.Fatal("invalid brand setting accepted")
+			}
+		})
+	}
+	for _, name := range []string{" Chat", "Ch\tat"} {
+		t.Setenv(Prefix+"BRAND_NAME", name)
+		if _, err := Load(); err == nil {
+			t.Fatalf("brand name %q accepted", name)
+		}
+	}
+}

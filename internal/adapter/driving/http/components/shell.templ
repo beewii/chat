@@ -30,6 +30,7 @@ templ AppShell(shell Shell) {
 			}
 			@sidebar.Footer(sidebar.FooterProps{Class: "relative gap-0 border-t border-border px-2.5 pt-2 pb-2.5"}) {
 				@accountMenu(shell)
+				@SourceNotice("px-2 pt-1.5")
 			}
 		}
 		@sidebar.Inset(sidebar.InsetProps{ID: "contenu", Class: "min-h-0 min-w-0 overflow-hidden bg-background"}) {
@@ -72,9 +73,32 @@ templ sidebarBrand() {
 	</div>
 }
 
-// BrandName is the product name shown in every shell.
+// BrandName shows the configured brand: its logo, which is decorative since
+// the name follows it, the name and the optional tagline.
 templ BrandName() {
-	<span class="font-brand text-[17px] leading-[1.1] font-bold tracking-[-0.02em]">{ DefaultBrandName }</span>
+	{{ brand := BrandFrom(ctx) }}
+	if brand.LogoURL != "" {
+		<img src={ brand.LogoURL } alt="" aria-hidden="true" width="30" height="30" class="size-[30px] flex-none rounded-[8px] object-contain"/>
+	}
+	<span class="flex flex-col leading-[1.1]">
+		<span class="font-brand text-[17px] font-bold tracking-[-0.02em]">{ brand.Name }</span>
+		if brand.Tagline != "" {
+			<span class="text-[11px] text-muted-foreground">{ brand.Tagline }</span>
+		}
+	</span>
+}
+
+// SourceNotice states the license and links to the source code, which the
+// AGPL requires to offer every user of the service.
+templ SourceNotice(class string) {
+	{{ brand := BrandFrom(ctx) }}
+	<p class={ "text-[11px] leading-snug text-muted-foreground " + class }>
+		Logiciel libre sous licence AGPL-3.0
+		if brand.SourceURL != "" {
+			{ " - " }
+			<a href={ templ.SafeURL(brand.SourceURL) } rel="noopener" class="text-muted-foreground underline underline-offset-2 hover:text-foreground">code source</a>
+		}
+	</p>
 }
 
 // SidebarOpenButton shows the navigation: it opens the sheet below md and
@@ -224,13 +248,14 @@ templ accountFallback(shell Shell) {
 // CenteredShell frames the pages shown outside the application navigation:
 // sign-in, tenant choice, notices and errors.
 templ CenteredShell() {
-	<main id="contenu" class="flex h-svh overflow-y-auto p-6">
+	<main id="contenu" class="relative flex h-svh overflow-y-auto p-6 pb-12">
 		<div class="m-auto grid w-full max-w-sm gap-4 rounded-[14px] border border-border bg-card p-5 shadow-xl">
 			<div class="flex items-center gap-2.5">
 				@BrandName()
 			</div>
 			{ children... }
 		</div>
+		@SourceNotice("absolute right-0 bottom-3 left-0 text-center")
 	</main>
 	@LiveRegions()
 }
@@ -255,6 +280,7 @@ templ ConsoleShell() {
 		<div class="min-h-0 flex-1 overflow-y-auto">
 			<main id="contenu" class="mx-auto grid max-w-4xl gap-5 px-6 pt-3 pb-14">
 				{ children... }
+				@SourceNotice("pt-6")
 			</main>
 		</div>
 	</div>
