@@ -18,6 +18,8 @@ func failureNoticeOf(failure chatdomain.Failure) failureNotice {
 		return failureNotice{"Demande refusée par la passerelle", "La passerelle de modèles a refusé les identifiants de l'application. Contactez l'administrateur du déploiement."}
 	case chatdomain.FailureRateLimited:
 		return failureNotice{"Quota ou limite de débit atteint", "La passerelle refuse temporairement les demandes. Votre message est conservé : renvoyez-le plus tard."}
+	case chatdomain.FailureContextTooLong:
+		return failureNotice{"Conversation trop longue", "La conversation dépasse ce que le modèle peut lire en une fois. Démarrez une nouvelle conversation pour continuer."}
 	case chatdomain.FailureModelUnavailable:
 		return failureNotice{"Modèle indisponible", "La passerelle ne sert plus le modèle de cette conversation. Démarrez une nouvelle conversation avec un autre modèle."}
 	default:

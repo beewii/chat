@@ -168,6 +168,7 @@ type streamChunk struct {
 	} `json:"choices"`
 	Error *struct {
 		Type    string `json:"type"`
+		Code    string `json:"code"`
 		Message string `json:"message"`
 	} `json:"error"`
 }
@@ -217,7 +218,13 @@ func (c *Client) Stream(ctx context.Context, model string, turns []domain.Turn, 
 			return fmt.Errorf("%w: decode stream chunk: %w", domain.ErrGatewayUnavailable, err)
 		}
 		if chunk.Error != nil {
-			return fmt.Errorf("%w: stream error %s", domain.ErrGatewayUnavailable, errorCode(chunk.Error.Type))
+			kind, code := domain.ErrGatewayUnavailable, chunk.Error.Code
+			if code == contextLengthExceeded {
+				kind = domain.ErrContextTooLong
+			} else if code == "" {
+				code = chunk.Error.Type
+			}
+			return fmt.Errorf("%w: stream error %s", kind, errorCode(code))
 		}
 		for _, choice := range chunk.Choices {
 			if choice.Delta.Content == "" {
@@ -245,6 +252,10 @@ func errorCode(code string) string {
 	}
 	return "unknown"
 }
+
+// contextLengthExceeded is the OpenAI error code of a request longer than the
+// model context, which Xolo forwards.
+const contextLengthExceeded = "context_length_exceeded"
 
 type errorBody struct {
 	Error struct {
@@ -274,6 +285,11 @@ func statusError(response *http.Response, notFound error) error {
 		kind = domain.ErrGatewayRateLimited
 	case http.StatusNotFound:
 		kind = notFound
+	case http.StatusRequestEntityTooLarge:
+		kind = domain.ErrContextTooLong
+	}
+	if code == contextLengthExceeded {
+		kind = domain.ErrContextTooLong
 	}
 	return fmt.Errorf("%w: status %d: %s", kind, response.StatusCode, errorCode(code))
 }

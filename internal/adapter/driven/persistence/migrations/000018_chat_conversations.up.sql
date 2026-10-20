@@ -28,7 +28,7 @@ CREATE TABLE chat_messages (
     conversation_id uuid NOT NULL,
     role            text NOT NULL CHECK (role IN ('user', 'assistant')),
     status          text NOT NULL CHECK (status IN ('pending', 'complete', 'failed', 'stopped')),
-    failure         text CHECK (failure IN ('unavailable', 'rejected', 'rate_limited', 'model_unavailable')),
+    failure         text CHECK (failure IN ('unavailable', 'rejected', 'rate_limited', 'model_unavailable', 'context_too_long')),
     content         text NOT NULL,
     claimed_at      timestamptz,
     created_at      timestamptz NOT NULL DEFAULT clock_timestamp(),

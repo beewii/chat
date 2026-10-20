@@ -50,8 +50,8 @@ func TestChatStoreRepliesArePrivateClaimedOnceAndOrdered(t *testing.T) {
 	if _, _, claimed, err := store.ClaimReply(ctx, alice, first.ID, pending.ID, 0); err != nil || !claimed {
 		t.Fatalf("claim after the lease = %v, %v", claimed, err)
 	}
-	finished, err := store.FinishReply(ctx, alice, first.ID, pending.ID, chat.Reply{Status: chat.StatusFailed, Failure: chat.FailureRateLimited, Content: "Half"})
-	if err != nil || finished.Status != chat.StatusFailed || finished.Failure != chat.FailureRateLimited || finished.Content != "Half" {
+	finished, err := store.FinishReply(ctx, alice, first.ID, pending.ID, chat.Reply{Status: chat.StatusFailed, Failure: chat.FailureContextTooLong, Content: "Half"})
+	if err != nil || finished.Status != chat.StatusFailed || finished.Failure != chat.FailureContextTooLong || finished.Content != "Half" {
 		t.Fatalf("FinishReply() = %+v, %v", finished, err)
 	}
 	again, err := store.FinishReply(ctx, alice, first.ID, pending.ID, chat.Reply{Status: chat.StatusComplete, Content: "Late"})
@@ -80,7 +80,7 @@ func TestChatStoreRepliesArePrivateClaimedOnceAndOrdered(t *testing.T) {
 	}
 	want := []chat.Message{
 		{Role: chat.RoleUser, Content: "Hello", Status: chat.StatusComplete},
-		{Role: chat.RoleAssistant, Content: "Half", Status: chat.StatusFailed, Failure: chat.FailureRateLimited},
+		{Role: chat.RoleAssistant, Content: "Half", Status: chat.StatusFailed, Failure: chat.FailureContextTooLong},
 		{Role: chat.RoleUser, Content: "Again", Status: chat.StatusComplete},
 		{Role: chat.RoleAssistant, Content: "Partial", Status: chat.StatusStopped},
 	}
@@ -147,6 +147,9 @@ func TestChatStoreRepliesArePrivateClaimedOnceAndOrdered(t *testing.T) {
 	}
 	if _, err := store.FinishReply(ctx, alice, second.ID, secondPending.ID, chat.Reply{Status: chat.StatusFailed}); err == nil {
 		t.Fatal("failed reply without failure kind accepted")
+	}
+	if _, err := store.FinishReply(ctx, alice, second.ID, secondPending.ID, chat.Reply{Status: chat.StatusFailed, Failure: chat.Failure("unknown")}); err == nil {
+		t.Fatal("unknown failure kind accepted")
 	}
 	if err := withTenant(ctx, app, tenant.ID, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `INSERT INTO chat_messages (tenant_id, conversation_id, role, status, content) VALUES ($1, $2, 'assistant', 'pending', '')`, tenant.ID, second.ID)

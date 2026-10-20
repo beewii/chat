@@ -269,6 +269,7 @@ func TestGenerateReplyRecordsFailureKinds(t *testing.T) {
 		{fmt.Errorf("%w: status 401", domain.ErrGatewayRejected), domain.FailureRejected},
 		{fmt.Errorf("%w: status 429", domain.ErrGatewayRateLimited), domain.FailureRateLimited},
 		{fmt.Errorf("%w: status 404", domain.ErrModelUnavailable), domain.FailureModelUnavailable},
+		{fmt.Errorf("%w: status 413", domain.ErrContextTooLong), domain.FailureContextTooLong},
 		{nil, domain.FailureUnavailable},
 	} {
 		t.Run(string(tt.want), func(t *testing.T) {
@@ -347,5 +348,16 @@ func TestGenerateReplyDropsNULFromTheReply(t *testing.T) {
 	})
 	if err != nil || final.Content != "Bonjour" || delivered.String() != "Bonjour" {
 		t.Fatalf("final = %+v, delivered = %q, err = %v", final, delivered.String(), err)
+	}
+}
+
+// A reply past the stored size limit is the gateway's answer cut short, not a
+// gateway failure.
+func TestGenerateReplyStopsAnOversizedReply(t *testing.T) {
+	service := newService(&fakeCompleter{deltas: []string{"début ", strings.Repeat("a", domain.MaxReplyBytes)}}, newFakeStore(), nil)
+	conversation, reply, _ := service.StartConversation(context.Background(), owner, "acme/small", "Salut")
+	final, err := service.GenerateReply(context.Background(), owner, conversation.ID, reply.ID, nil)
+	if err != nil || final.Status != domain.StatusStopped || final.Failure != domain.FailureNone || final.Content != "début " {
+		t.Fatalf("final = %+v, err = %v", final.Status, err)
 	}
 }

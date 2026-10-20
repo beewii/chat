@@ -270,7 +270,8 @@ The server stores the message with a pending reply, then asks Xolo
 (`POST /chat/completions`, streamed) with the full history, and redirects to
 the conversation once the reply is stored. A reply ends complete, failed with
 its kind (gateway unavailable, credentials rejected, quota or rate limit,
-model no longer served) or stopped at shutdown with its partial text; the
+model no longer served, conversation longer than the model reads) or stopped
+at shutdown or at 1 MiB with its partial text; the
 member message is never lost, and the next message can be sent. One reply runs
 per conversation, claimed for a lease, so a pending reply whose generation
 vanished in a restart can be resumed from the conversation. When Xolo cannot

@@ -311,11 +311,12 @@ func TestComposerRefusalsKeepTheDraft(t *testing.T) {
 
 func TestFailedRepliesExplainTheirKind(t *testing.T) {
 	for status, want := range map[int]string{
-		http.StatusUnauthorized:       "Demande refusée par la passerelle",
-		http.StatusTooManyRequests:    "Quota ou limite de débit atteint",
-		http.StatusNotFound:           "Modèle indisponible",
-		http.StatusBadGateway:         "Réponse impossible",
-		http.StatusServiceUnavailable: "Réponse impossible",
+		http.StatusUnauthorized:          "Demande refusée par la passerelle",
+		http.StatusTooManyRequests:       "Quota ou limite de débit atteint",
+		http.StatusNotFound:              "Modèle indisponible",
+		http.StatusRequestEntityTooLarge: "Conversation trop longue",
+		http.StatusBadGateway:            "Réponse impossible",
+		http.StatusServiceUnavailable:    "Réponse impossible",
 	} {
 		t.Run(want, func(t *testing.T) {
 			f := newChatFixture(t)

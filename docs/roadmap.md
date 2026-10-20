@@ -188,7 +188,11 @@ gateway lists, sends a message and gets a reply, kept across reloads.
 - Check: store integration tests, HTTP tests against an `httptest` Xolo for
   each failure kind; logs carry no prompt or reply.
 - Differences from the plan: the failure kinds keep the demo's names,
-  `rate_limited` (a 429 is a quota or a rate limit) and `model_unavailable`.
+  `rate_limited` (a 429 is a quota or a rate limit) and `model_unavailable`,
+  and add `context_too_long` (413 or `context_length_exceeded`): the history
+  is sent whole, and a conversation longer than its model reads asks for a
+  new one instead of being truncated silently. A reply past 1 MiB is stored
+  as stopped.
   Xolo is called streamed, as slice 4 needs, but this slice generates the
   reply inside the request that sends the message and redirects once it is
   stored, so the composer posts without htmx; the generation is detached from

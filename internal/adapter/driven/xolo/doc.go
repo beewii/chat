@@ -15,8 +15,9 @@
 // Response bodies are read through explicit size limits.
 // Transport failures, timeouts, server errors and malformed bodies map to
 // domain.ErrGatewayUnavailable; 401 and 403 map to domain.ErrGatewayRejected,
-// 429 to domain.ErrGatewayRateLimited, and a 404 on completions to
-// domain.ErrModelUnavailable. Errors keep the status and the error code or
+// 429 to domain.ErrGatewayRateLimited, a 404 on completions to
+// domain.ErrModelUnavailable, and a 413 or the OpenAI error code
+// context_length_exceeded to domain.ErrContextTooLong. Errors keep the status and the error code or
 // type of the gateway's error body when it is a well-formed identifier, never
 // its message, which may quote the request: errors are logged, and message
 // content never enters them.

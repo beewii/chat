@@ -20,8 +20,11 @@ var (
 	ErrGatewayRateLimited = errors.New("chat gateway quota or rate limit reached")
 	// ErrModelUnavailable means the gateway no longer serves the model.
 	ErrModelUnavailable = errors.New("chat model unavailable")
-	ErrNoModels         = errors.New("chat gateway offers no chat model")
-	ErrUnknownModel     = errors.New("chat model is not offered by the gateway")
+	// ErrContextTooLong means the conversation exceeds what the model or the
+	// gateway accepts in one request.
+	ErrContextTooLong = errors.New("chat conversation exceeds the model context")
+	ErrNoModels       = errors.New("chat gateway offers no chat model")
+	ErrUnknownModel   = errors.New("chat model is not offered by the gateway")
 	// ErrNotFound hides conversations that do not exist and those owned by
 	// someone else alike.
 	ErrNotFound = errors.New("chat conversation not found")
@@ -112,6 +115,7 @@ const (
 	FailureRejected         Failure = "rejected"
 	FailureRateLimited      Failure = "rate_limited"
 	FailureModelUnavailable Failure = "model_unavailable"
+	FailureContextTooLong   Failure = "context_too_long"
 )
 
 type Conversation struct {
@@ -197,6 +201,8 @@ func FailureFor(err error) Failure {
 		return FailureRateLimited
 	case errors.Is(err, ErrModelUnavailable):
 		return FailureModelUnavailable
+	case errors.Is(err, ErrContextTooLong):
+		return FailureContextTooLong
 	default:
 		return FailureUnavailable
 	}
@@ -206,5 +212,5 @@ func FailureFor(err error) Failure {
 // from the chat itself.
 func IsGatewayFailure(err error) bool {
 	return errors.Is(err, ErrGatewayUnavailable) || errors.Is(err, ErrGatewayRejected) ||
-		errors.Is(err, ErrGatewayRateLimited) || errors.Is(err, ErrModelUnavailable) || errors.Is(err, ErrNoModels)
+		errors.Is(err, ErrGatewayRateLimited) || errors.Is(err, ErrModelUnavailable) || errors.Is(err, ErrContextTooLong) || errors.Is(err, ErrNoModels)
 }

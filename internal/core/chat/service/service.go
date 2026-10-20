@@ -3,6 +3,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -28,7 +29,9 @@ const (
 	awaitInterval = 200 * time.Millisecond
 )
 
-var errReplyTooLarge = fmt.Errorf("%w: reply exceeds %d bytes", domain.ErrGatewayUnavailable, domain.MaxReplyBytes)
+// errReplyTooLarge stops a reply at the stored size limit: the gateway
+// answered, and the reply is kept as partial.
+var errReplyTooLarge = fmt.Errorf("reply exceeds %d bytes", domain.MaxReplyBytes)
 
 type Options struct {
 	DefaultModel    string
@@ -153,7 +156,7 @@ func (s *Service) GenerateReply(ctx context.Context, owner domain.Owner, convers
 	reply := domain.Reply{Status: domain.StatusComplete, Content: strings.TrimSpace(content.String())}
 	switch {
 	case err == nil && reply.Content != "":
-	case err != nil && (ctx.Err() != nil || deliveryErr != nil):
+	case err != nil && (ctx.Err() != nil || deliveryErr != nil || errors.Is(err, errReplyTooLarge)):
 		reply = domain.Reply{Status: domain.StatusStopped, Content: content.String()}
 	default:
 		if err == nil {
