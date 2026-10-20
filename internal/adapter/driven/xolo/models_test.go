@@ -59,7 +59,7 @@ func TestListModelsReadsDeclarations(t *testing.T) {
 	}
 }
 
-func TestListModelsKeepsOneNamePerModel(t *testing.T) {
+func TestListModelsMarksTheOtherNamesOfAModel(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"data":[
 			{"id":"acme/default","name":"default"},
@@ -74,12 +74,18 @@ func TestListModelsKeepsOneNamePerModel(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListModels() error = %v", err)
 	}
-	var ids []string
+	var ids, aliases []string
 	for _, model := range models {
 		ids = append(ids, model.ID)
+		if model.Alias {
+			aliases = append(aliases, model.ID)
+		}
 	}
-	if want := []string{"acme/default", "~/default", "acme/team/small"}; !slices.Equal(ids, want) {
+	if want := []string{"acme/default", "acme/team/default", "~/default", "acme/team/small"}; !slices.Equal(ids, want) {
 		t.Errorf("ListModels() IDs = %v, want %v", ids, want)
+	}
+	if want := []string{"acme/team/default"}; !slices.Equal(aliases, want) {
+		t.Errorf("aliases = %v, want %v", aliases, want)
 	}
 }
 

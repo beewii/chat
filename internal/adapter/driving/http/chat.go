@@ -101,9 +101,13 @@ func (h *handler) newChat(w http.ResponseWriter, r *http.Request) {
 func (h *handler) renderNewChat(w http.ResponseWriter, r *http.Request, status int, state chatState) {
 	access := organizationAccessFromRequest(r)
 	state.Organization, state.Shell = access.Organization, h.shell(r, access)
-	if h.chat == nil {
+	switch {
+	case h.chat == nil:
 		state.Problem = chatProblemNotConfigured
-	} else {
+	case state.Problem != chatProblemNone:
+		// The caller has just met the gateway trouble; asking again would
+		// only double the wait.
+	default:
 		selected := state.Choice.Selected
 		choice, err := h.chat.ModelChoice(r.Context())
 		if err != nil {
@@ -128,8 +132,8 @@ func (h *handler) startChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	model, message := r.PostFormValue("model"), r.PostFormValue("message")
-	refused := func(status int, fieldError string) {
-		h.renderNewChat(w, r, status, chatState{composerState: composerState{Draft: message, FieldError: fieldError}, Choice: chatdomain.ModelChoice{Selected: model}})
+	refused := func(status int, fieldError string, problem chatProblem) {
+		h.renderNewChat(w, r, status, chatState{composerState: composerState{Draft: message, FieldError: fieldError}, Choice: chatdomain.ModelChoice{Selected: model}, Problem: problem})
 	}
 	conversation, reply, err := h.chat.StartConversation(r.Context(), chatOwner(r), model, message)
 	var validation *chatdomain.ValidationError
@@ -137,12 +141,12 @@ func (h *handler) startChat(w http.ResponseWriter, r *http.Request) {
 	case err == nil:
 		h.replyThenRedirect(w, r, conversation.ID, reply)
 	case errors.As(err, &validation):
-		refused(http.StatusUnprocessableEntity, messageError(validation))
+		refused(http.StatusUnprocessableEntity, messageError(validation), chatProblemNone)
 	case errors.Is(err, chatdomain.ErrUnknownModel):
-		refused(http.StatusUnprocessableEntity, "Choisissez un modèle proposé par la passerelle.")
+		refused(http.StatusUnprocessableEntity, "Choisissez un modèle proposé par la passerelle.", chatProblemNone)
 	case chatdomain.IsGatewayFailure(err):
 		h.logger.WarnContext(r.Context(), "start conversation", "error", err)
-		refused(http.StatusServiceUnavailable, "")
+		refused(http.StatusServiceUnavailable, "", chatProblemFor(err))
 	default:
 		h.chatFailure(w, r, "start conversation", err)
 	}

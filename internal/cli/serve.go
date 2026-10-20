@@ -103,7 +103,7 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger, build Bu
 	defer stopReplies()
 	handlerOptions := httpadapter.Options{Replies: replies, Ownership: cfg.Ownership(), Logger: logger, Readiness: publicPool, Auth: auth, Tenancy: tenancy, Teams: tenantservice.NewTeams(persistence.NewTeamStore(publicPool)), Platform: platform, BaseURL: cfg.BaseURL, FormActionOrigins: auth.FormActionOrigins(), SessionTTL: cfg.SessionTTL, AuthRequestTTL: cfg.AuthRequestTTL, AuthHandoffTTL: cfg.AuthHandoffTTL, AuthRateLimitPerClient: cfg.AuthRateLimitPerClient, AuthRateLimitGlobal: cfg.AuthRateLimitGlobal, TrustedProxies: trustedProxies, TenantCacheTTL: cfg.TenantCacheTTL, Standalone: cfg.LocalAdministration(), Development: cfg.Environment == config.Development, Brand: brandPack}
 	if cfg.ChatEnabled() {
-		gateway := xolo.New(cfg.XoloBaseURL, cfg.XoloAPIToken, newGatewayHTTPClient(cfg.XoloResponseHeaderTimeout), cfg.XoloResponseHeaderTimeout)
+		gateway := xolo.New(cfg.XoloBaseURL, cfg.XoloAPIToken, newGatewayHTTPClient(cfg.XoloResponseHeaderTimeout), min(cfg.XoloResponseHeaderTimeout, maxModelListTimeout))
 		handlerOptions.Chat = chatservice.New(gateway, gateway, persistence.NewChatStore(publicPool), chatservice.Options{DefaultModel: cfg.XoloDefaultModel, MaxMessageBytes: cfg.MaxMessageBytes, Logger: logger})
 	} else {
 		logger.WarnContext(ctx, "chat disabled: CHAT_XOLO_API_TOKEN is empty")

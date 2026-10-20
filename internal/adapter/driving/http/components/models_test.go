@@ -65,3 +65,19 @@ func TestModelLabelAndFirstName(t *testing.T) {
 		t.Errorf("first name = %q", got)
 	}
 }
+
+func TestOfferedModelsKeepTheSelectedAlias(t *testing.T) {
+	models := []chatdomain.Model{{ID: "acme/default"}, {ID: "acme/team/default", Alias: true}, {ID: "acme/small"}}
+	ids := func(models []chatdomain.Model) (out []string) {
+		for _, model := range models {
+			out = append(out, model.ID)
+		}
+		return out
+	}
+	if got := ids(OfferedModels(models, "acme/small")); !slices.Equal(got, []string{"acme/default", "acme/small"}) {
+		t.Errorf("offered = %v", got)
+	}
+	if got := ids(OfferedModels(models, "acme/team/default")); !slices.Equal(got, []string{"acme/default", "acme/team/default", "acme/small"}) {
+		t.Errorf("offered with a selected alias = %v", got)
+	}
+}

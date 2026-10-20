@@ -53,6 +53,9 @@ type Model struct {
 	ContextLength int
 	// Price is nil when the gateway does not communicate it.
 	Price *ModelPrice
+	// Alias marks another name of a model listed earlier: it is served, but
+	// not offered again for a new conversation.
+	Alias bool
 }
 
 // ModelCapabilities are the capabilities the gateway declares for a model.

@@ -138,12 +138,13 @@ func (c *Client) ListModels(ctx context.Context) ([]domain.Model, error) {
 		// Xolo repeats a model under each name granting it, org/local then
 		// org/team/local. The team segment cannot be parsed out, since local
 		// names may contain slashes, but the card name is the local name.
+		// Every name stays listed, since a conversation may use any of them.
 		model := item.model()
 		org, _, _ := strings.Cut(model.ID, "/")
-		if key := org + "/" + model.Name; !seen[key] {
-			seen[key] = true
-			models = append(models, model)
-		}
+		key := org + "/" + model.Name
+		model.Alias = seen[key]
+		seen[key] = true
+		models = append(models, model)
 	}
 	return models, nil
 }

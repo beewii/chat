@@ -44,7 +44,7 @@ templ chatMain(state chatState) {
 						<h2 class="m-0 text-[clamp(24px,3.4vw,32px)] font-semibold tracking-[-0.015em]">{ "Bonjour " + appcomponents.FirstName(state.Shell.User.Name) + "." }</h2>
 						<p class="m-0 text-[17px] text-pretty text-muted-foreground">{ "Choisissez un modèle, puis écrivez votre message. Vos conversations dans " + state.Organization.Name + " ne sont visibles que par vous." }</p>
 					</div>
-					@appcomponents.ModelList(state.Choice.Models)
+					@appcomponents.ModelList(appcomponents.OfferedModels(state.Choice.Models, state.Choice.Selected))
 				}
 			</div>
 		</div>
@@ -53,7 +53,7 @@ templ chatMain(state chatState) {
 			Draft:      state.Draft,
 			FieldError: state.FieldError,
 			ModelLabel: appcomponents.ModelLabel(state.Choice.Selected, state.Choice.Models),
-			Models:     state.Choice.Models,
+			Models:     appcomponents.OfferedModels(state.Choice.Models, state.Choice.Selected),
 			Selected:   state.Choice.Selected,
 			Disabled:   state.Problem != chatProblemNone,
 			Help:       chatComposerHelp(state.Problem != chatProblemNone, false, false),

@@ -7,7 +7,9 @@
 //
 // A new conversation offers the gateway's chat models and preselects the
 // configured default when the gateway lists it, otherwise the first model.
-// Starting one requires a model the gateway currently lists.
+// Starting one requires a model the gateway currently lists, under any of its
+// names; a model listed again under another name is an Alias, served but
+// offered only once.
 //
 // Conversations are private to one member of one organization (Owner). The
 // gateway is stateless: every turn sends the full history of complete messages

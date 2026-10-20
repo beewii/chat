@@ -7,6 +7,11 @@ import (
 	"time"
 )
 
+// maxModelListTimeout keeps a stalled model list well under the public
+// server's 30-second write deadline: the chat pages list models before they
+// render, and must still explain the outage.
+const maxModelListTimeout = 10 * time.Second
+
 // newGatewayHTTPClient bounds the wait for the response headers only: a
 // streamed reply may last minutes, bounded by the chat core.
 func newGatewayHTTPClient(responseHeaderTimeout time.Duration) *http.Client {

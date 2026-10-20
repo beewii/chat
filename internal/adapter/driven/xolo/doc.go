@@ -10,7 +10,8 @@
 // Tokens must never be logged or included in errors. The composition root
 // supplies the HTTP client: it refuses redirects and bounds the wait for
 // response headers. A model list request is also bounded as a whole, body
-// included, so a stalled gateway cannot hold the pages that list models.
+// included, at most ten seconds, well under the public server's write
+// deadline, so a stalled gateway cannot hold the pages that list models.
 // Response bodies are read through explicit size limits.
 // Transport failures, timeouts, server errors and malformed bodies map to
 // domain.ErrGatewayUnavailable; 401 and 403 map to domain.ErrGatewayRejected,
@@ -23,8 +24,9 @@
 // The model list keeps only chat models: entries whose output modalities
 // include embeddings are dropped, and so are identifiers longer than a
 // conversation stores. Xolo repeats a model under each name that grants it
-// (organization-wide, then per team), so the list keeps the first entry per
-// organization and model name. It reads each model's description, context
+// (organization-wide, then per team). Every name stays listed, since a
+// conversation may have started under any of them, and the entries after the
+// first per organization and model name are marked as aliases. It reads each model's description, context
 // length, image input, tools and reasoning parameters and price, and Xolo's
 // declarations: capabilities only when Xolo says they are declared, a price
 // only with its currency and when both amounts are between zero and one

@@ -108,6 +108,18 @@ func groupDigits(n int64) string {
 	return grouped.String()
 }
 
+// OfferedModels are the models a new conversation offers: each model once,
+// under its first name, and the selected one under whichever name it is.
+func OfferedModels(models []chatdomain.Model, selected string) []chatdomain.Model {
+	offered := make([]chatdomain.Model, 0, len(models))
+	for _, model := range models {
+		if !model.Alias || model.ID == selected {
+			offered = append(offered, model)
+		}
+	}
+	return offered
+}
+
 // ModelLabel names a model for display: its gateway name when the gateway
 // lists it, the last segment of its ID otherwise.
 func ModelLabel(id string, models []chatdomain.Model) string {

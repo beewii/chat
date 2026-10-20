@@ -141,6 +141,7 @@ type fakeXolo struct {
 	completionStatus int
 	reply            string
 	requests         []string
+	modelLists       int
 }
 
 func (x *fakeXolo) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -148,6 +149,7 @@ func (x *fakeXolo) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer x.mu.Unlock()
 	switch r.URL.Path {
 	case "/api/v1/models":
+		x.modelLists++
 		if x.modelsStatus != 0 {
 			w.WriteHeader(x.modelsStatus)
 			return
@@ -342,8 +344,12 @@ func TestGatewayTroubleKeepsTheChatReadable(t *testing.T) {
 		t.Fatal("composer is not disabled")
 	}
 	assertContains(t, pageRequest(t, f.handler, path, false).Body.String(), "Bonjour, que puis-je faire ?")
-	if rec := f.post(t, "/o/main/chat", url.Values{"model": {"acme/small"}, "message": {"Gardé"}}); rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), ">Gardé</textarea>") {
+	lists := f.xolo.modelLists
+	if rec := f.post(t, "/o/main/chat", url.Values{"model": {"acme/small"}, "message": {"Gardé"}}); rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), ">Gardé</textarea>") || !strings.Contains(rec.Body.String(), "est injoignable") {
 		t.Fatalf("start during an outage status=%d", rec.Code)
+	}
+	if asked := f.xolo.modelLists - lists; asked != 1 {
+		t.Fatalf("a refused start listed the models %d times, want once", asked)
 	}
 
 	f.xolo.modelsStatus = http.StatusUnauthorized
@@ -411,5 +417,31 @@ func TestChatWithoutGatewaySaysSo(t *testing.T) {
 	}
 	if rec := pageRequest(t, handler, "/o/main/", false); rec.Code != http.StatusOK {
 		t.Fatalf("home without gateway status=%d", rec.Code)
+	}
+}
+
+// Xolo lists a model under each name that grants it. A conversation keeps
+// working under the name it started with, while a new one offers the model
+// once.
+func TestModelAliasesStayServedButAreOfferedOnce(t *testing.T) {
+	f := newChatFixture(t)
+	f.xolo.models = `{"data":[{"id":"acme/team/default","name":"default"}]}`
+	rec := f.post(t, "/o/main/chat", url.Values{"model": {"acme/team/default"}, "message": {"Bonjour"}})
+	path := rec.Header().Get("Location")
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("start status=%d", rec.Code)
+	}
+
+	f.xolo.models = `{"data":[{"id":"acme/default","name":"default"},{"id":"acme/team/default","name":"default"}]}`
+	conversation := pageRequest(t, f.handler, path, false).Body.String()
+	refuteContains(t, conversation, "plus disponible")
+	if rec := f.post(t, path+"/messages", url.Values{"message": {"Encore"}}); rec.Code != http.StatusSeeOther {
+		t.Fatalf("send on an alias status=%d", rec.Code)
+	}
+	picker := pageRequest(t, f.handler, "/o/main/chat", false).Body.String()
+	assertContains(t, picker, `value="acme/default"`)
+	refuteContains(t, picker, `value="acme/team/default"`)
+	if rec := f.post(t, "/o/main/chat", url.Values{"model": {"acme/team/default"}, "message": {"Alias"}}); rec.Code != http.StatusSeeOther {
+		t.Fatalf("start on an alias status=%d", rec.Code)
 	}
 }
