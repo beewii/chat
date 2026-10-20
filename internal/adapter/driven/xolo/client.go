@@ -7,9 +7,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/beewii/chat/internal/core/chat/domain"
 	"github.com/beewii/chat/internal/core/chat/port/driven"
@@ -18,7 +21,7 @@ import (
 const (
 	maxModelsResponse = 1 << 20
 	maxStreamLine     = 1 << 20
-	maxErrorExcerpt   = 512
+	maxErrorBody      = 64 << 10
 )
 
 var (
@@ -27,13 +30,17 @@ var (
 )
 
 type Client struct {
-	baseURL    string
-	token      string
-	httpClient *http.Client
+	baseURL       string
+	token         string
+	httpClient    *http.Client
+	modelsTimeout time.Duration
 }
 
-func New(baseURL, token string, httpClient *http.Client) *Client {
-	return &Client{baseURL: strings.TrimSuffix(baseURL, "/"), token: token, httpClient: httpClient}
+// New returns a client of the gateway at baseURL. modelsTimeout bounds a
+// whole model list request, body included; completions are bounded by their
+// caller.
+func New(baseURL, token string, httpClient *http.Client, modelsTimeout time.Duration) *Client {
+	return &Client{baseURL: strings.TrimSuffix(baseURL, "/"), token: token, httpClient: httpClient, modelsTimeout: modelsTimeout}
 }
 
 type modelList struct {
@@ -76,10 +83,18 @@ func (card modelCard) model() domain.Model {
 			Reasoning: slices.Contains(card.SupportedParameters, "reasoning"),
 		}
 	}
-	if card.Xolo.Currency != "" {
+	if card.Xolo.Currency != "" && validPrice(card.Pricing.Prompt) && validPrice(card.Pricing.Completion) {
 		model.Price = &domain.ModelPrice{Prompt: card.Pricing.Prompt, Completion: card.Pricing.Completion, Currency: card.Xolo.Currency}
 	}
 	return model
+}
+
+// maxPrice bounds a price per 1,000 tokens: a larger or negative value is not
+// a price, and the model is shown without one.
+const maxPrice = 1_000_000
+
+func validPrice(price float64) bool {
+	return !math.IsNaN(price) && price >= 0 && price <= maxPrice
 }
 
 func (c *Client) newRequest(ctx context.Context, method, path string, body io.Reader) (*http.Request, error) {
@@ -92,6 +107,8 @@ func (c *Client) newRequest(ctx context.Context, method, path string, body io.Re
 }
 
 func (c *Client) ListModels(ctx context.Context) ([]domain.Model, error) {
+	ctx, cancel := context.WithTimeout(ctx, c.modelsTimeout)
+	defer cancel()
 	request, err := c.newRequest(ctx, http.MethodGet, "/models", nil)
 	if err != nil {
 		return nil, fmt.Errorf("build models request: %w", err)
@@ -199,7 +216,7 @@ func (c *Client) Stream(ctx context.Context, model string, turns []domain.Turn, 
 			return fmt.Errorf("%w: decode stream chunk: %w", domain.ErrGatewayUnavailable, err)
 		}
 		if chunk.Error != nil {
-			return fmt.Errorf("%w: stream error %s: %q", domain.ErrGatewayUnavailable, chunk.Error.Type, truncate(chunk.Error.Message))
+			return fmt.Errorf("%w: stream error %s", domain.ErrGatewayUnavailable, errorCode(chunk.Error.Type))
 		}
 		for _, choice := range chunk.Choices {
 			if choice.Delta.Content == "" {
@@ -216,22 +233,38 @@ func (c *Client) Stream(ctx context.Context, model string, turns []domain.Turn, 
 	return fmt.Errorf("%w: stream ended before [DONE]", domain.ErrGatewayUnavailable)
 }
 
-func truncate(text string) string {
-	if len(text) > maxErrorExcerpt {
-		return text[:maxErrorExcerpt]
+// errorCodePattern accepts the machine-readable codes of OpenAI-compatible
+// errors, such as quota_exceeded. Messages may quote the request, so only a
+// code enters errors and logs.
+var errorCodePattern = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,64}$`)
+
+func errorCode(code string) string {
+	if errorCodePattern.MatchString(code) {
+		return code
 	}
-	return text
+	return "unknown"
 }
 
-// statusError keeps a bounded excerpt of the gateway's error body, which
-// explains upstream refusals such as an invalid provider key. A 404 means
-// notFound: an unknown model for completions, a wrong base URL for the model
-// list.
+type errorBody struct {
+	Error struct {
+		Type string `json:"type"`
+		Code string `json:"code"`
+	} `json:"error"`
+}
+
+// statusError keeps the status and the error code of the gateway's error
+// body, never its message, which may quote the request. A 404 means notFound:
+// an unknown model for completions, a wrong base URL for the model list.
 func statusError(response *http.Response, notFound error) error {
 	if response.StatusCode == http.StatusOK {
 		return nil
 	}
-	excerpt, _ := io.ReadAll(io.LimitReader(response.Body, maxErrorExcerpt))
+	var body errorBody
+	_ = json.NewDecoder(io.LimitReader(response.Body, maxErrorBody)).Decode(&body)
+	code := body.Error.Code
+	if code == "" {
+		code = body.Error.Type
+	}
 	kind := domain.ErrGatewayUnavailable
 	switch response.StatusCode {
 	case http.StatusUnauthorized, http.StatusForbidden:
@@ -241,5 +274,5 @@ func statusError(response *http.Response, notFound error) error {
 	case http.StatusNotFound:
 		kind = notFound
 	}
-	return fmt.Errorf("%w: status %d: %q", kind, response.StatusCode, bytes.TrimSpace(excerpt))
+	return fmt.Errorf("%w: status %d: %s", kind, response.StatusCode, errorCode(code))
 }

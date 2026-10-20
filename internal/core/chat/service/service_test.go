@@ -193,7 +193,7 @@ func TestModelChoicePreselectsTheListedDefault(t *testing.T) {
 
 func TestStartConversationValidatesMessageAndModel(t *testing.T) {
 	service := newService(&fakeCompleter{}, newFakeStore(), nil)
-	for _, content := range []string{"  ", strings.Repeat("a", 65), "\xff"} {
+	for _, content := range []string{"  ", strings.Repeat("a", 65), "\xff", "a\x00b"} {
 		var validation *domain.ValidationError
 		if _, _, err := service.StartConversation(context.Background(), owner, "acme/small", content); !errors.As(err, &validation) {
 			t.Errorf("message %q error = %v, want a validation error", content, err)
@@ -334,5 +334,18 @@ func TestTitleFromKeepsEightyCharacters(t *testing.T) {
 	title := domain.TitleFrom(strings.Repeat("é", 100))
 	if len([]rune(title)) != 80 || !strings.HasSuffix(title, "...") {
 		t.Fatalf("title = %q", title)
+	}
+}
+
+func TestGenerateReplyDropsNULFromTheReply(t *testing.T) {
+	var delivered strings.Builder
+	service := newService(&fakeCompleter{deltas: []string{"Bon\x00", "jour"}}, newFakeStore(), nil)
+	conversation, reply, _ := service.StartConversation(context.Background(), owner, "acme/small", "Salut")
+	final, err := service.GenerateReply(context.Background(), owner, conversation.ID, reply.ID, func(delta string) error {
+		delivered.WriteString(delta)
+		return nil
+	})
+	if err != nil || final.Content != "Bonjour" || delivered.String() != "Bonjour" {
+		t.Fatalf("final = %+v, delivered = %q, err = %v", final, delivered.String(), err)
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/beewii/chat/internal/core/chat/domain"
 )
@@ -29,7 +30,7 @@ func TestListModelsReadsDeclarations(t *testing.T) {
 	}))
 	defer server.Close()
 
-	models, err := New(server.URL, testToken, server.Client()).ListModels(context.Background())
+	models, err := New(server.URL, testToken, server.Client(), time.Second).ListModels(context.Background())
 	if err != nil {
 		t.Fatalf("ListModels() error = %v", err)
 	}
@@ -69,7 +70,7 @@ func TestListModelsKeepsOneNamePerModel(t *testing.T) {
 	}))
 	defer server.Close()
 
-	models, err := New(server.URL, testToken, server.Client()).ListModels(context.Background())
+	models, err := New(server.URL, testToken, server.Client(), time.Second).ListModels(context.Background())
 	if err != nil {
 		t.Fatalf("ListModels() error = %v", err)
 	}
@@ -79,5 +80,27 @@ func TestListModelsKeepsOneNamePerModel(t *testing.T) {
 	}
 	if want := []string{"acme/default", "~/default", "acme/team/small"}; !slices.Equal(ids, want) {
 		t.Errorf("ListModels() IDs = %v, want %v", ids, want)
+	}
+}
+
+func TestListModelsDropsPricesThatAreNotPrices(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"data":[
+			{"id":"acme/negative","name":"negative","pricing":{"prompt":-0.001,"completion":0.002},"xolo":{"currency":"EUR"}},
+			{"id":"acme/huge","name":"huge","pricing":{"prompt":0.001,"completion":1e300},"xolo":{"currency":"EUR"}},
+			{"id":"acme/bounded","name":"bounded","pricing":{"prompt":0,"completion":1000000},"xolo":{"currency":"EUR"}}
+		]}`))
+	}))
+	defer server.Close()
+
+	models, err := New(server.URL, testToken, server.Client(), time.Second).ListModels(context.Background())
+	if err != nil || len(models) != 3 {
+		t.Fatalf("ListModels() = %+v, %v", models, err)
+	}
+	if models[0].Price != nil || models[1].Price != nil {
+		t.Errorf("invalid prices kept: %+v, %+v", models[0].Price, models[1].Price)
+	}
+	if models[2].Price == nil || models[2].Price.Completion != 1_000_000 {
+		t.Errorf("bounded price = %+v", models[2].Price)
 	}
 }

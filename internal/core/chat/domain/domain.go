@@ -147,11 +147,12 @@ type Turn struct {
 }
 
 // NormalizeMessage trims surrounding whitespace and enforces a non-empty,
-// valid UTF-8 message of at most maxBytes bytes.
+// valid UTF-8 message of at most maxBytes bytes. NUL is refused: the store
+// cannot keep it.
 func NormalizeMessage(content string, maxBytes int) (string, error) {
 	content = strings.TrimSpace(content)
 	switch {
-	case !utf8.ValidString(content):
+	case !utf8.ValidString(content) || strings.ContainsRune(content, 0):
 		return "", &ValidationError{Field: "message", Message: "must be valid text"}
 	case content == "":
 		return "", &ValidationError{Field: "message", Message: "must not be empty"}

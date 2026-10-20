@@ -190,7 +190,7 @@ func newChatFixture(t *testing.T) chatFixture {
 	t.Cleanup(server.Close)
 	logs := &bytes.Buffer{}
 	logger := slog.New(slog.NewTextHandler(logs, nil))
-	client := xolo.New(server.URL+"/api/v1", "token", server.Client())
+	client := xolo.New(server.URL+"/api/v1", "token", server.Client(), time.Second)
 	store := &memoryChatStore{}
 	auth, tenancy := defaultFakes()
 	handler := NewHandler(Options{
@@ -285,6 +285,7 @@ func TestComposerRefusalsKeepTheDraft(t *testing.T) {
 		want   string
 	}{
 		"empty":         {url.Values{"model": {"acme/small"}, "message": {"   "}}, http.StatusUnprocessableEntity, "Saisissez un message."},
+		"NUL":           {url.Values{"model": {"acme/small"}, "message": {"a\x00b"}}, http.StatusUnprocessableEntity, "Saisissez un message en texte valide."},
 		"too long":      {url.Values{"model": {"acme/small"}, "message": {strings.Repeat("a", 1025)}}, http.StatusUnprocessableEntity, "Le message est trop long."},
 		"unknown model": {url.Values{"model": {"acme/other"}, "message": {"Brouillon gardé"}}, http.StatusUnprocessableEntity, "Choisissez un modèle proposé par la passerelle."},
 	} {

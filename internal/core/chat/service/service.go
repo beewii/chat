@@ -137,6 +137,9 @@ func (s *Service) GenerateReply(ctx context.Context, owner domain.Owner, convers
 	var content strings.Builder
 	var deliveryErr error
 	err = s.completer.Stream(streamCtx, conversation.Model, domain.History(before(messages, replyID)), func(delta string) error {
+		// The store cannot keep NUL, so a reply carrying one is stored
+		// without it.
+		delta = strings.ReplaceAll(delta, "\x00", "")
 		if content.Len()+len(delta) > domain.MaxReplyBytes {
 			return errReplyTooLarge
 		}
