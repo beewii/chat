@@ -95,6 +95,9 @@ const (
 	// organization owner: an admin manages ordinary members, only an owner
 	// grants or revokes ownership.
 	PermissionManageOrganizationOwners Permission = "manage_organization_owners"
+	// PermissionUseChat opens the organization's conversations with the
+	// models of the gateway. Every organization role holds it.
+	PermissionUseChat Permission = "use_chat"
 )
 
 // Permits reports whether a tenant role grants a permission. A tenant role
@@ -135,9 +138,9 @@ func TenantRoles() []RoleDefinition[TenantRole] {
 
 func OrganizationRoles() []RoleDefinition[OrganizationRole] {
 	return []RoleDefinition[OrganizationRole]{
-		{OrganizationRoleOwner, []Permission{PermissionManageOrganizationMembers, PermissionManageOrganizationOwners, PermissionManageTeams}},
-		{OrganizationRoleAdmin, []Permission{PermissionManageOrganizationMembers, PermissionManageTeams}},
-		{OrganizationRoleMember, []Permission{}},
+		{OrganizationRoleOwner, []Permission{PermissionManageOrganizationMembers, PermissionManageOrganizationOwners, PermissionManageTeams, PermissionUseChat}},
+		{OrganizationRoleAdmin, []Permission{PermissionManageOrganizationMembers, PermissionManageTeams, PermissionUseChat}},
+		{OrganizationRoleMember, []Permission{PermissionUseChat}},
 	}
 }
 

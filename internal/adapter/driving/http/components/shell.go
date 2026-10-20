@@ -22,8 +22,22 @@ type Shell struct {
 	// Organizations feeds the organization switcher, the current one
 	// included.
 	Organizations []OrganizationOption
-	Collapsed     bool
-	User          UserMenu
+	// HomeHref is the organization home, empty when it leads to the chat.
+	// ChatHref starts a conversation, empty without the chat permission.
+	HomeHref string
+	ChatHref string
+	// Conversations are the member's most recent ones; ActiveConversation is
+	// the href of the conversation the page shows.
+	Conversations      []ConversationLink
+	ActiveConversation string
+	Collapsed          bool
+	User               UserMenu
+}
+
+// ConversationLink is one conversation of the sidebar.
+type ConversationLink struct {
+	Href  string
+	Title string
 }
 
 // OrganizationOption is one organization of the switcher with the member's

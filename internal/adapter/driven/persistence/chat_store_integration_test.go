@@ -1,0 +1,252 @@
+//go:build integration
+
+package persistence
+
+import (
+	"errors"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	auth "github.com/beewii/chat/internal/core/auth/domain"
+	chat "github.com/beewii/chat/internal/core/chat/domain"
+	platform "github.com/beewii/chat/internal/core/platform/domain"
+	"github.com/beewii/chat/internal/core/tenancy/domain"
+)
+
+func TestChatStoreRepliesArePrivateClaimedOnceAndOrdered(t *testing.T) {
+	f := newPlatformStoreFixture(t)
+	ctx := t.Context()
+	owner := journalPool(t, f, "chat")
+	app := journalPool(t, f, "chat_app")
+	store := NewChatStore(app)
+	tenant, err := f.store.CreateTenant(ctx, platform.Actor{PrincipalID: f.actor.ID, PlatformRole: "admin:platform"}, platform.CreateTenant{Slug: "chat", Name: "Chat", Domain: "chat.test", OwnerEmail: f.actor.Email})
+	if err != nil {
+		t.Fatal(err)
+	}
+	alice := chat.Owner{TenantID: tenant.ID}
+	if err := owner.QueryRow(ctx, `SELECT o.id, u.id FROM organizations o JOIN users u ON u.tenant_id = o.tenant_id WHERE o.tenant_id = $1`, tenant.ID).Scan(&alice.OrganizationID, &alice.UserID); err != nil {
+		t.Fatal(err)
+	}
+
+	first, pending, err := store.CreateConversation(ctx, alice, chat.NewConversation{Title: "First", Model: "acme/a"}, "Hello")
+	if err != nil || pending.Status != chat.StatusPending || pending.Role != chat.RoleAssistant || pending.ID == 0 {
+		t.Fatalf("CreateConversation() = %+v, %+v, %v", first, pending, err)
+	}
+	if _, err := store.SubmitMessage(ctx, alice, first.ID, "Too soon"); !errors.Is(err, chat.ErrReplyInProgress) {
+		t.Fatalf("submit during a pending reply error = %v", err)
+	}
+
+	conversation, messages, stale, err := store.ClaimReply(ctx, alice, first.ID, pending.ID, time.Hour)
+	if err != nil || stale == "" || conversation.Model != "acme/a" || len(messages) != 2 || messages[0].Content != "Hello" {
+		t.Fatalf("ClaimReply() = %+v, %+v, %q, %v", conversation, messages, stale, err)
+	}
+	if _, _, token, err := store.ClaimReply(ctx, alice, first.ID, pending.ID, time.Hour); err != nil || token != "" {
+		t.Fatalf("second claim = %q, %v, want refused while the lease runs", token, err)
+	}
+	_, _, token, err := store.ClaimReply(ctx, alice, first.ID, pending.ID, 0)
+	if err != nil || token == "" || token == stale {
+		t.Fatalf("claim after the lease = %q, %v", token, err)
+	}
+	// The generation whose lease expired no longer holds the reply.
+	if late, err := store.FinishReply(ctx, alice, first.ID, pending.ID, stale, chat.Reply{Status: chat.StatusStopped, Content: "Stale"}); err != nil || late.Status != chat.StatusPending {
+		t.Fatalf("finish with an expired claim = %+v, %v, want the reply left pending", late, err)
+	}
+	if late, err := store.FinishReply(ctx, alice, first.ID, pending.ID, "", chat.Reply{Status: chat.StatusStopped}); err != nil || late.Status != chat.StatusPending {
+		t.Fatalf("finish without the claim = %+v, %v, want the reply left pending", late, err)
+	}
+	finished, err := store.FinishReply(ctx, alice, first.ID, pending.ID, token, chat.Reply{Status: chat.StatusFailed, Failure: chat.FailureContextTooLong, Content: "Half"})
+	if err != nil || finished.Status != chat.StatusFailed || finished.Failure != chat.FailureContextTooLong || finished.Content != "Half" {
+		t.Fatalf("FinishReply() = %+v, %v", finished, err)
+	}
+	again, err := store.FinishReply(ctx, alice, first.ID, pending.ID, token, chat.Reply{Status: chat.StatusComplete, Content: "Late"})
+	if err != nil || !reflect.DeepEqual(again, finished) {
+		t.Fatalf("finishing twice = %+v, %v, want the first final state", again, err)
+	}
+	if _, _, token, err := store.ClaimReply(ctx, alice, first.ID, pending.ID, 0); err != nil || token != "" {
+		t.Fatalf("claim of a finished reply = %q, %v", token, err)
+	}
+
+	second, secondPending, err := store.CreateConversation(ctx, alice, chat.NewConversation{Title: "Second", Model: "acme/b"}, "Other")
+	if err != nil {
+		t.Fatal(err)
+	}
+	next, err := store.SubmitMessage(ctx, alice, first.ID, "Again")
+	if err != nil || next.Status != chat.StatusPending {
+		t.Fatalf("SubmitMessage() = %+v, %v", next, err)
+	}
+	if _, err := store.FinishReply(ctx, alice, first.ID, next.ID, "", chat.Reply{Status: chat.StatusStopped, Content: "Partial"}); err != nil {
+		t.Fatal(err)
+	}
+
+	_, messages, err = store.Conversation(ctx, alice, first.ID)
+	if err != nil || len(messages) != 4 {
+		t.Fatalf("Conversation() = %+v, %v", messages, err)
+	}
+	want := []chat.Message{
+		{Role: chat.RoleUser, Content: "Hello", Status: chat.StatusComplete},
+		{Role: chat.RoleAssistant, Content: "Half", Status: chat.StatusFailed, Failure: chat.FailureContextTooLong},
+		{Role: chat.RoleUser, Content: "Again", Status: chat.StatusComplete},
+		{Role: chat.RoleAssistant, Content: "Partial", Status: chat.StatusStopped},
+	}
+	for i, message := range messages {
+		if message.Role != want[i].Role || message.Content != want[i].Content || message.Status != want[i].Status || message.Failure != want[i].Failure {
+			t.Fatalf("message %d = %+v, want %+v", i, message, want[i])
+		}
+		if i > 0 && message.ID <= messages[i-1].ID {
+			t.Fatal("messages are not ordered")
+		}
+	}
+	listed, err := store.ListConversations(ctx, alice, 10)
+	if err != nil || len(listed) != 2 || listed[0].ID != first.ID || listed[1].ID != second.ID {
+		t.Fatalf("ListConversations() = %+v, %v (the latest reply must move the first conversation up)", listed, err)
+	}
+
+	// Another member, another organization or another tenant sees nothing.
+	strangers := map[string]chat.Owner{
+		"member":       {TenantID: alice.TenantID, OrganizationID: alice.OrganizationID, UserID: "70000000-0000-0000-0000-000000000077"},
+		"organization": {TenantID: alice.TenantID, OrganizationID: "70000000-0000-0000-0000-000000000078", UserID: alice.UserID},
+	}
+	otherTenant, err := f.store.CreateTenant(ctx, platform.Actor{PrincipalID: f.actor.ID, PlatformRole: "admin:platform"}, platform.CreateTenant{Slug: "chat-other", Name: "Other", Domain: "chat-other.test", OwnerEmail: f.actor.Email})
+	if err != nil {
+		t.Fatal(err)
+	}
+	strangers["tenant"] = chat.Owner{TenantID: otherTenant.ID, OrganizationID: alice.OrganizationID, UserID: alice.UserID}
+	for name, stranger := range strangers {
+		if _, _, err := store.Conversation(ctx, stranger, second.ID); !errors.Is(err, chat.ErrNotFound) {
+			t.Errorf("%s read error = %v", name, err)
+		}
+		if _, err := store.SubmitMessage(ctx, stranger, first.ID, "x"); !errors.Is(err, chat.ErrNotFound) {
+			t.Errorf("%s submit error = %v", name, err)
+		}
+		if _, _, _, err := store.ClaimReply(ctx, stranger, second.ID, secondPending.ID, 0); !errors.Is(err, chat.ErrNotFound) {
+			t.Errorf("%s claim error = %v", name, err)
+		}
+		if _, err := store.FinishReply(ctx, stranger, first.ID, next.ID, "", chat.Reply{Status: chat.StatusStopped}); !errors.Is(err, chat.ErrNotFound) {
+			t.Errorf("%s finish error = %v", name, err)
+		}
+		if listed, err := store.ListConversations(ctx, stranger, 10); err != nil || len(listed) != 0 {
+			t.Errorf("%s list = %+v, %v", name, listed, err)
+		}
+		if _, _, err := store.CreateConversation(ctx, stranger, chat.NewConversation{Title: "Stolen", Model: "acme/a"}, "x"); !errors.Is(err, chat.ErrNotFound) {
+			t.Errorf("%s create error = %v, want refused without a membership", name, err)
+		}
+	}
+	if _, _, err := store.Conversation(ctx, alice, "not-a-uuid"); !errors.Is(err, chat.ErrNotFound) {
+		t.Fatalf("malformed id error = %v", err)
+	}
+	if _, _, _, err := store.ClaimReply(ctx, alice, first.ID, 999999, 0); !errors.Is(err, chat.ErrNotFound) {
+		t.Fatalf("unknown reply error = %v", err)
+	}
+	// A member message is not a reply.
+	if _, _, _, err := store.ClaimReply(ctx, alice, first.ID, messages[0].ID, 0); !errors.Is(err, chat.ErrNotFound) {
+		t.Fatalf("claiming a member message error = %v", err)
+	}
+
+	// Constraints reject what the core never produces, without a partial write.
+	if _, _, err := store.CreateConversation(ctx, alice, chat.NewConversation{Title: strings.Repeat("t", 81), Model: "acme/a"}, "x"); err == nil || errors.Is(err, chat.ErrNotFound) {
+		t.Fatalf("oversized title error = %v", err)
+	}
+	if _, err := store.FinishReply(ctx, alice, second.ID, secondPending.ID, "", chat.Reply{Status: chat.StatusComplete}); err == nil {
+		t.Fatal("empty complete reply accepted")
+	}
+	if _, err := store.FinishReply(ctx, alice, second.ID, secondPending.ID, "", chat.Reply{Status: chat.StatusFailed}); err == nil {
+		t.Fatal("failed reply without failure kind accepted")
+	}
+	if _, err := store.FinishReply(ctx, alice, second.ID, secondPending.ID, "", chat.Reply{Status: chat.StatusFailed, Failure: chat.Failure("unknown")}); err == nil {
+		t.Fatal("unknown failure kind accepted")
+	}
+	if err := withTenant(ctx, app, tenant.ID, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `INSERT INTO chat_messages (tenant_id, conversation_id, role, status, content) VALUES ($1, $2, 'assistant', 'pending', '')`, tenant.ID, second.ID)
+		return err
+	}); err == nil {
+		t.Fatal("a second pending reply was accepted")
+	}
+	if listed, _ := store.ListConversations(ctx, alice, 10); len(listed) != 2 {
+		t.Fatalf("rejected writes left %d conversations", len(listed))
+	}
+}
+
+// A conversation lives as long as the membership it belongs to: a pending
+// member deletion freezes it, and removing the membership or purging the
+// member removes it with its messages.
+func TestChatStoreFollowsMembershipLifecycle(t *testing.T) {
+	f := newPlatformStoreFixture(t)
+	ctx := t.Context()
+	owner := journalPool(t, f, "chat")
+	provision := journalPool(t, f, "chat_provisioner")
+	life := NewLifecycleStore(provision)
+	tenancy := NewTenancyStore(provision)
+	store := NewChatStore(journalPool(t, f, "chat_app"))
+	tenant, err := f.store.CreateTenant(ctx, platform.Actor{PrincipalID: f.actor.ID, PlatformRole: "admin:platform"}, platform.CreateTenant{Slug: "chat-life", Name: "Chat life", Domain: "chat-life.test", OwnerEmail: f.actor.Email})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var organizationID string
+	if err := owner.QueryRow(ctx, `SELECT id FROM organizations WHERE tenant_id = $1`, tenant.ID).Scan(&organizationID); err != nil {
+		t.Fatal(err)
+	}
+	remaining := func(userID string) int {
+		t.Helper()
+		var count int
+		if err := owner.QueryRow(ctx, `SELECT (SELECT count(*) FROM chat_conversations WHERE user_id = $1) + (SELECT count(*) FROM chat_messages m JOIN chat_conversations c ON c.id = m.conversation_id WHERE c.user_id = $1)`, userID).Scan(&count); err != nil {
+			t.Fatal(err)
+		}
+		return count
+	}
+	member := func(userID string) chat.Owner {
+		t.Helper()
+		if _, err := NewUserStore(provision).EnsureUser(ctx, auth.ProvisioningActor(journalActor), auth.AccountProvisioning{TenantID: tenant.ID, UserID: userID, Email: userID + "@example.test", TenantRole: "member", Status: auth.AccountActive}, nil); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tenancy.EnsureOrganizationMembership(ctx, journalActor, domain.OrganizationMembership{TenantID: tenant.ID, OrganizationID: organizationID, UserID: userID, Role: domain.OrganizationRoleMember, Status: domain.StatusActive}, nil); err != nil {
+			t.Fatal(err)
+		}
+		return chat.Owner{TenantID: tenant.ID, OrganizationID: organizationID, UserID: userID}
+	}
+
+	leaving := member("70000000-0000-0000-0000-000000000100")
+	if _, _, err := store.CreateConversation(ctx, leaving, chat.NewConversation{Title: "Mine", Model: "acme/a"}, "Hello"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tenancy.DeleteMembership(ctx, journalActor, tenant.ID, organizationID, leaving.UserID, nil); err != nil {
+		t.Fatal(err)
+	}
+	if count := remaining(leaving.UserID); count != 0 {
+		t.Fatalf("chat rows after the membership was removed = %d", count)
+	}
+
+	purged := member("70000000-0000-0000-0000-000000000101")
+	conversation, pending, err := store.CreateConversation(ctx, purged, chat.NewConversation{Title: "Mine", Model: "acme/a"}, "Hello")
+	if err != nil {
+		t.Fatal(err)
+	}
+	deletion, err := life.ScheduleDeletion(ctx, journalActor, "member", tenant.ID, purged.UserID, nil, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.FinishReply(ctx, purged, conversation.ID, pending.ID, "", chat.Reply{Status: chat.StatusStopped}); !errors.Is(err, chat.ErrNotFound) {
+		t.Fatalf("write for a deleted member error = %v", err)
+	}
+	if err := withTenant(ctx, journalPool(t, f, "chat_app"), tenant.ID, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE chat_conversations SET title = 'Changed' WHERE id = $1`, conversation.ID)
+		return err
+	}); err == nil {
+		t.Fatal("a conversation of a deleted member was changed")
+	}
+	if _, err := life.ConfirmExport(ctx, journalActor, "member", tenant.ID, purged.UserID, &domain.WriteCondition{UpdatedAtMicros: []int64{deletion.DeletedAt.UnixMicro()}}, strings.Repeat("a", 64)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := owner.Exec(ctx, `UPDATE resource_deletions SET deleted_at = clock_timestamp() - interval '2 hours', purge_after = clock_timestamp() - interval '1 hour' WHERE resource_id = $1`, purged.UserID); err != nil {
+		t.Fatal(err)
+	}
+	if count, err := NewLifecycleStore(journalPool(t, f, "chat_webhook")).PurgeDue(ctx); err != nil || count != 1 {
+		t.Fatalf("member purge = %d, %v", count, err)
+	}
+	if count := remaining(purged.UserID); count != 0 {
+		t.Fatalf("chat rows after purge = %d", count)
+	}
+}

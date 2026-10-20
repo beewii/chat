@@ -1,0 +1,138 @@
+package components
+
+import (
+	"math"
+	"strconv"
+	"strings"
+
+	chatdomain "github.com/beewii/chat/internal/core/chat/domain"
+)
+
+// modelCapability is a capability the model list shows as a badge and a
+// detail. Undeclared agrees with the gender of Row.
+type modelCapability struct {
+	Label, Row, Undeclared string
+	has                    func(chatdomain.ModelCapabilities) bool
+}
+
+var modelCapabilities = []modelCapability{
+	{"Lit les images", "Lecture des images", "Non déclarée", func(c chatdomain.ModelCapabilities) bool { return c.Vision }},
+	{"Utilise des outils", "Utilisation d'outils", "Non déclarée", func(c chatdomain.ModelCapabilities) bool { return c.Tools }},
+	{"Raisonnement", "Raisonnement étendu", "Non déclaré", func(c chatdomain.ModelCapabilities) bool { return c.Reasoning }},
+}
+
+// ModelDetailRow is one line of a model's details.
+type ModelDetailRow struct {
+	Label, Value string
+}
+
+// ModelBadges names the declared capabilities of a model; nil when the gateway
+// declares none.
+func ModelBadges(model chatdomain.Model) []string {
+	if model.Capabilities == nil {
+		return nil
+	}
+	badges := []string{}
+	for _, capability := range modelCapabilities {
+		if capability.has(*model.Capabilities) {
+			badges = append(badges, capability.Label)
+		}
+	}
+	return badges
+}
+
+// ModelDetailRows describes a model as the gateway declares it.
+func ModelDetailRows(model chatdomain.Model) []ModelDetailRow {
+	rows := make([]ModelDetailRow, 0, len(modelCapabilities)+2)
+	for _, capability := range modelCapabilities {
+		value := capability.Undeclared
+		if model.Capabilities != nil {
+			value = "Non"
+			if capability.has(*model.Capabilities) {
+				value = "Oui"
+			}
+		}
+		rows = append(rows, ModelDetailRow{capability.Row, value})
+	}
+	context := "Non déclarée"
+	if model.ContextLength > 0 {
+		context = groupDigits(int64(model.ContextLength)) + " tokens"
+	}
+	rows = append(rows, ModelDetailRow{"Taille de contexte", context})
+	return append(rows, ModelDetailRow{"Tarif", modelPrice(model.Price)})
+}
+
+// modelPrice writes a price per 1,000 tokens per million tokens, the unit
+// providers publish.
+func modelPrice(price *chatdomain.ModelPrice) string {
+	switch {
+	case price == nil:
+		return "Non communiqué par la passerelle"
+	case price.Prompt == 0 && price.Completion == 0:
+		return "Gratuit"
+	}
+	perMillion := func(perThousand float64) string {
+		return formatAmount(int64(math.Round(perThousand*1e9)), price.Currency)
+	}
+	return perMillion(price.Prompt) + " / " + perMillion(price.Completion) + " par million de tokens (entrée / sortie)"
+}
+
+// formatAmount writes millionths of a currency unit rounded to the cent, in
+// French notation.
+func formatAmount(millionths int64, currency string) string {
+	symbol := currency
+	switch currency {
+	case "EUR":
+		symbol = "€"
+	case "USD":
+		symbol = "$"
+	}
+	if millionths > 0 && millionths < 10_000 {
+		return "moins de 0,01 " + symbol
+	}
+	cents := (millionths + 5_000) / 10_000
+	return groupDigits(cents/100) + "," + strconv.FormatInt(100+cents%100, 10)[1:] + " " + symbol
+}
+
+// groupDigits writes a non-negative integer with French thousands groups,
+// such as "128 000".
+func groupDigits(n int64) string {
+	digits := strconv.FormatInt(n, 10)
+	var grouped strings.Builder
+	for i, digit := range digits {
+		if i > 0 && (len(digits)-i)%3 == 0 {
+			grouped.WriteByte(' ')
+		}
+		grouped.WriteRune(digit)
+	}
+	return grouped.String()
+}
+
+// OfferedModels are the models a new conversation offers: each model once,
+// under its first name, and the selected one under whichever name it is.
+func OfferedModels(models []chatdomain.Model, selected string) []chatdomain.Model {
+	offered := make([]chatdomain.Model, 0, len(models))
+	for _, model := range models {
+		if !model.Alias || model.ID == selected {
+			offered = append(offered, model)
+		}
+	}
+	return offered
+}
+
+// ModelLabel names a model for display: its gateway name when the gateway
+// lists it, the last segment of its ID otherwise.
+func ModelLabel(id string, models []chatdomain.Model) string {
+	for _, model := range models {
+		if model.ID == id && model.Name != "" {
+			return model.Name
+		}
+	}
+	return id[strings.LastIndex(id, "/")+1:]
+}
+
+// FirstName is the first word of a display name, used to greet the member.
+func FirstName(name string) string {
+	first, _, _ := strings.Cut(strings.TrimSpace(name), " ")
+	return first
+}

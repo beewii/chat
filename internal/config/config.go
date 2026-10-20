@@ -110,7 +110,22 @@ type Config struct {
 	BrandStylesheetFile string `env:"BRAND_STYLESHEET_FILE" envDefault:""`
 	BrandAssetsDir      string `env:"BRAND_ASSETS_DIR" envDefault:""`
 	SourceURL           string `env:"SOURCE_URL" envDefault:"https://github.com/beewii/chat"`
+
+	// XoloAPIToken enables the chat; empty, chat pages say that no gateway
+	// is configured.
+	XoloBaseURL               string        `env:"XOLO_BASE_URL" envDefault:""`
+	XoloAuth                  string        `env:"XOLO_AUTH" envDefault:"api_token"`
+	XoloAPIToken              string        `env:"XOLO_API_TOKEN" envDefault:""`
+	XoloDefaultModel          string        `env:"XOLO_DEFAULT_MODEL" envDefault:""`
+	XoloResponseHeaderTimeout time.Duration `env:"XOLO_RESPONSE_HEADER_TIMEOUT" envDefault:"30s"`
+	MaxMessageBytes           int           `env:"MAX_MESSAGE_BYTES" envDefault:"16384"`
 }
+
+// XoloAuthAPIToken authenticates the chat to Xolo with one static token.
+const XoloAuthAPIToken = "api_token"
+
+// ChatEnabled reports whether a Xolo gateway is configured.
+func (c Config) ChatEnabled() bool { return c.XoloAPIToken != "" }
 
 // AuthRedirectURL is derived from BaseURL rather than configured, so the
 // redirect URI registered at the provider can never drift from the public URL
@@ -421,8 +436,44 @@ func (c Config) Validate() error {
 		errs = append(errs, errors.New("webhook CA file must be empty or a valid path"))
 	}
 	errs = append(errs, c.validateBrand()...)
+	errs = append(errs, c.validateChat()...)
 	return errors.Join(errs...)
 }
+
+// validateChat checks the gateway settings. The base URL is required once a
+// token enables the chat, and production reaches the gateway over HTTPS only.
+func (c Config) validateChat() []error {
+	var errs []error
+	if c.XoloAuth != XoloAuthAPIToken {
+		errs = append(errs, fmt.Errorf("chat gateway authentication must be %q", XoloAuthAPIToken))
+	}
+	if strings.ContainsFunc(c.XoloAPIToken, invalidTokenRune) {
+		errs = append(errs, errors.New("chat gateway API token must be empty or contain no whitespace or control characters"))
+	}
+	if c.XoloBaseURL != "" || c.ChatEnabled() {
+		gateway, err := url.Parse(c.XoloBaseURL)
+		switch {
+		case err != nil || !gateway.IsAbs() || gateway.Host == "" || (gateway.Scheme != "http" && gateway.Scheme != "https"):
+			errs = append(errs, errors.New("chat gateway base URL must be an absolute http or https URL when the chat is enabled"))
+		case gateway.User != nil || gateway.RawQuery != "" || gateway.Fragment != "":
+			errs = append(errs, errors.New("chat gateway base URL must not contain credentials, a query, or a fragment"))
+		case c.Environment == Production && gateway.Scheme != "https":
+			errs = append(errs, errors.New("production chat gateway base URL must use https"))
+		}
+	}
+	if len(c.XoloDefaultModel) > 200 || strings.ContainsFunc(c.XoloDefaultModel, invalidTokenRune) {
+		errs = append(errs, errors.New("chat gateway default model must be empty or an identifier of at most 200 bytes without whitespace"))
+	}
+	if c.XoloResponseHeaderTimeout < time.Second || c.XoloResponseHeaderTimeout > 5*time.Minute {
+		errs = append(errs, errors.New("chat gateway response header timeout must be between one second and five minutes"))
+	}
+	if c.MaxMessageBytes < 1024 || c.MaxMessageBytes > 65536 {
+		errs = append(errs, errors.New("max message bytes must be between 1024 and 65536"))
+	}
+	return errs
+}
+
+func invalidTokenRune(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }
 
 // validateBrand checks the brand values and paths. The brand files themselves
 // are read and validated by the HTTP adapter when the server starts.

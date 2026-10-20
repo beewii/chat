@@ -1,0 +1,124 @@
+package httpadapter
+
+import (
+	"github.com/beewii/chat/internal/adapter/driving/http/ui/alert"
+	"github.com/beewii/chat/internal/adapter/driving/http/ui/icon"
+
+	appcomponents "github.com/beewii/chat/internal/adapter/driving/http/components"
+)
+
+// chatFrame is the full-height column of the chat pages: a header naming the
+// page, the region that scrolls, then the composer.
+templ chatFrame(shell appcomponents.Shell, title, subtitle string) {
+	@appcomponents.AppShell(shell) {
+		<div class="flex h-full min-h-0 flex-col">
+			<header class="flex min-h-14 flex-none items-center gap-1.5 border-b border-border px-[clamp(8px,2vw,16px)] py-1.5">
+				@appcomponents.SidebarOpenButton()
+				<div class="mx-1 flex min-w-0 flex-1 flex-col">
+					<h1 class="m-0 truncate text-[15px] font-semibold">{ title }</h1>
+					if subtitle != "" {
+						<span class="truncate text-[12px] text-muted-foreground">{ subtitle }</span>
+					}
+				</div>
+			</header>
+			{ children... }
+		</div>
+	}
+}
+
+templ chatPage(state chatState) {
+	@layout("Nouvelle conversation - " + state.Organization.Name) {
+		@chatMain(state)
+	}
+}
+
+templ chatMain(state chatState) {
+	<title>{ appcomponents.PageTitle(ctx, "Nouvelle conversation - "+state.Organization.Name) }</title>
+	@chatFrame(state.Shell, "Nouvelle conversation", state.Organization.Name) {
+		<div class="min-h-0 flex-1 overflow-y-auto">
+			<div class="mx-auto grid w-full max-w-[760px] gap-6 px-[clamp(16px,4vw,40px)] py-8">
+				if state.Problem != chatProblemNone {
+					@chatUnavailable(state.Problem)
+				} else {
+					<div class="grid gap-1.5">
+						<h2 class="m-0 text-[clamp(24px,3.4vw,32px)] font-semibold tracking-[-0.015em]">{ "Bonjour " + appcomponents.FirstName(state.Shell.User.Name) + "." }</h2>
+						<p class="m-0 text-[17px] text-pretty text-muted-foreground">{ "Choisissez un modèle, puis écrivez votre message. Vos conversations dans " + state.Organization.Name + " ne sont visibles que par vous." }</p>
+					</div>
+					@appcomponents.ModelList(appcomponents.OfferedModels(state.Choice.Models, state.Choice.Selected))
+				}
+			</div>
+		</div>
+		@appcomponents.ChatComposer(appcomponents.Composer{
+			Action:     chatPath(state.Organization.Slug),
+			Draft:      state.Draft,
+			FieldError: state.FieldError,
+			ModelLabel: appcomponents.ModelLabel(state.Choice.Selected, state.Choice.Models),
+			Models:     appcomponents.OfferedModels(state.Choice.Models, state.Choice.Selected),
+			Selected:   state.Choice.Selected,
+			Disabled:   state.Problem != chatProblemNone,
+			Help:       chatComposerHelp(state.Problem != chatProblemNone, false, false),
+		})
+	}
+}
+
+// chatUnavailable explains why no model can answer.
+templ chatUnavailable(problem chatProblem) {
+	@alert.Alert(alert.Props{Variant: alert.VariantDestructive}) {
+		@icon.WifiOff(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
+		@alert.Title() {
+			Aucun modèle ne peut répondre
+		}
+		@alert.Description() {
+			{ chatProblemMessage(problem) }
+		}
+	}
+}
+
+templ conversationPage(state conversationState) {
+	@layout(state.Conversation.Title + " - " + state.Organization.Name) {
+		@conversationMain(state)
+	}
+}
+
+templ conversationMain(state conversationState) {
+	<title>{ appcomponents.PageTitle(ctx, state.Conversation.Title+" - "+state.Organization.Name) }</title>
+	{{ label := appcomponents.ModelLabel(state.Conversation.Model, state.Models) }}
+	{{ _, pending := state.pendingReply() }}
+	@chatFrame(state.Shell, state.Conversation.Title, label) {
+		if state.modelUnavailable() {
+			<div role="status" class="flex flex-none flex-wrap items-center gap-x-3.5 gap-y-2 border-b border-border bg-warning-soft px-[clamp(12px,3vw,24px)] py-2.5 text-foreground">
+				@icon.CircleAlert(icon.Props{Class: "text-warning", Attributes: templ.Attributes{"aria-hidden": "true"}})
+				<p class="m-0 min-w-[220px] flex-1 text-pretty"><strong>Le modèle de cette conversation n'est plus disponible.</strong> { "La passerelle ne propose plus le modèle " + state.Conversation.Model + ". L'historique reste lisible ; démarrez une nouvelle conversation pour continuer." }</p>
+				<a href={ templ.SafeURL(chatPath(state.Organization.Slug)) } class="font-semibold text-link underline underline-offset-4">Nouvelle conversation</a>
+			</div>
+		}
+		<div class="min-h-0 flex-1 overflow-y-auto">
+			@appcomponents.Thread(state.Messages, label, func(id int64) string {
+				return replyPath(state.Organization.Slug, state.Conversation.ID, id)
+			})
+		</div>
+		@appcomponents.ChatComposer(appcomponents.Composer{
+			Action:     conversationPath(state.Organization.Slug, state.Conversation.ID) + "/messages",
+			Draft:      state.Draft,
+			FieldError: state.FieldError,
+			ModelLabel: label,
+			Disabled:   state.modelUnavailable() || pending,
+			Help:       chatComposerHelp(false, state.modelUnavailable(), pending),
+		})
+	}
+}
+
+// chatComposerHelp says why the composer refuses input; empty when it takes
+// it.
+func chatComposerHelp(noModel, modelGone, pending bool) string {
+	switch {
+	case noModel:
+		return "Aucun modèle disponible : la saisie est désactivée."
+	case modelGone:
+		return "Le modèle de cette conversation n'est plus disponible : la saisie est désactivée."
+	case pending:
+		return "Une réponse est en cours : vous pourrez écrire dès qu'elle sera arrivée."
+	default:
+		return ""
+	}
+}

@@ -148,24 +148,43 @@ templ organizationSwitcher(shell Shell) {
 }
 
 // organizationLinks are the pages of the current organization the member
-// may open.
+// may open, then the member's recent conversations.
 templ organizationLinks(shell Shell) {
 	@sidebar.Menu(sidebar.MenuProps{Class: "gap-px"}) {
-		@organizationLink("/o/"+shell.OrganizationSlug+"/", "Accueil")
+		if shell.ChatHref != "" {
+			@organizationLink(shell.ChatHref, "Nouvelle conversation", false)
+		}
+		if shell.HomeHref != "" {
+			@organizationLink(shell.HomeHref, "Accueil", false)
+		}
 		if shell.User.MembersHref != "" {
-			@organizationLink(shell.User.MembersHref, "Membres")
+			@organizationLink(shell.User.MembersHref, "Membres", false)
 		}
 		if shell.User.TeamsHref != "" {
-			@organizationLink(shell.User.TeamsHref, "Équipes")
+			@organizationLink(shell.User.TeamsHref, "Équipes", false)
+		}
+	}
+	if len(shell.Conversations) > 0 {
+		@sidebar.Group(sidebar.GroupProps{Class: "p-0"}) {
+			@sidebar.GroupLabel(sidebar.GroupLabelProps{Class: "h-7 px-2.5 text-[12px] font-semibold text-muted-foreground"}) {
+				Conversations récentes
+			}
+			@sidebar.Menu(sidebar.MenuProps{Class: "gap-px", Attributes: templ.Attributes{"aria-label": "Conversations récentes"}}) {
+				for _, conversation := range shell.Conversations {
+					@organizationLink(conversation.Href, conversation.Title, conversation.Href == shell.ActiveConversation)
+				}
+			}
 		}
 	}
 }
 
-templ organizationLink(href, label string) {
+templ organizationLink(href, label string, current bool) {
 	@sidebar.MenuItem() {
 		@sidebar.MenuButton(sidebar.MenuButtonProps{
-			Href:  href,
-			Class: "h-auto min-h-[38px] gap-2 rounded-[8px] px-2.5 py-0 text-[14px] leading-[1.45] font-normal text-foreground hover:bg-accent hover:text-foreground active:bg-accent active:text-foreground ring-0 " + focusOutline,
+			Href:       href,
+			IsActive:   current,
+			Class:      "h-auto min-h-[38px] gap-2 rounded-[8px] px-2.5 py-0 text-[14px] leading-[1.45] font-normal text-foreground hover:bg-accent hover:text-foreground active:bg-accent active:text-foreground data-active:bg-accent data-active:font-semibold ring-0 " + focusOutline,
+			Attributes: currentPage(current),
 		}) {
 			<span class="min-w-0 flex-1 truncate">{ label }</span>
 		}
@@ -229,6 +248,15 @@ templ accountMenu(shell Shell) {
 // the account menu cannot open.
 templ accountFallback(shell Shell) {
 	<ul class="grid gap-1 px-4 py-2 text-sm">
+		if shell.ChatHref != "" {
+			<li><a href={ templ.SafeURL(shell.ChatHref) }>Nouvelle conversation</a></li>
+		}
+		for _, conversation := range shell.Conversations {
+			<li><a href={ templ.SafeURL(conversation.Href) } { currentPage(conversation.Href == shell.ActiveConversation)... }>{ conversation.Title }</a></li>
+		}
+		if shell.HomeHref != "" {
+			<li><a href={ templ.SafeURL(shell.HomeHref) }>Accueil</a></li>
+		}
 		if shell.User.MembersHref != "" {
 			<li><a href={ templ.SafeURL(shell.User.MembersHref) }>Membres</a></li>
 		}

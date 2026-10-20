@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	appcomponents "github.com/beewii/chat/internal/adapter/driving/http/components"
+	chatdomain "github.com/beewii/chat/internal/core/chat/domain"
 	tenantdomain "github.com/beewii/chat/internal/core/tenancy/domain"
 )
 
@@ -37,6 +38,15 @@ func (h *handler) shell(r *http.Request, access tenantdomain.OrganizationAccess)
 	shell.OrganizationSlug = access.Organization.Slug
 	shell.OrganizationName = access.Organization.Name
 	shell.Organizations = h.organizationOptions(r, access)
+	shell.HomeHref = "/o/" + access.Organization.Slug + "/"
+	if access.Role.Permits(tenantdomain.PermissionUseChat) {
+		shell.ChatHref = chatPath(access.Organization.Slug)
+		if h.chat != nil {
+			// The organization home leads to the chat.
+			shell.HomeHref = ""
+			shell.Conversations = h.conversationLinks(r, access)
+		}
+	}
 	if access.Role.Permits(tenantdomain.PermissionManageOrganizationMembers) {
 		shell.User.MembersHref = "/o/" + access.Organization.Slug + "/members"
 	}
@@ -44,6 +54,23 @@ func (h *handler) shell(r *http.Request, access tenantdomain.OrganizationAccess)
 		shell.User.TeamsHref = "/o/" + access.Organization.Slug + "/teams"
 	}
 	return shell
+}
+
+// conversationLinks lists the member's recent conversations for the sidebar.
+// The list is a convenience: the page renders without it when it cannot be
+// read.
+func (h *handler) conversationLinks(r *http.Request, access tenantdomain.OrganizationAccess) []appcomponents.ConversationLink {
+	owner := chatdomain.Owner{TenantID: tenantFromRequest(r).ID, OrganizationID: access.Organization.ID, UserID: identityFromRequest(r).ID}
+	conversations, err := h.chat.ListConversations(r.Context(), owner)
+	if err != nil {
+		h.logger.WarnContext(r.Context(), "list conversations for the sidebar", "error", err)
+		return nil
+	}
+	links := make([]appcomponents.ConversationLink, len(conversations))
+	for i, conversation := range conversations {
+		links[i] = appcomponents.ConversationLink{Href: conversationPath(access.Organization.Slug, conversation.ID), Title: conversation.Title}
+	}
+	return links
 }
 
 // organizationOptions lists the member's organizations with their role in

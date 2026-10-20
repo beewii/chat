@@ -54,6 +54,12 @@ type Options struct {
 	// Brand is the loaded brand of the deployment; the zero value is the
 	// default brand without files.
 	Brand brand.Pack
+	// Chat serves conversations; nil means no gateway is configured, which
+	// the chat pages explain.
+	Chat chatService
+	// Replies is cancelled at shutdown: it stops the replies generated for
+	// requests that no longer wait for them.
+	Replies context.Context
 }
 
 type handler struct {
@@ -77,6 +83,8 @@ type handler struct {
 	authRequestCookieName string
 	authHandoffCookieName string
 	brand                 appcomponents.Brand
+	chat                  chatService
+	replies               context.Context
 	globalMux             *http.ServeMux
 	baseMux               *http.ServeMux
 	tenantMux             *http.ServeMux
@@ -112,6 +120,11 @@ func NewHandler(options Options) http.Handler {
 		authRequestCookieName: authRequestCookieName(options.Development),
 		authHandoffCookieName: authHandoffCookieName(options.Development),
 		brand:                 options.Brand.Brand(),
+		chat:                  options.Chat,
+		replies:               options.Replies,
+	}
+	if h.replies == nil {
+		h.replies = context.Background()
 	}
 	perClientLimit, globalLimit := options.AuthRateLimitPerClient, options.AuthRateLimitGlobal
 	if perClientLimit <= 0 {
@@ -186,6 +199,7 @@ func (h *handler) registerApplicationRoutes(mux *http.ServeMux, authLimiter *aut
 	if h.teamConsole != nil {
 		h.registerTeamRoutes(mux)
 	}
+	h.registerChatRoutes(mux)
 
 	// The tenant console. Reads stay available in every console mode because
 	// they are the tenant role's reason to exist; only the writes follow
@@ -310,8 +324,13 @@ func writeHealth(w http.ResponseWriter, status int, state string) {
 	w.WriteHeader(status)
 	_, _ = fmt.Fprintf(w, `{"status":%q}`+"\n", state)
 }
+
+// render writes a page or fragment. Pages carry conversations, member lists
+// and the sidebar's conversation titles, so no browser or proxy keeps them:
+// after sign-out, Back reloads from the server.
 func (h *handler) render(w http.ResponseWriter, r *http.Request, status int, component templ.Component) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
 	if err := component.Render(appcomponents.WithBrand(r.Context(), h.brand), w); err != nil {
 		h.logger.ErrorContext(r.Context(), "render response", "error", err)

@@ -1,0 +1,216 @@
+// Package domain defines the chat vocabulary, message invariants and gateway
+// failure kinds.
+package domain
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+	"unicode/utf8"
+)
+
+var (
+	// ErrGatewayUnavailable covers network failures, timeouts, server errors
+	// and malformed gateway responses.
+	ErrGatewayUnavailable = errors.New("chat gateway unavailable")
+	// ErrGatewayRejected means the gateway refused the configured credentials.
+	ErrGatewayRejected = errors.New("chat gateway rejected the request")
+	// ErrGatewayRateLimited means a quota or rate limit stopped the request.
+	ErrGatewayRateLimited = errors.New("chat gateway quota or rate limit reached")
+	// ErrModelUnavailable means the gateway no longer serves the model.
+	ErrModelUnavailable = errors.New("chat model unavailable")
+	// ErrContextTooLong means the conversation exceeds what the model or the
+	// gateway accepts in one request.
+	ErrContextTooLong = errors.New("chat conversation exceeds the model context")
+	ErrNoModels       = errors.New("chat gateway offers no chat model")
+	ErrUnknownModel   = errors.New("chat model is not offered by the gateway")
+	// ErrNotFound hides conversations that do not exist and those owned by
+	// someone else alike.
+	ErrNotFound = errors.New("chat conversation not found")
+	// ErrReplyInProgress refuses a new message while a reply is pending.
+	ErrReplyInProgress = errors.New("a reply is still being generated")
+)
+
+// MaxReplyBytes bounds a stored assistant reply.
+const MaxReplyBytes = 1 << 20
+
+// MaxModelIDBytes bounds the model identifier stored with a conversation.
+const MaxModelIDBytes = 200
+
+const maxTitleRunes = 80
+
+type ValidationError struct{ Field, Message string }
+
+func (e *ValidationError) Error() string { return fmt.Sprintf("%s: %s", e.Field, e.Message) }
+
+// Model is a chat model exposed by the gateway. ID is the value sent back to
+// the gateway; Name and Description are for display.
+type Model struct {
+	ID          string
+	Name        string
+	Description string
+	// Capabilities is nil when the gateway does not declare them.
+	Capabilities *ModelCapabilities
+	// ContextLength is in tokens, 0 when unknown.
+	ContextLength int
+	// Price is nil when the gateway does not communicate it.
+	Price *ModelPrice
+	// Alias marks another name of a model listed earlier: it is served, but
+	// not offered again for a new conversation.
+	Alias bool
+}
+
+// ModelCapabilities are the capabilities the gateway declares for a model.
+type ModelCapabilities struct {
+	Vision, Tools, Reasoning bool
+}
+
+// ModelPrice is in units of Currency per 1,000 tokens.
+type ModelPrice struct {
+	Prompt, Completion float64
+	Currency           string
+}
+
+// ModelChoice is the model list of a new conversation with its preselection.
+type ModelChoice struct {
+	Models   []Model
+	Selected string
+}
+
+// Owner scopes every conversation to one member of one organization.
+type Owner struct {
+	TenantID       string
+	OrganizationID string
+	UserID         string
+}
+
+type Role string
+
+const (
+	RoleUser      Role = "user"
+	RoleAssistant Role = "assistant"
+)
+
+type MessageStatus string
+
+const (
+	// StatusPending marks an assistant turn stored before the gateway is
+	// called; one generation claims it and finishes it.
+	StatusPending  MessageStatus = "pending"
+	StatusComplete MessageStatus = "complete"
+	// StatusFailed marks an assistant turn the gateway could not finish. It
+	// keeps any partial content and is never sent back to the gateway.
+	StatusFailed MessageStatus = "failed"
+	// StatusStopped marks an assistant turn interrupted before its end; its
+	// partial content stays part of the history.
+	StatusStopped MessageStatus = "stopped"
+)
+
+type Failure string
+
+const (
+	FailureNone             Failure = ""
+	FailureUnavailable      Failure = "unavailable"
+	FailureRejected         Failure = "rejected"
+	FailureRateLimited      Failure = "rate_limited"
+	FailureModelUnavailable Failure = "model_unavailable"
+	FailureContextTooLong   Failure = "context_too_long"
+)
+
+type Conversation struct {
+	ID        string
+	Title     string
+	Model     string
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
+type NewConversation struct {
+	Title string
+	Model string
+}
+
+type Message struct {
+	ID        int64
+	Role      Role
+	Content   string
+	Status    MessageStatus
+	Failure   Failure
+	CreatedAt time.Time
+}
+
+// Reply is the final state of a pending assistant turn.
+type Reply struct {
+	Status  MessageStatus
+	Failure Failure
+	Content string
+}
+
+// Turn is one message of the history sent to the gateway.
+type Turn struct {
+	Role    Role
+	Content string
+}
+
+// NormalizeMessage trims surrounding whitespace and enforces a non-empty,
+// valid UTF-8 message of at most maxBytes bytes. NUL is refused: the store
+// cannot keep it.
+func NormalizeMessage(content string, maxBytes int) (string, error) {
+	content = strings.TrimSpace(content)
+	switch {
+	case !utf8.ValidString(content) || strings.ContainsRune(content, 0):
+		return "", &ValidationError{Field: "message", Message: "must be valid text"}
+	case content == "":
+		return "", &ValidationError{Field: "message", Message: "must not be empty"}
+	case len(content) > maxBytes:
+		return "", &ValidationError{Field: "message", Message: fmt.Sprintf("must be at most %d bytes", maxBytes)}
+	}
+	return content, nil
+}
+
+// TitleFrom derives a single-line conversation title of at most 80
+// characters from its first message.
+func TitleFrom(content string) string {
+	title := strings.Join(strings.Fields(content), " ")
+	if utf8.RuneCountInString(title) <= maxTitleRunes {
+		return title
+	}
+	runes := []rune(title)
+	return strings.TrimSpace(string(runes[:maxTitleRunes-3])) + "..."
+}
+
+// History returns the turns sent to the gateway: complete messages and the
+// non-empty part of stopped replies. Pending and failed replies are left out.
+func History(messages []Message) []Turn {
+	turns := make([]Turn, 0, len(messages))
+	for _, message := range messages {
+		if message.Status == StatusComplete || (message.Status == StatusStopped && message.Content != "") {
+			turns = append(turns, Turn{Role: message.Role, Content: message.Content})
+		}
+	}
+	return turns
+}
+
+// FailureFor classifies why the gateway could not finish a reply.
+func FailureFor(err error) Failure {
+	switch {
+	case errors.Is(err, ErrGatewayRejected):
+		return FailureRejected
+	case errors.Is(err, ErrGatewayRateLimited):
+		return FailureRateLimited
+	case errors.Is(err, ErrModelUnavailable):
+		return FailureModelUnavailable
+	case errors.Is(err, ErrContextTooLong):
+		return FailureContextTooLong
+	default:
+		return FailureUnavailable
+	}
+}
+
+// IsGatewayFailure reports whether err comes from the gateway rather than
+// from the chat itself.
+func IsGatewayFailure(err error) bool {
+	return errors.Is(err, ErrGatewayUnavailable) || errors.Is(err, ErrGatewayRejected) ||
+		errors.Is(err, ErrGatewayRateLimited) || errors.Is(err, ErrModelUnavailable) || errors.Is(err, ErrContextTooLong) || errors.Is(err, ErrNoModels)
+}

@@ -1,0 +1,316 @@
+package httpadapter
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	appcomponents "github.com/beewii/chat/internal/adapter/driving/http/components"
+	chatdomain "github.com/beewii/chat/internal/core/chat/domain"
+	chatservice "github.com/beewii/chat/internal/core/chat/service"
+	tenantdomain "github.com/beewii/chat/internal/core/tenancy/domain"
+)
+
+// chatReplyWriteWindow outlasts the reply timeout: the request that sends a
+// message holds its response until the reply is stored, longer than the
+// server-wide WriteTimeout allows.
+const chatReplyWriteWindow = chatservice.ReplyTimeout + time.Minute
+
+type chatService interface {
+	ModelChoice(context.Context) (chatdomain.ModelChoice, error)
+	ListConversations(context.Context, chatdomain.Owner) ([]chatdomain.Conversation, error)
+	Conversation(context.Context, chatdomain.Owner, string) (chatdomain.Conversation, []chatdomain.Message, error)
+	StartConversation(ctx context.Context, owner chatdomain.Owner, model, content string) (chatdomain.Conversation, chatdomain.Message, error)
+	SendMessage(ctx context.Context, owner chatdomain.Owner, conversationID, content string) (chatdomain.Message, error)
+	GenerateReply(ctx context.Context, owner chatdomain.Owner, conversationID string, replyID int64, onDelta func(string) error) (chatdomain.Message, error)
+}
+
+// chatProblem explains why no model can answer.
+type chatProblem string
+
+const (
+	chatProblemNone          chatProblem = ""
+	chatProblemNotConfigured chatProblem = "not_configured"
+	chatProblemUnavailable   chatProblem = "unavailable"
+	chatProblemRejected      chatProblem = "rejected"
+	chatProblemRateLimited   chatProblem = "rate_limited"
+	chatProblemNoModels      chatProblem = "no_models"
+)
+
+func (h *handler) registerChatRoutes(mux *http.ServeMux) {
+	chat := func(next http.HandlerFunc) http.HandlerFunc {
+		return h.requireOrganizationPermission(tenantdomain.PermissionUseChat, next)
+	}
+	mux.HandleFunc("GET /o/{organizationSlug}/chat", chat(h.newChat))
+	mux.HandleFunc("POST /o/{organizationSlug}/chat", chat(h.startChat))
+	mux.HandleFunc("GET /o/{organizationSlug}/chat/{conversationID}", chat(h.conversation))
+	mux.HandleFunc("POST /o/{organizationSlug}/chat/{conversationID}/messages", chat(h.sendChatMessage))
+	mux.HandleFunc("POST /o/{organizationSlug}/chat/{conversationID}/replies/{replyID}/generate", chat(h.resumeReply))
+}
+
+// composerState is the composer of a page: a draft kept after a refusal and
+// the reason it was refused.
+type composerState struct {
+	Draft      string
+	FieldError string
+}
+
+type chatState struct {
+	composerState
+	Organization tenantdomain.Organization
+	Shell        appcomponents.Shell
+	Choice       chatdomain.ModelChoice
+	Problem      chatProblem
+}
+
+type conversationState struct {
+	composerState
+	Organization tenantdomain.Organization
+	Shell        appcomponents.Shell
+	Conversation chatdomain.Conversation
+	Messages     []chatdomain.Message
+	// Models are the models the gateway serves; nil when it could not be
+	// asked.
+	Models []chatdomain.Model
+}
+
+// modelUnavailable reports that the gateway no longer serves the
+// conversation's model. It is false while the served models are unknown.
+func (s conversationState) modelUnavailable() bool {
+	return s.Models != nil && !slices.ContainsFunc(s.Models, func(model chatdomain.Model) bool { return model.ID == s.Conversation.Model })
+}
+
+// pendingReply is the reply awaited by the conversation, if any.
+func (s conversationState) pendingReply() (chatdomain.Message, bool) {
+	if len(s.Messages) > 0 && s.Messages[len(s.Messages)-1].Status == chatdomain.StatusPending {
+		return s.Messages[len(s.Messages)-1], true
+	}
+	return chatdomain.Message{}, false
+}
+
+func (h *handler) newChat(w http.ResponseWriter, r *http.Request) {
+	h.renderNewChat(w, r, http.StatusOK, chatState{})
+}
+
+// renderNewChat degrades the page on gateway trouble instead of failing it, so
+// the member learns what is wrong and keeps the conversation history.
+func (h *handler) renderNewChat(w http.ResponseWriter, r *http.Request, status int, state chatState) {
+	access := organizationAccessFromRequest(r)
+	state.Organization, state.Shell = access.Organization, h.shell(r, access)
+	switch {
+	case h.chat == nil:
+		state.Problem = chatProblemNotConfigured
+	case state.Problem != chatProblemNone:
+		// The caller has just met the gateway trouble; asking again would
+		// only double the wait.
+	default:
+		selected := state.Choice.Selected
+		choice, err := h.chat.ModelChoice(r.Context())
+		if err != nil {
+			h.logger.WarnContext(r.Context(), "list chat models", "error", err)
+		}
+		state.Choice, state.Problem = choice, chatProblemFor(err)
+		// A refused form keeps the model chosen when it is still listed.
+		if slices.ContainsFunc(choice.Models, func(model chatdomain.Model) bool { return model.ID == selected }) {
+			state.Choice.Selected = selected
+		}
+	}
+	h.renderPageOrFragment(w, r, status, chatPage(state), chatMain(state))
+}
+
+func (h *handler) startChat(w http.ResponseWriter, r *http.Request) {
+	if h.chat == nil {
+		h.renderNewChat(w, r, http.StatusServiceUnavailable, chatState{})
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		h.renderNewChat(w, r, http.StatusBadRequest, chatState{composerState: composerState{FieldError: formUnreadable}})
+		return
+	}
+	model, message := r.PostFormValue("model"), r.PostFormValue("message")
+	refused := func(status int, fieldError string, problem chatProblem) {
+		h.renderNewChat(w, r, status, chatState{composerState: composerState{Draft: message, FieldError: fieldError}, Choice: chatdomain.ModelChoice{Selected: model}, Problem: problem})
+	}
+	conversation, reply, err := h.chat.StartConversation(r.Context(), chatOwner(r), model, message)
+	var validation *chatdomain.ValidationError
+	switch {
+	case err == nil:
+		h.replyThenRedirect(w, r, conversation.ID, reply)
+	case errors.As(err, &validation):
+		refused(http.StatusUnprocessableEntity, messageError(validation), chatProblemNone)
+	case errors.Is(err, chatdomain.ErrUnknownModel):
+		refused(http.StatusUnprocessableEntity, "Choisissez un modèle proposé par la passerelle.", chatProblemNone)
+	case chatdomain.IsGatewayFailure(err):
+		h.logger.WarnContext(r.Context(), "start conversation", "error", err)
+		refused(http.StatusServiceUnavailable, "", chatProblemFor(err))
+	default:
+		h.chatFailure(w, r, "start conversation", err)
+	}
+}
+
+func (h *handler) conversation(w http.ResponseWriter, r *http.Request) {
+	h.renderConversation(w, r, http.StatusOK, composerState{})
+}
+
+func (h *handler) renderConversation(w http.ResponseWriter, r *http.Request, status int, composer composerState) {
+	if h.chat == nil {
+		h.renderNewChat(w, r, http.StatusServiceUnavailable, chatState{})
+		return
+	}
+	conversation, messages, err := h.chat.Conversation(r.Context(), chatOwner(r), r.PathValue("conversationID"))
+	if err != nil {
+		h.chatFailure(w, r, "read conversation", err)
+		return
+	}
+	access := organizationAccessFromRequest(r)
+	state := conversationState{composerState: composer, Organization: access.Organization, Shell: h.shell(r, access), Conversation: conversation, Messages: messages}
+	state.Shell.ActiveConversation = conversationPath(access.Organization.Slug, conversation.ID)
+	// The served models only name the model and mark one that is gone; the
+	// conversation stays readable when the gateway cannot list them.
+	switch choice, err := h.chat.ModelChoice(r.Context()); {
+	case err == nil:
+		state.Models = choice.Models
+	case errors.Is(err, chatdomain.ErrNoModels):
+		state.Models = []chatdomain.Model{}
+	default:
+		h.logger.WarnContext(r.Context(), "list chat models", "error", err)
+	}
+	h.renderPageOrFragment(w, r, status, conversationPage(state), conversationMain(state))
+}
+
+func (h *handler) sendChatMessage(w http.ResponseWriter, r *http.Request) {
+	if h.chat == nil {
+		h.renderNewChat(w, r, http.StatusServiceUnavailable, chatState{})
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		h.renderConversation(w, r, http.StatusBadRequest, composerState{FieldError: formUnreadable})
+		return
+	}
+	message := r.PostFormValue("message")
+	conversationID := r.PathValue("conversationID")
+	reply, err := h.chat.SendMessage(r.Context(), chatOwner(r), conversationID, message)
+	var validation *chatdomain.ValidationError
+	switch {
+	case err == nil:
+		h.replyThenRedirect(w, r, conversationID, reply)
+	case errors.As(err, &validation):
+		h.renderConversation(w, r, http.StatusUnprocessableEntity, composerState{Draft: message, FieldError: messageError(validation)})
+	case errors.Is(err, chatdomain.ErrReplyInProgress):
+		h.renderConversation(w, r, http.StatusConflict, composerState{Draft: message, FieldError: "Une réponse est en cours. Attendez sa fin avant d'envoyer un autre message."})
+	default:
+		h.chatFailure(w, r, "send chat message", err)
+	}
+}
+
+// resumeReply generates a pending reply whose generation vanished, such as
+// after a restart. A reply that is already being generated is awaited
+// briefly, then the conversation shows where it stands.
+func (h *handler) resumeReply(w http.ResponseWriter, r *http.Request) {
+	replyID, err := strconv.ParseInt(r.PathValue("replyID"), 10, 64)
+	if err != nil || replyID <= 0 || h.chat == nil {
+		h.notFound(w, r)
+		return
+	}
+	h.replyThenRedirect(w, r, r.PathValue("conversationID"), chatdomain.Message{ID: replyID, Status: chatdomain.StatusPending})
+}
+
+// replyThenRedirect generates the pending reply before redirecting to the
+// conversation. The generation is detached from the request, so a member who
+// leaves the page still finds the reply, and stops at shutdown. The message
+// is stored by then: when the reply cannot be stored, the conversation shows
+// it pending, with its resume action.
+func (h *handler) replyThenRedirect(w http.ResponseWriter, r *http.Request, conversationID string, reply chatdomain.Message) {
+	if reply.Status == chatdomain.StatusPending {
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(chatReplyWriteWindow))
+		ctx, cancel := context.WithCancel(context.WithoutCancel(r.Context()))
+		defer cancel()
+		defer context.AfterFunc(h.replies, cancel)()
+		_, err := h.chat.GenerateReply(ctx, chatOwner(r), conversationID, reply.ID, nil)
+		if errors.Is(err, chatdomain.ErrNotFound) {
+			h.notFound(w, r)
+			return
+		}
+		if err != nil {
+			h.logger.ErrorContext(r.Context(), "generate reply", "error", err)
+		}
+	}
+	http.Redirect(w, r, conversationPath(organizationAccessFromRequest(r).Organization.Slug, conversationID), http.StatusSeeOther)
+}
+
+func (h *handler) chatFailure(w http.ResponseWriter, r *http.Request, operation string, err error) {
+	if errors.Is(err, chatdomain.ErrNotFound) {
+		h.notFound(w, r)
+		return
+	}
+	h.logger.ErrorContext(r.Context(), operation, "error", err)
+	http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+}
+
+func chatOwner(r *http.Request) chatdomain.Owner {
+	return chatdomain.Owner{
+		TenantID:       tenantFromRequest(r).ID,
+		OrganizationID: organizationAccessFromRequest(r).Organization.ID,
+		UserID:         identityFromRequest(r).ID,
+	}
+}
+
+func chatProblemFor(err error) chatProblem {
+	switch {
+	case err == nil:
+		return chatProblemNone
+	case errors.Is(err, chatdomain.ErrGatewayRejected):
+		return chatProblemRejected
+	case errors.Is(err, chatdomain.ErrGatewayRateLimited):
+		return chatProblemRateLimited
+	case errors.Is(err, chatdomain.ErrNoModels):
+		return chatProblemNoModels
+	default:
+		return chatProblemUnavailable
+	}
+}
+
+func chatProblemMessage(problem chatProblem) string {
+	switch problem {
+	case chatProblemNotConfigured:
+		return "Aucune passerelle de modèles n'est configurée pour ce déploiement. Contactez son administrateur."
+	case chatProblemRejected:
+		return "La passerelle de modèles a refusé les identifiants de l'application. Contactez l'administrateur du déploiement."
+	case chatProblemRateLimited:
+		return "La passerelle de modèles refuse temporairement les demandes : un quota ou une limite de débit est atteint. Réessayez plus tard."
+	case chatProblemNoModels:
+		return "La passerelle ne propose aucun modèle de conversation à cette application."
+	default:
+		return "La passerelle de modèles est injoignable. Rechargez la page dans un instant. Vos conversations restent consultables."
+	}
+}
+
+func chatPath(organizationSlug string) string {
+	return "/o/" + organizationSlug + "/chat"
+}
+
+func conversationPath(organizationSlug, conversationID string) string {
+	return chatPath(organizationSlug) + "/" + conversationID
+}
+
+func replyPath(organizationSlug, conversationID string, replyID int64) string {
+	return conversationPath(organizationSlug, conversationID) + "/replies/" + strconv.FormatInt(replyID, 10)
+}
+
+// formUnreadable reports a form body the server could not parse.
+const formUnreadable = "Le formulaire n'a pas pu être lu. Réessayez."
+
+func messageError(err *chatdomain.ValidationError) string {
+	switch {
+	case err.Message == "must not be empty":
+		return "Saisissez un message."
+	case strings.HasPrefix(err.Message, "must be at most"):
+		return "Le message est trop long. Raccourcissez-le, puis réessayez."
+	default:
+		return "Saisissez un message en texte valide."
+	}
+}

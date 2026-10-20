@@ -63,4 +63,6 @@
 // membership requires the member's organization membership in the same
 // organization, whatever its status, and suspension never cascades. The Teams
 // service serves both writers through one consumer-owned TeamStore port.
+// Every organization role holds use_chat, which opens the organization's
+// conversations; the chat context owns them.
 package tenancy

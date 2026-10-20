@@ -1,0 +1,165 @@
+package components
+
+import (
+	"strconv"
+
+	"github.com/beewii/chat/internal/adapter/driving/http/ui/alert"
+	"github.com/beewii/chat/internal/adapter/driving/http/ui/badge"
+	"github.com/beewii/chat/internal/adapter/driving/http/ui/bubble"
+	"github.com/beewii/chat/internal/adapter/driving/http/ui/button"
+	"github.com/beewii/chat/internal/adapter/driving/http/ui/icon"
+	"github.com/beewii/chat/internal/adapter/driving/http/ui/message"
+	"github.com/beewii/chat/internal/adapter/driving/http/ui/nativeselect"
+	"github.com/beewii/chat/internal/adapter/driving/http/ui/textarea"
+
+	chatdomain "github.com/beewii/chat/internal/core/chat/domain"
+)
+
+// Thread is the transcript of a conversation, oldest message first.
+templ Thread(messages []chatdomain.Message, modelLabel string, resumePath func(int64) string) {
+	<div role="log" aria-label="Fil de la conversation" class="mx-auto grid w-full max-w-[820px] gap-7 px-[clamp(16px,4vw,40px)] pt-7 pb-10">
+		for _, m := range messages {
+			@ChatMessage(m, modelLabel, resumePath(m.ID))
+		}
+	</div>
+}
+
+// ChatMessage renders one turn as an article: member text in a bubble, a
+// reply as plain text with its state. Both are escaped text.
+templ ChatMessage(m chatdomain.Message, modelLabel, resumePath string) {
+	if m.Role == chatdomain.RoleUser {
+		<article id={ "message-" + strconv.FormatInt(m.ID, 10) } aria-label="Votre message">
+			@message.Message(message.Props{Align: message.AlignEnd, Class: "gap-0 text-[14px]"}) {
+				@message.Content(message.ContentProps{Class: "items-end"}) {
+					@bubble.Bubble(bubble.Props{Variant: bubble.VariantSecondary, Align: bubble.AlignEnd, Class: "max-w-[min(85%,620px)]"}) {
+						@bubble.Content(bubble.ContentProps{Class: "rounded-[16px_16px_4px_16px] border-0 bg-secondary px-3.5 py-2.5 text-[15px] leading-[1.55] whitespace-pre-wrap text-foreground [overflow-wrap:anywhere]"}) {
+							{ m.Content }
+						}
+					}
+				}
+			}
+		</article>
+	} else {
+		<article id={ "message-" + strconv.FormatInt(m.ID, 10) } aria-label={ "Réponse de " + modelLabel }>
+			@message.Message(message.Props{Class: "text-[14px]"}) {
+				@message.Content(message.ContentProps{Class: "gap-2.5"}) {
+					@message.Header(message.HeaderProps{Class: "gap-2 px-0 text-[13px] font-semibold text-foreground"}) {
+						{ modelLabel }
+					}
+					if m.Content != "" {
+						<div class="text-[15px] leading-[1.62] whitespace-pre-wrap [overflow-wrap:anywhere]">{ m.Content }</div>
+					}
+					switch m.Status {
+						case chatdomain.StatusPending:
+							@pendingReply(resumePath)
+						case chatdomain.StatusStopped:
+							<p class="m-0 flex items-center gap-2 text-[13px] text-muted-foreground">
+								@icon.CircleStop(icon.Props{Class: "size-[15px]", Attributes: templ.Attributes{"aria-hidden": "true"}})
+								Génération interrompue : la réponse est partielle.
+							</p>
+						case chatdomain.StatusFailed:
+							@failedReply(failureNoticeOf(m.Failure))
+					}
+				}
+			}
+		</article>
+	}
+}
+
+// pendingReply offers to resume a reply whose generation vanished, such as
+// after a restart; a running one is left to finish.
+templ pendingReply(resumePath string) {
+	<div role="status" class="flex flex-wrap items-center gap-x-3 gap-y-2 text-[14px] text-muted-foreground">
+		<span class="min-w-[220px] flex-1 text-pretty">La réponse est en cours de génération. Rechargez la page pour la voir, ou relancez-la si elle n'arrive pas.</span>
+		<form method="post" action={ templ.SafeURL(resumePath + "/generate") } hx-boost="false">
+			@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) {
+				@icon.RefreshCw(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
+				Relancer la réponse
+			}
+		</form>
+	</div>
+}
+
+templ failedReply(notice failureNotice) {
+	@alert.Alert(alert.Props{Variant: alert.VariantDestructive}) {
+		@icon.CircleAlert(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
+		@alert.Title() {
+			{ notice.Title }
+		}
+		@alert.Description() {
+			{ notice.Body }
+		}
+	}
+}
+
+// ChatComposer renders the message form. It posts without htmx: the response
+// comes once the reply is stored.
+templ ChatComposer(c Composer) {
+	<form method="post" action={ templ.SafeURL(c.Action) } hx-boost="false" class="flex-none px-[clamp(10px,3vw,32px)] pt-1.5 pb-3.5">
+		<div class="mx-auto grid max-w-[820px] gap-2">
+			if c.FieldError != "" {
+				<p id="composer-error" role="alert" class="m-0 rounded-[8px] bg-danger-soft px-3 py-2 text-[13px] text-pretty">{ c.FieldError }</p>
+			}
+			<div class="grid gap-2 rounded-[14px] border border-input bg-card p-2 shadow-sm focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50">
+				<label for="composer" class="sr-text">{ "Votre message à " + c.ModelLabel }</label>
+				@textarea.Textarea(c.textarea())
+				<div class="flex flex-wrap items-center gap-2">
+					if len(c.Models) > 0 {
+						<label for="composer-model" class="text-[13px] text-muted-foreground">Modèle</label>
+						@nativeselect.NativeSelect(nativeselect.Props{ID: "composer-model", Name: "model", Disabled: c.Disabled, Class: "min-w-0 max-w-[260px]"}) {
+							for _, model := range c.Models {
+								@nativeselect.Option(nativeselect.OptionProps{Value: model.ID, Selected: model.ID == c.Selected}) {
+									{ model.Name }
+								}
+							}
+						}
+					}
+					<span class="flex-1"></span>
+					@button.Button(button.Props{Type: button.TypeSubmit, Disabled: c.Disabled}) {
+						@icon.ArrowUp(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
+						Envoyer
+					}
+				</div>
+			</div>
+			<p id="composer-help" class="m-0 text-center text-[12px] text-pretty text-muted-foreground">
+				if c.Help != "" {
+					{ c.Help }
+				} else {
+					Les réponses peuvent contenir des erreurs : vérifiez les informations importantes. La réponse peut prendre jusqu'à quelques minutes.
+				}
+			</p>
+		</div>
+	</form>
+}
+
+// ModelList describes the models the gateway offers, as it declares them.
+templ ModelList(models []chatdomain.Model) {
+	<details class="rounded-[10px] border border-border bg-card">
+		<summary class={ "cursor-pointer rounded-[10px] px-4 py-3 text-[14px] font-semibold " + focusOutline }>Comparer les modèles disponibles</summary>
+		<ul aria-label="Modèles disponibles" class="m-0 grid list-none gap-4 border-t border-border px-4 py-3">
+			for _, model := range models {
+				<li class="grid gap-1.5">
+					<span class="font-semibold">{ model.Name }</span>
+					if model.Description != "" {
+						<span class="text-[13px] text-pretty text-muted-foreground">{ model.Description }</span>
+					}
+					if badges := ModelBadges(model); len(badges) > 0 {
+						<span class="flex flex-wrap gap-1.5">
+							for _, label := range badges {
+								@badge.Badge(badge.Props{Variant: badge.VariantSecondary}) {
+									{ label }
+								}
+							}
+						</span>
+					}
+					<dl class="m-0 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-[13px]">
+						for _, row := range ModelDetailRows(model) {
+							<dt class="text-muted-foreground">{ row.Label }</dt>
+							<dd class="m-0">{ row.Value }</dd>
+						}
+					</dl>
+				</li>
+			}
+		</ul>
+	</details>
+}

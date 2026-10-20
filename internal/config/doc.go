@@ -30,6 +30,11 @@
 // characters; brand file paths follow the WebhookCAFile rule. The HTTP adapter
 // reads and validates the files when the server starts. SourceURL must be
 // https.
+// A non-empty XoloAPIToken enables the chat (ChatEnabled); XoloBaseURL is
+// then required, absolute, without credentials, query or fragment, and https
+// in production. XoloAuth accepts api_token only. The default model is
+// optional, the response header timeout is one second to five minutes and
+// MaxMessageBytes is 1024 to 65536.
 // DeletionRetention defaults to 30 days (one second through ten years); it is
 // persisted when deletion is scheduled. PurgePollInterval defaults to one minute
 // (one second through one hour). Expiry alone never authorizes a purge.

@@ -1,0 +1,46 @@
+// Package driven declares the gateway and persistence dependencies required by
+// chat use cases.
+package driven
+
+import (
+	"context"
+	"time"
+
+	"github.com/beewii/chat/internal/core/chat/domain"
+)
+
+// ModelCatalog lists the chat models the gateway serves to this application.
+type ModelCatalog interface {
+	ListModels(context.Context) ([]domain.Model, error)
+}
+
+// Completer streams the next assistant turn of a history. It calls onDelta
+// for each text fragment in order and stops with onDelta's error.
+type Completer interface {
+	Stream(ctx context.Context, model string, turns []domain.Turn, onDelta func(string) error) error
+}
+
+// ConversationStore persists conversations. Every operation is scoped to the
+// owner and returns domain.ErrNotFound for another owner's conversation.
+type ConversationStore interface {
+	// CreateConversation stores the conversation, its first message and a
+	// pending reply, which it returns.
+	CreateConversation(ctx context.Context, owner domain.Owner, conversation domain.NewConversation, content string) (domain.Conversation, domain.Message, error)
+	// SubmitMessage stores a member message and a pending reply, which it
+	// returns. It fails with domain.ErrReplyInProgress while a reply is
+	// pending.
+	SubmitMessage(ctx context.Context, owner domain.Owner, conversationID, content string) (domain.Message, error)
+	// ClaimReply claims a pending reply unclaimed for at least lease and
+	// returns the conversation with all its messages, and the claim token
+	// that finishes the reply. token is empty when the reply is finished or
+	// claimed by another generation.
+	ClaimReply(ctx context.Context, owner domain.Owner, conversationID string, replyID int64, lease time.Duration) (conversation domain.Conversation, messages []domain.Message, token string, err error)
+	// FinishReply sets the final state of a pending reply still held by token
+	// and returns it. A reply that is no longer pending, or that another
+	// generation claimed since, is returned unchanged.
+	FinishReply(ctx context.Context, owner domain.Owner, conversationID string, replyID int64, token string, reply domain.Reply) (domain.Message, error)
+	Conversation(ctx context.Context, owner domain.Owner, conversationID string) (domain.Conversation, []domain.Message, error)
+	// ListConversations returns the most recently active conversations
+	// first.
+	ListConversations(ctx context.Context, owner domain.Owner, limit int) ([]domain.Conversation, error)
+}

@@ -119,4 +119,14 @@
 // purge or deletion removes by cascade. TeamStore publishes keyed team facts,
 // deletes only empty teams, and DeleteMembership revokes the member's team
 // memberships with explicit facts first. Rollback refuses while teams exist.
+// Migration 000018 adds forced-RLS chat conversations and messages. A
+// conversation references its organization membership, so removing the
+// membership or purging its member, organization or tenant removes it with
+// its messages by cascade; a pending deletion freezes it. A partial unique
+// index keeps one pending reply per conversation, and ChatStore serializes the
+// writes to a conversation by touching its row first. Each claim of a reply
+// sets a new claim token; only its holder, or no one for an unclaimed reply,
+// finishes it, so a generation whose lease expired cannot overwrite the one
+// that took over. Message content stays in
+// these tables. Rollback refuses while conversations exist.
 package persistence
