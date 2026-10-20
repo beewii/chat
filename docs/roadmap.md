@@ -109,7 +109,13 @@ dark themes, with no brand named.
   organization switcher reads every accessible organization with its role in
   one query: `ListAccessibleOrganizations` returns `OrganizationAccess`
   values. The account menu always links to `/organizations`, and the
-  no-JavaScript links are repeated in the main region on narrow screens.
+  no-JavaScript links are repeated in the main region on narrow screens and,
+  once the sidebar is collapsed, at every width. The copied sidebar primitive
+  keeps its English screen-reader title and description on the mobile sheet
+  ("Sidebar", "Displays the mobile sidebar."): it takes no prop for them and
+  copied sources are not rewritten, so the fix belongs upstream. Inline
+  styles of the copied primitives, which the CSP refuses, are restated in
+  `globals.css`.
   The sidebar lists the organization's pages (home, members, teams) until
   conversations replace them in slices 3 and 5. The settings dialog is left
   for the slices whose settings it holds (send key, text size, drafts); the

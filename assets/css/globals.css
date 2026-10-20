@@ -49,12 +49,13 @@
 }
 
 /* A few values the tokens do not name: the modal overlay, the soft danger
-   surface and the sidebar width. The CSP refuses the inline width variables
+   surface and the sidebar widths. The CSP refuses the inline width variables
    of the sidebar primitives, so they are set here. */
 :root {
   --overlay: hsl(240 10% 10% / 0.55);
   --danger-soft: color-mix(in srgb, var(--destructive) 10%, var(--card));
   --sidebar-width: 272px;
+  --sidebar-width-icon: 3rem;
   color-scheme: light;
 }
 
@@ -192,18 +193,6 @@
     height: 18px;
     flex: none;
   }
-
-  [data-motion="reduce"] * {
-    animation-duration: 1ms !important;
-    transition: none !important;
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    [data-motion="system"] * {
-      animation-duration: 1ms !important;
-      transition: none !important;
-    }
-  }
 }
 
 /* The CSP refuses htmx injected indicator styles; the layout disables them. */
@@ -221,12 +210,15 @@
 /* Primitive parts that take no Class prop, aligned with the design here.
    These rules stay unlayered so they win over the parts' own utilities. */
 
-/* Modal overlays use the overlay color, without blur. */
+/* Modal overlays use the overlay color, without blur. The CSP refuses the
+   inline user-select the dialog and sheet overlays carry, so it is set here. */
 [data-slot="dialog-overlay"],
 [data-slot="sheet-overlay"],
 [data-slot="alert-dialog-overlay"] {
   background: var(--overlay);
   backdrop-filter: none;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 /* The CSP refuses the inline styles that visually hide the form inputs of

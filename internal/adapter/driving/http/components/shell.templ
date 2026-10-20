@@ -33,10 +33,11 @@ templ AppShell(shell Shell) {
 			}
 		}
 		@sidebar.Inset(sidebar.InsetProps{ID: "contenu", Class: "min-h-0 min-w-0 overflow-hidden bg-background"}) {
-			// Below md the sidebar opens only through its script, so the
-			// fallback links are repeated here for browsers without it.
+			// The sidebar opens only through its script below md, and at every
+			// width once collapsed, so the fallback links are repeated here for
+			// browsers without it.
 			<noscript>
-				<nav aria-label="Navigation sans JavaScript" class="border-b border-border md:hidden">
+				<nav aria-label="Navigation sans JavaScript" class={ "border-b border-border", templ.KV("md:hidden", !shell.Collapsed) }>
 					@accountFallback(shell)
 				</nav>
 			</noscript>

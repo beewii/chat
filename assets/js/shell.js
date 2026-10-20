@@ -52,6 +52,9 @@
   }
 
   document.addEventListener("click", function (event) {
+    if (!(event.target instanceof Element)) {
+      return;
+    }
     var target = event.target.closest("[data-toggle-theme], [data-sign-out], [data-slot='dropdown-menu-radio-item'][data-href]");
     if (!target) {
       return;

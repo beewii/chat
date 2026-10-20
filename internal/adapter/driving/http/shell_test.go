@@ -129,7 +129,7 @@ func TestTenantConsoleShellLeadsBackToTheOrganizations(t *testing.T) {
 }
 
 // Below md the sidebar needs its script to open, so the fallback links are
-// repeated in the main region, visible on narrow screens only.
+// repeated in the main region, on narrow screens while the sidebar is open.
 func TestNoScriptFallbackReachesNarrowScreens(t *testing.T) {
 	auth, tenancy := defaultFakes()
 	tenancy.membershipRole = tenantdomain.OrganizationRoleAdmin
@@ -139,6 +139,14 @@ func TestNoScriptFallbackReachesNarrowScreens(t *testing.T) {
 	fallback := inset[strings.Index(inset, "<noscript>"):strings.Index(inset, "</noscript>")]
 	assertContains(t, fallback, `aria-label="Navigation sans JavaScript"`, "md:hidden",
 		`href="/o/main/members"`, `href="/organizations"`, `action="/sign-out"`)
+
+	// A collapsed sidebar also needs its script to reopen, so the fallback
+	// then shows at every width.
+	collapsed := pageRequest(t, handler, "/o/main/", false, &http.Cookie{Name: "sidebar_state", Value: "false"}).Body.String()
+	inset = collapsed[strings.Index(collapsed, `id="contenu"`):]
+	fallback = inset[strings.Index(inset, "<noscript>"):strings.Index(inset, "</noscript>")]
+	assertContains(t, fallback, `aria-label="Navigation sans JavaScript"`, `href="/organizations"`, `action="/sign-out"`)
+	refuteContains(t, fallback, "md:hidden")
 }
 
 func TestSignedOutPagesUseTheCenteredShell(t *testing.T) {
