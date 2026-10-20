@@ -1,0 +1,74 @@
+package httpadapter
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	tenantdomain "github.com/beewii/chat/internal/core/tenancy/domain"
+)
+
+func TestOrganizationHomeOffersWhatTheRolePermits(t *testing.T) {
+	auth, tenancy := defaultFakes()
+	handler := newTestHandler(auth, tenancy, true)
+	full, fragment := pageBodies(t, handler, "/o/main/")
+	for _, body := range []string{full, fragment} {
+		assertContains(t, body, "<title>Main</title>", `class="eyebrow"`, "Organisation", "Vous travaillez dans Main en tant que Membre.")
+		refuteContains(t, body, "Gérer les membres", "Gérer les équipes", "make ")
+	}
+}
+
+func TestMembersPagesNameRolesAndTheViewer(t *testing.T) {
+	auth, tenancy := defaultFakes()
+	tenancy.membershipRole = tenantdomain.OrganizationRoleAdmin
+	tenancy.members = []tenantdomain.OrganizationMember{
+		{UserID: httpUserID, Email: "ada@example.com", Role: tenantdomain.OrganizationRoleAdmin, Status: tenantdomain.StatusActive},
+		{UserID: "00000000-0000-0000-0000-000000000204", Email: "owner@example.com", Role: tenantdomain.OrganizationRoleOwner, Status: tenantdomain.StatusSuspended},
+	}
+	handler := newTestHandler(auth, tenancy, true)
+	full, fragment := pageBodies(t, handler, "/o/main/members")
+	for _, body := range []string{full, fragment} {
+		assertContains(t, body, "Organisation - Main", ">Membres</h1>", "Administrateur", "Propriétaire", "Actif", "Suspendu", "Vous",
+			"Ajouter ou modifier une adhésion", `for="membership-user"`, `name="role"`, "Enregistrer l'adhésion")
+		// An admin manages members but not owners, nor appoints them.
+		if strings.Contains(body, `data-tui-select-value="owner"`) || strings.Count(body, "Suspendre") != 1 {
+			t.Fatal("an organization admin may act on owners")
+		}
+	}
+
+	auth.identity.TenantRole = string(tenantdomain.TenantRoleOwner)
+	full, _ = pageBodies(t, handler, "/admin/organizations/main/members")
+	assertContains(t, full, "Console du tenant", `aria-current="page"`, "Toutes les organisations", `action="/admin/organizations/main/members"`)
+	if strings.Contains(full, `data-tui-select-value="owner"`) {
+		t.Fatal("the tenant console appoints organization owners")
+	}
+}
+
+func TestConsolePagesListResourcesInFrench(t *testing.T) {
+	auth, tenancy := ownerFakes()
+	tenancy.organizations = []tenantdomain.Organization{{Slug: "main", Name: "Main", Status: tenantdomain.StatusActive}}
+	tenancy.accounts = []tenantdomain.Account{
+		{UserID: httpUserID, Email: "ada@example.com", TenantRole: tenantdomain.TenantRoleOwner, Status: tenantdomain.StatusActive, FirstLoginCompleted: true},
+		{UserID: "00000000-0000-0000-0000-000000000204", Email: "bob@example.com", TenantRole: tenantdomain.TenantRoleMember, Status: tenantdomain.StatusSuspended},
+	}
+	tenancy.events = []tenantdomain.Event{{OccurredAt: time.Date(2026, 10, 7, 8, 2, 11, 0, time.UTC), ActorUserID: httpUserID, Action: "account.created", SubjectType: "account", SubjectID: "x"}}
+	handler := newTestHandler(auth, tenancy, true)
+	for path, wants := range map[string][]string{
+		"/admin":          {"Organisations", `href="/admin/organizations/main/members"`, "Actif", "Suspendre", "Créer une organisation", `placeholder="Ex. : projet-alpha"`},
+		"/admin/accounts": {"Comptes", "Propriétaire du tenant", "Membre du tenant", "Connexion effectuée", "Invité", "Retirer le rôle de propriétaire", "Nommer propriétaire du tenant", "Réactiver", "Créer le compte"},
+		"/admin/audit":    {"Journal d&#39;audit", "Date (UTC)", "Acteur", "Sujet", "2026-10-07T08:02:11Z", "account.created", "account:x"},
+	} {
+		full, fragment := pageBodies(t, handler, path)
+		for _, body := range []string{full, fragment} {
+			assertContains(t, body, append(wants, "Console du tenant", `href="`+path+`" aria-current="page"`)...)
+		}
+	}
+}
+
+func TestAccessEmailStatus(t *testing.T) {
+	for status, want := range map[string]string{"": "Aucun", "pending": "En attente", "processing": "Envoi en cours", "sent": "Envoyé", "failed": "Échec de l'envoi", "other": "other"} {
+		if got := accessEmailStatus(status); got != want {
+			t.Errorf("accessEmailStatus(%q) = %q, want %q", status, got, want)
+		}
+	}
+}

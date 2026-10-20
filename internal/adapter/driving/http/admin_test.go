@@ -137,7 +137,7 @@ func TestReadOnlyConsoleServesEveryReadAndRefusesEveryWrite(t *testing.T) {
 		if rec.Code != http.StatusForbidden {
 			t.Errorf("POST %s status=%d, want 403", tt.path, rec.Code)
 		}
-		if !strings.Contains(rec.Body.String(), "control plane") {
+		if !strings.Contains(rec.Body.String(), "plan de contrôle") {
 			t.Errorf("POST %s did not name the control plane: %s", tt.path, rec.Body)
 		}
 	}
@@ -191,7 +191,7 @@ func TestConsolePagesRenderBothDocumentAndFragment(t *testing.T) {
 		if fragment.Code != http.StatusOK || strings.Contains(fragment.Body.String(), "<!doctype html>") {
 			t.Errorf("GET %s fragment status=%d rendered a document", path, fragment.Code)
 		}
-		if !strings.Contains(fragment.Body.String(), "main-content") {
+		if !strings.Contains(fragment.Body.String(), "contenu") {
 			t.Errorf("GET %s fragment has no main content", path)
 		}
 	}

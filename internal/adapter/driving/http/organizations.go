@@ -51,7 +51,7 @@ func (h *handler) organizations(w http.ResponseWriter, r *http.Request) {
 		h.renderPageOrFragment(w, r, http.StatusForbidden, forbiddenPage(), forbiddenMain())
 		return
 	}
-	state := organizationsState{Organizations: organizations, Administrative: actorFromRequest(r).TenantRole.Permits(tenantdomain.PermissionManageOrganizations)}
+	state := organizationsState{TenantName: tenant.Name, Shell: h.shell(r, tenantdomain.OrganizationAccess{}), Organizations: organizations}
 	h.renderPageOrFragment(w, r, http.StatusOK, organizationsPage(state), organizationsMain(state))
 }
 
@@ -68,8 +68,8 @@ func (h *handler) organization(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	state := organizationState{
+		Shell:          h.shell(r, access),
 		Access:         access,
-		Administrative: actorFromRequest(r).TenantRole.Permits(tenantdomain.PermissionManageOrganizations),
 		CanManage:      access.Role.Permits(tenantdomain.PermissionManageOrganizationMembers),
 		CanManageTeams: h.teamConsole != nil && access.Role.Permits(tenantdomain.PermissionManageTeams),
 	}

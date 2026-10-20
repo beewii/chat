@@ -29,9 +29,28 @@ func oppositePlatformStatus(status platformdomain.Status) string {
 
 func platformStatusAction(status platformdomain.Status) string {
 	if status == platformdomain.StatusActive {
-		return "Suspend tenant"
+		return "Suspendre le tenant"
 	}
-	return "Reactivate tenant"
+	return "Réactiver le tenant"
+}
+
+// accessEmailStatus names the delivery state of a tenant's first access
+// email, as the outbox records it.
+func accessEmailStatus(status string) string {
+	switch status {
+	case "":
+		return "Aucun"
+	case "pending":
+		return "En attente"
+	case "processing":
+		return "Envoi en cours"
+	case "sent":
+		return "Envoyé"
+	case "failed":
+		return "Échec de l'envoi"
+	default:
+		return status
+	}
 }
 
 func platformActor(r *http.Request) platformdomain.Actor {

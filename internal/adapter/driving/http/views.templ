@@ -3,66 +3,75 @@ package httpadapter
 import (
 	"time"
 
-	"github.com/templui/templui/v2/components"
-	"github.com/templui/templui/v2/components/button"
+	"github.com/beewii/chat/internal/adapter/driving/http/ui"
+	"github.com/beewii/chat/internal/adapter/driving/http/ui/badge"
+	"github.com/beewii/chat/internal/adapter/driving/http/ui/button"
+	"github.com/beewii/chat/internal/adapter/driving/http/ui/input"
+	selectbox "github.com/beewii/chat/internal/adapter/driving/http/ui/select"
+	"github.com/beewii/chat/internal/adapter/driving/http/ui/table"
+
+	appcomponents "github.com/beewii/chat/internal/adapter/driving/http/components"
 	tenantdomain "github.com/beewii/chat/internal/core/tenancy/domain"
 )
 
 templ layout(title string) {
 	<!doctype html>
-	<html lang="en">
+	<html lang="fr">
 		<head>
 			<meta charset="utf-8"/>
 			<meta name="viewport" content="width=device-width, initial-scale=1"/>
 			<meta name="color-scheme" content="light dark"/>
+			<!-- The CSP refuses inline styles: globals.css defines the indicator styles,
+			     and htmx must not copy style attributes while settling swapped content. -->
+			<meta name="htmx-config" content='{"includeIndicatorStyles":false,"attributesToSettle":["class","width","height"]}'/>
 			<title>{ title }</title>
+			<!-- Applies the stored theme before the first paint. -->
+			<script src="/assets/js/theme.js"></script>
 			<link rel="stylesheet" href="/assets/css/output.css"/>
 			<script defer src="/assets/vendor/htmx.min.js"></script>
-			@components.Scripts()
+			<script defer src="/assets/js/shell.js"></script>
+			@ui.Scripts()
 		</head>
-		<body class="min-h-screen style-nova" hx-boost="true">
-			<a href="#main-content" class="sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:not-sr-only focus:rounded-md focus:bg-zinc-950 focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-white focus:outline-none focus:ring-2 focus:ring-amber-500 focus:ring-offset-2">Skip to content</a>
+		<body hx-boost="true">
+			<a href="#contenu" class="sr-only focus:fixed focus:top-4 focus:left-4 focus:z-50 focus:not-sr-only focus:rounded-md focus:bg-primary focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-primary-foreground focus:focus-ring">Aller au contenu</a>
 			{ children... }
 		</body>
 	</html>
 }
 
-templ applicationHeader(administrative bool) {
-	<header class="border-b border-zinc-200 bg-white">
-		<div class="mx-auto flex min-h-16 max-w-5xl flex-wrap items-center justify-between gap-3 px-5 py-3 sm:px-8">
-			<a href="/" class="font-semibold tracking-tight outline-none hover:text-zinc-600 focus-visible:rounded focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-4">chat</a>
-			<div class="flex items-center gap-3">
-				<a href="/organizations" class="text-sm text-zinc-600 underline-offset-4 hover:underline focus-visible:rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500">Organizations</a>
-				if administrative {
-					<a href="/admin" class="text-sm text-zinc-600 underline-offset-4 hover:underline focus-visible:rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500">Tenant console</a>
-				}
-				<form method="post" action="/sign-out" hx-boost="false">
-					@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) { Sign out }
-				</form>
+// pageFrame lays out a management page inside the application shell: the
+// sheet trigger below md, then the page content, which scrolls below it.
+templ pageFrame() {
+	<div class="flex h-full min-h-0 flex-col">
+		<div class="mx-auto flex min-h-11 w-full max-w-4xl flex-none items-center gap-1 px-4 pt-3">
+			@appcomponents.SidebarOpenButton()
+		</div>
+		<div class="min-h-0 flex-1 overflow-y-auto">
+			<div class="mx-auto grid w-full max-w-4xl gap-5 px-6 pt-5 pb-14">
+				{ children... }
 			</div>
 		</div>
-	</header>
+	</div>
 }
 
 templ organizationsPage(state organizationsState) {
-	@layout("Organizations") {
+	@layout("Choisir une organisation") {
 		@organizationsMain(state)
 	}
 }
+
 templ organizationsMain(state organizationsState) {
-	<title>Organizations</title>
-	<div class="min-h-screen bg-zinc-50 text-zinc-950">
-		@applicationHeader(state.Administrative)
-		<main id="main-content" class="mx-auto max-w-3xl px-5 py-10 sm:px-8 sm:py-14">
-			<h1 class="text-2xl font-semibold tracking-tight sm:text-3xl">Choose an organization</h1>
-			<p class="mt-2 text-sm leading-6 text-zinc-600">Your access is checked each time you open an organization.</p>
-			<ul class="mt-8 divide-y divide-zinc-200 border-y border-zinc-200 bg-white">
+	<title>Choisir une organisation</title>
+	@appcomponents.AppShell(state.Shell) {
+		@pageFrame() {
+			@appcomponents.PageHeader(state.TenantName, "Choisir une organisation", "Votre accès est vérifié à chaque ouverture d'une organisation.")
+			@appcomponents.ResourceList("Organisations") {
 				for _, organization := range state.Organizations {
-					<li><a href={ "/o/" + organization.Slug + "/" } class="block px-4 py-4 outline-none hover:bg-zinc-50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-500"><span class="block font-medium">{ organization.Name }</span><span class="mt-1 block text-sm text-zinc-500">{ organization.Slug }</span></a></li>
+					@appcomponents.ResourceLinkRow("/o/"+organization.Slug+"/", appcomponents.Text(organization.Name), appcomponents.Mono(organization.Slug), nil)
 				}
-			</ul>
-		</main>
-	</div>
+			}
+		}
+	}
 }
 
 templ organizationPage(state organizationState) {
@@ -70,271 +79,307 @@ templ organizationPage(state organizationState) {
 		@organizationMain(state)
 	}
 }
+
+// organizationMain is the landing page of an organization.
 templ organizationMain(state organizationState) {
 	<title>{ state.Access.Organization.Name }</title>
-	<div class="min-h-screen bg-zinc-50 text-zinc-950">
-		@applicationHeader(state.Administrative)
-		<main id="main-content" class="mx-auto max-w-5xl px-5 py-10 sm:px-8 sm:py-16">
-			<div class="max-w-2xl">
-				<h1 class="text-3xl font-semibold tracking-tight sm:text-4xl">Set up your application</h1>
-				<p class="mt-3 text-base leading-7 text-zinc-600">You are working in { state.Access.Organization.Name } as { string(state.Access.Role) }. Install the pinned tools and verify the baseline before adding product code.</p>
-				if state.CanManage {
-					<p class="mt-3 text-sm"><a class="underline underline-offset-4" href={ "/o/" + state.Access.Organization.Slug + "/members" }>Manage members</a></p>
-				}
-				if state.CanManageTeams {
-					<p class="mt-3 text-sm"><a class="underline underline-offset-4" href={ "/o/" + state.Access.Organization.Slug + "/teams" }>Manage teams</a></p>
-				}
-			</div>
-			<ol aria-label="Application setup" class="mt-10 border-y border-zinc-200">
-				@setupStep("1", "Install dependencies", "make setup", "Creates the local environment file and installs the pinned Go and Node dependencies.")
-				@setupStep("2", "Verify the baseline", "make verify", "Runs integration tests, generation, static analysis, vulnerability checks, tests, and the build.")
-				@setupStep("3", "Start development", "make dev", "Starts PostgreSQL, Mailpit, provisioning, the asset pipeline, and the application server.")
-			</ol>
-		</main>
-	</div>
-}
-
-templ setupStep(number, title, command, description string) {
-	<li class="grid grid-cols-[1.5rem_minmax(0,1fr)] gap-x-3 gap-y-4 border-b border-zinc-200 py-6 last:border-b-0 sm:grid-cols-[1.5rem_minmax(0,1fr)_minmax(16rem,20rem)] sm:items-center sm:gap-x-6">
-		<span aria-hidden="true" class="font-mono text-sm text-zinc-400">{ number }.</span>
-		<div><h2 class="font-semibold">{ title }</h2><p class="mt-1 text-sm leading-6 text-zinc-600">{ description }</p></div>
-		<code class="col-start-2 block break-all rounded-md border border-zinc-200 bg-white px-3 py-2 text-sm leading-6 text-zinc-800 sm:col-start-3">{ command }</code>
-	</li>
-}
-
-templ consoleNav(current string) {
-	<nav aria-label="Tenant console" class="mt-6 flex flex-wrap gap-4 border-b border-zinc-200 pb-3 text-sm">
-		@consoleNavLink("/admin", "Organizations", current)
-		@consoleNavLink("/admin/accounts", "Accounts", current)
-		@consoleNavLink("/admin/audit", "Audit trail", current)
-	</nav>
-}
-templ consoleNavLink(href, label, current string) {
-	if href == current {
-		<span aria-current="page" class="font-medium text-zinc-950">{ label }</span>
-	} else {
-		<a href={ templ.SafeURL(href) } class="text-zinc-600 underline-offset-4 hover:underline focus-visible:rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500">{ label }</a>
+	@appcomponents.AppShell(state.Shell) {
+		@pageFrame() {
+			@appcomponents.PageHeader("Organisation", state.Access.Organization.Name, "Vous travaillez dans "+state.Access.Organization.Name+" en tant que "+organizationRoleLabels[state.Access.Role]+".")
+			if state.CanManage || state.CanManageTeams {
+				<div class="flex flex-wrap gap-2">
+					if state.CanManage {
+						@button.Button(button.Props{Href: "/o/" + state.Access.Organization.Slug + "/members", Variant: button.VariantOutline}) { Gérer les membres }
+					}
+					if state.CanManageTeams {
+						@button.Button(button.Props{Href: "/o/" + state.Access.Organization.Slug + "/teams", Variant: button.VariantOutline}) { Gérer les équipes }
+					}
+				</div>
+			}
+		}
 	}
+}
+
+var tenantRoleLabels = map[tenantdomain.TenantRole]string{
+	tenantdomain.TenantRoleOwner:  "Propriétaire du tenant",
+	tenantdomain.TenantRoleMember: "Membre du tenant",
+}
+
+templ consoleHeader(title, description, current string) {
+	@appcomponents.PageHeader("Console du tenant", title, description)
+	@appcomponents.ConsoleTabs(current)
 }
 
 templ readOnlyNotice() {
-	<p class="mt-4 rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-900">An external control plane owns tenancy state in this deployment, so the console is read-only. The audit trail stays available.</p>
+	@appcomponents.InfoNotice("Un plan de contrôle externe gère les tenants et les organisations de ce déploiement : la console est en lecture seule. Le journal d'audit reste disponible.")
+}
+
+// statusForm posts the opposite lifecycle status of a resource.
+templ statusForm(action string, status tenantdomain.Status) {
+	<form method="post" action={ templ.SafeURL(action) } hx-boost="false">
+		if status == tenantdomain.StatusActive {
+			<input type="hidden" name="status" value="suspended"/>
+			@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) { Suspendre }
+		} else {
+			<input type="hidden" name="status" value="active"/>
+			@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) { Réactiver }
+		}
+	</form>
 }
 
 templ adminOrganizationsPage(state adminOrganizationsState) {
-	@layout("Tenant console") {
+	@layout("Organisations - Console du tenant") {
 		@adminOrganizationsMain(state)
 	}
 }
+
 templ adminOrganizationsMain(state adminOrganizationsState) {
-	<title>Tenant console</title>
-	<div class="min-h-screen bg-zinc-50 text-zinc-950">
-		@applicationHeader(true)
-		<main id="main-content" class="mx-auto max-w-4xl px-5 py-10 sm:px-8 sm:py-14">
-			<h1 class="text-2xl font-semibold tracking-tight sm:text-3xl">Organizations</h1>
-			<p class="mt-2 text-sm leading-6 text-zinc-600">Supervising the tenant does not open an organization. Add yourself as a member to work inside one; that grant is recorded in the audit trail.</p>
-			@consoleNav("/admin")
+	<title>Organisations - Console du tenant</title>
+	@appcomponents.AppShell(state.Shell) {
+		@pageFrame() {
+			@consoleHeader("Organisations", "Superviser le tenant n'ouvre pas une organisation. Ajoutez-vous comme membre pour y travailler ; cette attribution est inscrite au journal d'audit.", "/admin")
 			if !state.Writable {
 				@readOnlyNotice()
 			}
-			<ul class="mt-8 divide-y divide-zinc-200 border-y border-zinc-200 bg-white">
+			@appcomponents.ResourceList("Organisations") {
 				for _, organization := range state.Organizations {
-					<li class="flex flex-wrap items-center justify-between gap-3 px-4 py-4">
-						<div>
-							<a class="font-medium underline-offset-4 hover:underline" href={ "/admin/organizations/" + organization.Slug + "/members" }>{ organization.Name }</a>
-							<span class="mt-1 block text-sm text-zinc-500">{ organization.Slug } &middot; { string(organization.Status) }</span>
-						</div>
-						if state.Writable && organization.Status != tenantdomain.StatusDeleted {
-							<form method="post" action={ "/admin/organizations/" + organization.Slug + "/status" } hx-boost="false">
-								if organization.Status == tenantdomain.StatusActive {
-									<input type="hidden" name="status" value="suspended"/>
-									@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) { Suspend }
-								} else {
-									<input type="hidden" name="status" value="active"/>
-									@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) { Reactivate }
-								}
-							</form>
-						}
-					</li>
+					if state.Writable && organization.Status != tenantdomain.StatusDeleted {
+						@appcomponents.ResourceRow(adminOrganizationLink(organization), adminOrganizationMeta(organization), statusForm("/admin/organizations/"+organization.Slug+"/status", organization.Status))
+					} else {
+						@appcomponents.ResourceRow(adminOrganizationLink(organization), adminOrganizationMeta(organization), nil)
+					}
 				}
-			</ul>
-			if state.Writable {
-				<form method="post" action="/admin/organizations" hx-boost="false" class="mt-8 grid gap-3 border border-zinc-200 bg-white p-4 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
-					<label class="text-sm font-medium">Slug<input class="mt-1 block w-full rounded-md border border-zinc-300 px-3 py-2 text-sm" type="text" name="slug" required maxlength="63"/></label>
-					<label class="text-sm font-medium">Name<input class="mt-1 block w-full rounded-md border border-zinc-300 px-3 py-2 text-sm" type="text" name="name" required maxlength="200"/></label>
-					@button.Button(button.Props{Type: button.TypeSubmit, Size: button.SizeSm}) { Create organization }
-				</form>
 			}
-		</main>
-	</div>
+			if state.Writable {
+				@appcomponents.FormCard("Créer une organisation", "") {
+					<form method="post" action="/admin/organizations" hx-boost="false">
+						@appcomponents.FormFields() {
+							@appcomponents.FormField("organization-slug", "Slug") {
+								@input.Input(input.Props{ID: "organization-slug", Name: "slug", Required: true, Placeholder: "Ex. : projet-alpha", Class: "font-mono", Attributes: templ.Attributes{"maxlength": "63"}})
+							}
+							@appcomponents.FormField("organization-name", "Nom") {
+								@input.Input(input.Props{ID: "organization-name", Name: "name", Required: true, Placeholder: "Ex. : Projet Alpha", Attributes: templ.Attributes{"maxlength": "200"}})
+							}
+							@button.Button(button.Props{Type: button.TypeSubmit}) { Créer l'organisation }
+						}
+					</form>
+				}
+			}
+		}
+	}
+}
+
+templ adminOrganizationLink(organization tenantdomain.Organization) {
+	<a href={ templ.SafeURL("/admin/organizations/" + organization.Slug + "/members") } class="text-link underline-offset-4 hover:underline">{ organization.Name }</a>
+}
+
+templ adminOrganizationMeta(organization tenantdomain.Organization) {
+	@appcomponents.Mono(organization.Slug)
+	@appcomponents.StatusBadge(organization.Status)
 }
 
 templ adminAccountsPage(state adminAccountsState) {
-	@layout("Accounts") {
+	@layout("Comptes - Console du tenant") {
 		@adminAccountsMain(state)
 	}
 }
+
 templ adminAccountsMain(state adminAccountsState) {
-	<title>Accounts</title>
-	<div class="min-h-screen bg-zinc-50 text-zinc-950">
-		@applicationHeader(true)
-		<main id="main-content" class="mx-auto max-w-4xl px-5 py-10 sm:px-8 sm:py-14">
-			<h1 class="text-2xl font-semibold tracking-tight sm:text-3xl">Accounts</h1>
-			<p class="mt-2 text-sm leading-6 text-zinc-600">Identity metadata and account lifecycle for this tenant. Organization contents are not shown here.</p>
-			@consoleNav("/admin/accounts")
+	<title>Comptes - Console du tenant</title>
+	@appcomponents.AppShell(state.Shell) {
+		@pageFrame() {
+			@consoleHeader("Comptes", "Métadonnées d'identité et cycle de vie des comptes de ce tenant. Le contenu des organisations n'est pas affiché ici.", "/admin/accounts")
 			if !state.Writable {
 				@readOnlyNotice()
 			}
-			<ul class="mt-8 divide-y divide-zinc-200 border-y border-zinc-200 bg-white">
+			@appcomponents.ResourceList("Comptes") {
 				for _, account := range state.Accounts {
-					<li class="flex flex-wrap items-center justify-between gap-3 px-4 py-4">
-						<div>
-							<span class="block font-medium">{ account.Email }</span>
-							<span class="mt-1 block text-sm text-zinc-500">
-								tenant:{ string(account.TenantRole) } &middot; { string(account.Status) } &middot;
-								if account.FirstLoginCompleted {
-									accepted
-								} else {
-									invited
-								}
-							</span>
-						</div>
-						if state.Writable && account.Status != tenantdomain.StatusDeleted {
-							<div class="flex flex-wrap items-center gap-2">
-								<form method="post" action={ "/admin/accounts/" + account.UserID + "/role" } hx-boost="false">
-									if account.TenantRole == tenantdomain.TenantRoleOwner {
-										<input type="hidden" name="tenant_role" value="member"/>
-										@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) { Revoke tenant owner }
-									} else {
-										<input type="hidden" name="tenant_role" value="owner"/>
-										@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) { Make tenant owner }
-									}
-								</form>
-								<form method="post" action={ "/admin/accounts/" + account.UserID + "/status" } hx-boost="false">
-									if account.Status == tenantdomain.StatusActive {
-										<input type="hidden" name="status" value="suspended"/>
-										@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) { Suspend }
-									} else {
-										<input type="hidden" name="status" value="active"/>
-										@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) { Reactivate }
-									}
-								</form>
-							</div>
-						}
-					</li>
+					if state.Writable && account.Status != tenantdomain.StatusDeleted {
+						@appcomponents.ResourceRow(appcomponents.Text(account.Email), accountMeta(account), accountActions(account))
+					} else {
+						@appcomponents.ResourceRow(appcomponents.Text(account.Email), accountMeta(account), nil)
+					}
 				}
-			</ul>
-			if state.Writable {
-				<form method="post" action="/admin/accounts" hx-boost="false" class="mt-8 grid gap-3 border border-zinc-200 bg-white p-4 sm:grid-cols-[1fr_auto_auto] sm:items-end">
-					<label class="text-sm font-medium">Email<input class="mt-1 block w-full rounded-md border border-zinc-300 px-3 py-2 text-sm" type="email" name="email" required maxlength="320"/></label>
-					<label class="text-sm font-medium">Tenant role<select class="mt-1 block w-full rounded-md border border-zinc-300 px-3 py-2 text-sm" name="tenant_role"><option value="member">member</option><option value="owner">owner</option></select></label>
-					@button.Button(button.Props{Type:button.TypeSubmit, Size:button.SizeSm}) { Create account }
-				</form>
 			}
-		</main>
-	</div>
-}
-
-templ adminAuditPage(events []tenantdomain.Event) {
-	@layout("Audit trail") {
-		@adminAuditMain(events)
+			if state.Writable {
+				@appcomponents.FormCard("Créer un compte", "Un e-mail d'accès est envoyé. Le compte reste \"invité\" jusqu'à la première connexion.") {
+					<form method="post" action="/admin/accounts" hx-boost="false">
+						@appcomponents.FormFields() {
+							@appcomponents.FormField("account-email", "E-mail") {
+								@input.Input(input.Props{ID: "account-email", Name: "email", Type: "email", Required: true, Placeholder: "Ex. : utilisateur.a@exemple.fr", Attributes: templ.Attributes{"maxlength": "320"}})
+							}
+							@appcomponents.FormField("account-role", "Rôle dans le tenant") {
+								@roleSelect("account-role", "tenant_role", "member", []roleOption{{"member", "Membre du tenant"}, {"owner", "Propriétaire du tenant"}})
+							}
+							@button.Button(button.Props{Type: button.TypeSubmit}) { Créer le compte }
+						}
+					</form>
+				}
+			}
+		}
 	}
 }
-templ adminAuditMain(events []tenantdomain.Event) {
-	<title>Audit trail</title>
-	<div class="min-h-screen bg-zinc-50 text-zinc-950">
-		@applicationHeader(true)
-		<main id="main-content" class="mx-auto max-w-4xl px-5 py-10 sm:px-8 sm:py-14">
-			<h1 class="text-2xl font-semibold tracking-tight sm:text-3xl">Audit trail</h1>
-			<p class="mt-2 text-sm leading-6 text-zinc-600">Every tenancy change, including a tenant owner granting itself organization access. Records are append-only.</p>
-			@consoleNav("/admin/audit")
-			<div class="mt-8 overflow-x-auto border-y border-zinc-200 bg-white">
-				<table class="min-w-full text-left text-sm">
-					<thead class="border-b border-zinc-200 text-zinc-500">
-						<tr><th scope="col" class="px-4 py-3 font-medium">When</th><th scope="col" class="px-4 py-3 font-medium">Actor</th><th scope="col" class="px-4 py-3 font-medium">Action</th><th scope="col" class="px-4 py-3 font-medium">Subject</th></tr>
-					</thead>
-					<tbody class="divide-y divide-zinc-200">
-						for _, event := range events {
-							<tr>
-								<td class="whitespace-nowrap px-4 py-3 font-mono text-xs">{ event.OccurredAt.UTC().Format(time.RFC3339) }</td>
-								<td class="px-4 py-3 font-mono text-xs">
- if event.ActorURI != "" {
- { event.ActorURI }
- } else {
- { event.ActorUserID }
- }
- </td>
-								<td class="px-4 py-3">{ string(event.Action) }</td>
-								<td class="px-4 py-3 font-mono text-xs">{ string(event.SubjectType) }:{ event.SubjectID }</td>
-							</tr>
+
+templ accountMeta(account tenantdomain.Account) {
+	@badge.Badge(badge.Props{Variant: badge.VariantSecondary}) { { tenantRoleLabels[account.TenantRole] } }
+	@appcomponents.StatusBadge(account.Status)
+	if account.FirstLoginCompleted {
+		<span>Connexion effectuée</span>
+	} else {
+		<span>Invité</span>
+	}
+}
+
+templ accountActions(account tenantdomain.Account) {
+	<form method="post" action={ templ.SafeURL("/admin/accounts/" + account.UserID + "/role") } hx-boost="false">
+		if account.TenantRole == tenantdomain.TenantRoleOwner {
+			<input type="hidden" name="tenant_role" value="member"/>
+			@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) { Retirer le rôle de propriétaire }
+		} else {
+			<input type="hidden" name="tenant_role" value="owner"/>
+			@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) { Nommer propriétaire du tenant }
+		}
+	</form>
+	@statusForm("/admin/accounts/"+account.UserID+"/status", account.Status)
+}
+
+type roleOption struct {
+	Value string
+	Label string
+}
+
+// roleSelect is the shadcn-templ select of a form; its hidden input carries
+// the value, the default one without JavaScript.
+templ roleSelect(id, name, value string, options []roleOption) {
+	@selectbox.Select(selectbox.Props{Name: name, DefaultValue: value}) {
+		@selectbox.Trigger(selectbox.TriggerProps{ID: id, Class: "w-full"}) {
+			@selectbox.Value()
+		}
+		@selectbox.Content() {
+			for _, option := range options {
+				@selectbox.Item(selectbox.ItemProps{Value: option.Value, Label: option.Label}) { { option.Label } }
+			}
+		}
+	}
+}
+
+templ adminAuditPage(state adminAuditState) {
+	@layout("Journal d'audit - Console du tenant") {
+		@adminAuditMain(state)
+	}
+}
+
+templ adminAuditMain(state adminAuditState) {
+	<title>Journal d'audit - Console du tenant</title>
+	@appcomponents.AppShell(state.Shell) {
+		@pageFrame() {
+			@consoleHeader("Journal d'audit", "Chaque modification des tenants et des organisations, y compris l'accès qu'un propriétaire du tenant s'accorde à une organisation. Les enregistrements ne sont jamais modifiés.", "/admin/audit")
+			@appcomponents.TableCard() {
+				@table.Table(table.Props{Class: "min-w-[40rem]"}) {
+					@table.Header() {
+						@table.Row() {
+							@table.Head() { Date (UTC) }
+							@table.Head() { Acteur }
+							@table.Head() { Action }
+							@table.Head() { Sujet }
 						}
-					</tbody>
-				</table>
-			</div>
-		</main>
-	</div>
+					}
+					@table.Body() {
+						for _, event := range state.Events {
+							@table.Row() {
+								@table.Cell(table.CellProps{Class: "font-mono text-xs whitespace-nowrap"}) { { event.OccurredAt.UTC().Format(time.RFC3339) } }
+								@table.Cell(table.CellProps{Class: "font-mono text-xs whitespace-normal [overflow-wrap:anywhere]"}) {
+									if event.ActorURI != "" {
+										{ event.ActorURI }
+									} else {
+										{ event.ActorUserID }
+									}
+								}
+								@table.Cell(table.CellProps{Class: "font-mono text-xs"}) { { string(event.Action) } }
+								@table.Cell(table.CellProps{Class: "font-mono text-xs whitespace-normal [overflow-wrap:anywhere]"}) { { string(event.SubjectType) }:{ event.SubjectID } }
+							}
+						}
+					}
+				}
+			}
+		}
+	}
 }
 
 templ membersPage(state membersState) {
-	@layout("Members") {
+	@layout("Membres - " + state.Organization.Name) {
 		@membersMain(state)
 	}
 }
+
 templ membersMain(state membersState) {
-	<title>Members</title>
-	<div class="min-h-screen bg-zinc-50 text-zinc-950">
-		@applicationHeader(state.Administrative)
-		<main id="main-content" class="mx-auto max-w-4xl px-5 py-10 sm:px-8 sm:py-14">
-			<h1 class="text-2xl font-semibold tracking-tight sm:text-3xl">{ state.Organization.Name }</h1>
-			<p class="mt-2 text-sm leading-6 text-zinc-600">Members of { state.Organization.Slug }. A membership is what grants access to this organization.</p>
+	<title>{ "Membres - " + state.Organization.Name }</title>
+	@appcomponents.AppShell(state.Shell) {
+		@pageFrame() {
 			if state.Administrative {
-				@consoleNav("/admin")
+				@consoleHeader(state.Organization.Name, "Adhésions de "+state.Organization.Slug+". Superviser ces adhésions n'ouvre pas le contenu de l'organisation.", "/admin")
+				<div class="-mt-2">
+					@button.Button(button.Props{Href: "/admin", Variant: button.VariantLink, Size: button.SizeSm}) { Toutes les organisations }
+				</div>
+			} else {
+				@appcomponents.PageHeader("Organisation - "+state.Organization.Name, "Membres", "Membres de "+state.Organization.Slug+". Une adhésion est ce qui donne accès à cette organisation.")
 			}
 			if !state.Writable {
 				@readOnlyNotice()
 			}
-			<ul class="mt-8 divide-y divide-zinc-200 border-y border-zinc-200 bg-white">
+			@appcomponents.ResourceList("Membres") {
 				for _, member := range state.Members {
-					<li class="flex flex-wrap items-center justify-between gap-3 px-4 py-4">
-						<div>
-							<span class="block font-medium">{ member.Email }</span>
-							<span class="mt-1 block text-sm text-zinc-500">org:{ string(member.Role) } &middot; { string(member.Status) }</span>
-						</div>
-						if state.Organization.Status != tenantdomain.StatusDeleted && state.Writable && member.Status != tenantdomain.StatusDeleted && (state.ManageOwners || member.Role != tenantdomain.OrganizationRoleOwner) {
-							<form method="post" action={ templ.SafeURL(state.FormAction()) } hx-boost="false" class="flex flex-wrap items-center gap-2">
-								<input type="hidden" name="user_id" value={ member.UserID }/>
-								<input type="hidden" name="role" value={ string(member.Role) }/>
-								if member.Status == tenantdomain.StatusActive {
-									<input type="hidden" name="status" value="suspended"/>
-									@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) { Suspend }
-								} else {
-									<input type="hidden" name="status" value="active"/>
-									@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) { Reactivate }
-								}
-							</form>
-						}
-					</li>
+					if state.Organization.Status != tenantdomain.StatusDeleted && state.Writable && member.Status != tenantdomain.StatusDeleted && (state.ManageOwners || member.Role != tenantdomain.OrganizationRoleOwner) {
+						@appcomponents.ResourceRow(appcomponents.Text(member.Email), memberMeta(member, member.UserID == state.CurrentUserID), memberStatusForm(state, member))
+					} else {
+						@appcomponents.ResourceRow(appcomponents.Text(member.Email), memberMeta(member, member.UserID == state.CurrentUserID), nil)
+					}
 				}
-			</ul>
-			if state.Organization.Status != tenantdomain.StatusDeleted && state.Writable {
-				<form method="post" action={ templ.SafeURL(state.FormAction()) } hx-boost="false" class="mt-8 grid gap-3 border border-zinc-200 bg-white p-4 sm:grid-cols-[1fr_auto_auto] sm:items-end">
-					<label class="text-sm font-medium">Account identifier<input class="mt-1 block w-full rounded-md border border-zinc-300 px-3 py-2 font-mono text-sm" type="text" name="user_id" required maxlength="36"/></label>
-					<label class="text-sm font-medium">
-						Role
-						<select class="mt-1 block w-full rounded-md border border-zinc-300 px-3 py-2 text-sm" name="role">
-							<option value="member">member</option>
-							<option value="admin">admin</option>
-							if state.ManageOwners {
-								<option value="owner">owner</option>
-							}
-						</select>
-					</label>
-					<input type="hidden" name="status" value="active"/>
-					@button.Button(button.Props{Type: button.TypeSubmit, Size: button.SizeSm}) { Save membership }
-				</form>
 			}
-		</main>
-	</div>
+			if state.Organization.Status != tenantdomain.StatusDeleted && state.Writable {
+				@appcomponents.FormCard("Ajouter ou modifier une adhésion", "Le compte doit déjà exister dans ce tenant.") {
+					<form method="post" action={ templ.SafeURL(state.FormAction()) } hx-boost="false">
+						@appcomponents.FormFields() {
+							@appcomponents.FormField("membership-user", "Identifiant du compte") {
+								@input.Input(input.Props{ID: "membership-user", Name: "user_id", Required: true, Placeholder: "Ex. : 00000000-0000-0000-0000-000000000204", Class: "font-mono", Attributes: templ.Attributes{"maxlength": "36"}})
+							}
+							@appcomponents.FormField("membership-role", "Rôle") {
+								if state.ManageOwners {
+									@roleSelect("membership-role", "role", "member", []roleOption{{"member", "Membre"}, {"admin", "Administrateur"}, {"owner", "Propriétaire"}})
+								} else {
+									@roleSelect("membership-role", "role", "member", []roleOption{{"member", "Membre"}, {"admin", "Administrateur"}})
+								}
+							}
+							<input type="hidden" name="status" value="active"/>
+							@button.Button(button.Props{Type: button.TypeSubmit}) { Enregistrer l'adhésion }
+						}
+					</form>
+				}
+			}
+		}
+	}
+}
+
+templ memberMeta(member tenantdomain.OrganizationMember, me bool) {
+	@badge.Badge(badge.Props{Variant: badge.VariantSecondary}) { { organizationRoleLabels[member.Role] } }
+	@appcomponents.StatusBadge(member.Status)
+	if me {
+		<span>Vous</span>
+	}
+}
+
+templ memberStatusForm(state membersState, member tenantdomain.OrganizationMember) {
+	<form method="post" action={ templ.SafeURL(state.FormAction()) } hx-boost="false">
+		<input type="hidden" name="user_id" value={ member.UserID }/>
+		<input type="hidden" name="role" value={ string(member.Role) }/>
+		if member.Status == tenantdomain.StatusActive {
+			<input type="hidden" name="status" value="suspended"/>
+			@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) { Suspendre }
+		} else {
+			<input type="hidden" name="status" value="active"/>
+			@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) { Réactiver }
+		}
+	</form>
 }
 
 templ noticePage(title, heading, message string) {
@@ -342,37 +387,50 @@ templ noticePage(title, heading, message string) {
 		@noticeMain(title, heading, message)
 	}
 }
+
 templ noticeMain(title, heading, message string) {
 	<title>{ title }</title>
-	<main id="main-content" class="mx-auto max-w-xl px-5 py-16 text-zinc-950 sm:px-8">
-		<h1 class="text-2xl font-semibold">{ heading }</h1>
-		<p class="mt-3 leading-7 text-zinc-600">{ message }</p>
-		<p class="mt-8 text-sm"><a class="underline underline-offset-4" href="/">Return home</a></p>
-	</main>
+	@appcomponents.CenteredShell() {
+		<div class="grid gap-1.5">
+			<h1 class="text-xl font-semibold tracking-[-0.02em]">{ heading }</h1>
+			<p class="text-sm leading-normal text-muted-foreground">{ message }</p>
+		</div>
+		@button.Button(button.Props{Href: "/", Variant: button.VariantOutline, Class: "w-full"}) { Revenir à l'accueil }
+	}
 }
 
 templ forbiddenPage() {
-	@layout("Access unavailable") {
+	@layout("Accès indisponible") {
 		@forbiddenMain()
 	}
 }
+
 templ forbiddenMain() {
-	<title>Access unavailable</title>
-	<main id="main-content" class="mx-auto max-w-xl px-5 py-16 text-zinc-950 sm:px-8">
-		<h1 class="text-2xl font-semibold">No organization access</h1>
-		<p class="mt-3 leading-7 text-zinc-600">Your account is active, but it has no active organization membership. Contact an administrator.</p>
-		<form class="mt-8" method="post" action="/sign-out" hx-boost="false">
-			@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline}) { Sign out }
+	<title>Accès indisponible</title>
+	@appcomponents.CenteredShell() {
+		<div class="grid gap-1.5">
+			<h1 class="text-xl font-semibold tracking-[-0.02em]">Aucun accès à une organisation</h1>
+			<p class="text-sm leading-normal text-muted-foreground">Votre compte est actif, mais il n'a aucune adhésion active à une organisation. Contactez un administrateur.</p>
+		</div>
+		<form method="post" action="/sign-out" hx-boost="false">
+			@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Class: "w-full"}) { Se déconnecter }
 		</form>
-	</main>
+	}
 }
 
 templ notFoundPage() {
-	@layout("Page not found") {
+	@layout("Page introuvable") {
 		@notFoundMain()
 	}
 }
+
 templ notFoundMain() {
-	<title>Page not found</title>
-	<main id="main-content" class="mx-auto max-w-xl px-5 py-16 text-zinc-950 sm:px-8"><h1 class="text-2xl font-semibold">Page not found</h1><p class="mt-3 text-zinc-600"><a class="underline underline-offset-4" href="/">Return home</a></p></main>
+	<title>Page introuvable</title>
+	@appcomponents.CenteredShell() {
+		<div class="grid gap-1.5">
+			<h1 class="text-xl font-semibold tracking-[-0.02em]">Page introuvable</h1>
+			<p class="text-sm leading-normal text-muted-foreground">Cette page n'existe pas ou n'est plus disponible.</p>
+		</div>
+		@button.Button(button.Props{Href: "/", Variant: button.VariantOutline, Class: "w-full"}) { Revenir à l'accueil }
+	}
 }

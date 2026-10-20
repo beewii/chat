@@ -1,6 +1,6 @@
 # Roadmap: the production chat by functional slice
 
-Status: plan, 2026-10-20. Slice 0 is implemented.
+Status: plan, 2026-10-20. Slices 0 and 1 are implemented.
 
 This plan brings the chat capabilities of [Vision](vision.md) into this
 repository. `../demo/chat-demo` (`internal/core/chat/doc.go`,
@@ -95,6 +95,22 @@ dark themes, with no brand named.
   role, without any chat route yet.
 - Check: full document and HTMX fragment tests per page; axe-core clean in
   light and dark on the shell states.
+- Differences from the plan: shadcn-templ v2 left the module import workflow
+  after beta.1 (the module moved to `github.com/axadrn/shadcn-templ/v2`, and
+  its JS bundle is built per application). The chat follows the upstream CLI
+  workflow at beta.15: primitives copied into `internal/adapter/driving/http/ui/`
+  through `components.json`, bundle built by `make generate`, served from
+  `/assets/js/ui/`; the `/components/` route, the vendoring script and
+  `GO_ENV` are gone. The theme is split into `assets/css/theme/palette.css`
+  (raw values, Tailwind blue and zinc) and `tokens.css` (the semantic layer of
+  the demo's design system, renamed); the BeeWii palette stays out of the
+  repository for the slice 2 brand pack. Until slice 2 the product name is the
+  neutral `Chat`, read from the request context by `components.BrandName`.
+  The sidebar lists the organization's pages (home, members, teams) until
+  conversations replace them in slices 3 and 5. The settings dialog is left
+  for the slices whose settings it holds (send key, text size, drafts); the
+  account menu toggles the theme, which defaults to the system preference.
+  The axe-core pass is not automated and stays a manual check.
 
 ## Slice 2: runtime branding (1 day)
 
@@ -105,7 +121,8 @@ documented brand pack.
   `CHAT_BRAND_TAGLINE` (optional, at most 60), `CHAT_BRAND_LOGO_FILE` and
   `CHAT_BRAND_FAVICON_FILE` (optional SVG, PNG or ICO, at most 512 KiB),
   `CHAT_BRAND_STYLESHEET_FILE` (optional CSS, at most 64 KiB, loaded after
-  `output.css` to override theme variables and declare brand fonts),
+  `output.css` to override the `--palette-*` variables and declare brand
+  fonts),
   `CHAT_BRAND_ASSETS_DIR` (optional directory of fonts and images the
   stylesheet references), `CHAT_SOURCE_URL` (default the public repository,
   `https` URL). Files are read and validated at startup; a bad file stops

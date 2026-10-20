@@ -1,0 +1,168 @@
+package components
+
+import (
+	"github.com/beewii/chat/internal/adapter/driving/http/ui/alert"
+	"github.com/beewii/chat/internal/adapter/driving/http/ui/badge"
+		"github.com/beewii/chat/internal/adapter/driving/http/ui/icon"
+	"github.com/beewii/chat/internal/adapter/driving/http/ui/item"
+
+	tenantdomain "github.com/beewii/chat/internal/core/tenancy/domain"
+)
+
+// PageHeader opens a management page: mono eyebrow, title and one sentence.
+templ PageHeader(eyebrow, title, description string) {
+	<div class="grid gap-1.5">
+		if eyebrow != "" {
+			<span class="eyebrow">{ eyebrow }</span>
+		}
+		<h1 class="text-[26px] leading-[1.2] font-bold tracking-[-0.03em]">{ title }</h1>
+		if description != "" {
+			<p class="max-w-[44rem] text-[15px] leading-normal text-pretty text-muted-foreground">{ description }</p>
+		}
+	</div>
+}
+
+// ConsoleTabs links the three tenant console pages. They are separate routes,
+// so the tabs are links rather than the shadcn-templ client-side tabs.
+templ ConsoleTabs(current string) {
+	<nav aria-label="Console du tenant" class="flex border-b border-border">
+		@consoleTab("/admin", "Organisations", current)
+		@consoleTab("/admin/accounts", "Comptes", current)
+		@consoleTab("/admin/audit", "Journal d'audit", current)
+	</nav>
+}
+
+templ consoleTab(href, label, current string) {
+	<a
+		href={ templ.SafeURL(href) }
+		if href == current {
+			aria-current="page"
+		}
+		class="-mb-px inline-flex h-9 items-center border-b-2 border-transparent px-3 text-sm font-medium text-muted-foreground no-underline transition-colors duration-(--duration-fast) hover:text-foreground focus-visible:focus-ring aria-[current=page]:border-primary aria-[current=page]:text-foreground"
+	>{ label }</a>
+}
+
+var statusClasses = map[tenantdomain.Status]string{
+	tenantdomain.StatusActive:    "bg-success text-success-foreground",
+	tenantdomain.StatusSuspended: "bg-warning text-warning-foreground",
+}
+
+// StatusBadge names a lifecycle status in words and color, with a dot so the
+// color is never the only signal.
+templ StatusBadge(status tenantdomain.Status) {
+	@badge.Badge(badge.Props{Variant: badge.VariantSecondary, Class: statusClasses[status]}) {
+		<span aria-hidden="true" class="size-1.5 shrink-0 rounded-full bg-current"></span>
+		{ StatusLabel(status) }
+	}
+}
+
+// ResourceList is the bordered card that lists accounts, organizations,
+// members or tenants, one ResourceRow each.
+templ ResourceList(label string) {
+	@item.Group(item.GroupProps{Class: "gap-0 divide-y divide-border overflow-hidden rounded-lg border border-border bg-card shadow-sm", Attributes: templ.Attributes{"aria-label": label}}) {
+		{ children... }
+	}
+}
+
+// ResourceRow shows a resource: its title, a meta line of badges and
+// identifiers, and its actions, which wrap below on small screens.
+templ ResourceRow(title templ.Component, meta templ.Component, actions templ.Component) {
+	@item.Item(item.Props{Class: "justify-between gap-3 rounded-none border-0 px-5 py-3.5", Attributes: templ.Attributes{"role": "listitem"}}) {
+		@resourceContent(title, meta)
+		if actions != nil {
+			@item.Actions(item.ActionsProps{Class: "flex-wrap"}) {
+				@actions
+			}
+		}
+	}
+}
+
+// ResourceLinkRow is a row that opens the resource as a whole.
+templ ResourceLinkRow(href string, title templ.Component, meta templ.Component, trailing templ.Component) {
+	@item.Item(item.Props{Href: href, Class: "justify-between gap-3 rounded-none border-0 px-5 py-3.5 text-foreground no-underline hover:bg-accent hover:text-foreground focus-visible:shadow-[inset_0_0_0_2px_var(--ring)] focus-visible:ring-0", Attributes: templ.Attributes{"role": "listitem"}}) {
+		@resourceContent(title, meta)
+		if trailing != nil {
+			@trailing
+		}
+	}
+}
+
+templ resourceContent(title templ.Component, meta templ.Component) {
+	@item.Content(item.ContentProps{Class: "grid min-w-0 gap-1"}) {
+		@item.Title(item.TitleProps{Class: "line-clamp-none text-[15px] font-medium [overflow-wrap:anywhere]"}) {
+			@title
+		}
+		if meta != nil {
+			<div class="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+				@meta
+			</div>
+		}
+	}
+}
+
+// Text renders a plain string where a component is expected.
+templ Text(value string) {
+	{ value }
+}
+
+// Mono renders an identifier in Geist Mono.
+templ Mono(value string) {
+	<span class="font-mono text-xs text-muted-foreground">{ value }</span>
+}
+
+// FormCard frames a creation or change form below a list.
+templ FormCard(title, description string) {
+	<section class="grid gap-3.5 rounded-lg border border-border bg-card p-5 shadow-sm">
+		<div class="grid gap-0.5">
+			<h2 class="text-[15px] font-semibold">{ title }</h2>
+			if description != "" {
+				<p class="text-[13px] text-muted-foreground">{ description }</p>
+			}
+		</div>
+		{ children... }
+	</section>
+}
+
+// FormFields lays out fields and the submit button on one wrapping row.
+templ FormFields() {
+	<div class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,12rem),1fr))] items-end gap-3">
+		{ children... }
+	</div>
+}
+
+// FormField labels one control.
+templ FormField(id, label string) {
+	<div class="grid gap-1.5">
+		<label for={ id } class="text-sm leading-none font-medium">{ label }</label>
+		{ children... }
+	</div>
+}
+
+// FieldError says what is missing and how to correct it.
+templ FieldError(id, message string) {
+	<p id={ id } role="alert" class="text-[13px] leading-snug text-destructive-text">{ message }</p>
+}
+
+// TableCard holds a wide table in a bordered card that scrolls sideways.
+templ TableCard() {
+	<div class="overflow-x-auto rounded-lg border border-border bg-card shadow-sm">
+		{ children... }
+	</div>
+}
+
+// ErrorAlert reports what happened and what to do next.
+templ ErrorAlert(title, message string) {
+	@alert.Alert(alert.Props{Variant: alert.VariantDestructive}) {
+		@icon.CircleAlert(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
+		@alert.Title() { { title } }
+		@alert.Description() { { message } }
+	}
+}
+
+// InfoNotice states a fact about the page, such as a read-only console.
+templ InfoNotice(message string) {
+	@alert.Alert(alert.Props{Class: "border-[color-mix(in_srgb,var(--info)_40%,var(--border))] bg-info-soft"}) {
+		@icon.Info(icon.Props{Class: "text-info", Attributes: templ.Attributes{"aria-hidden": "true"}})
+		@alert.Description() { { message } }
+	}
+}

@@ -1,0 +1,58 @@
+package components
+
+import (
+	"strings"
+	"unicode"
+	"unicode/utf8"
+)
+
+// SidebarID names the application sidebar for its triggers.
+const SidebarID = "app-sidebar"
+
+// SidebarCookie is written by the shadcn-templ sidebar script: "false" once
+// the member hides the sidebar.
+const SidebarCookie = "sidebar_state"
+
+// Shell is the navigation around a signed-in tenant page. OrganizationSlug
+// is empty outside an organization, such as in the tenant console: the
+// sidebar then has no organization switcher or organization links.
+type Shell struct {
+	OrganizationSlug string
+	OrganizationName string
+	// Organizations feeds the organization switcher, the current one
+	// included.
+	Organizations []OrganizationOption
+	Collapsed     bool
+	User          UserMenu
+}
+
+// OrganizationOption is one organization of the switcher with the member's
+// role in it.
+type OrganizationOption struct {
+	Slug string
+	Name string
+	Role string
+}
+
+// UserMenu lists who is signed in and the destinations of the account menu.
+type UserMenu struct {
+	Name  string
+	Email string
+	// MembersHref and TeamsHref are empty without the permission to manage
+	// members or teams.
+	MembersHref   string
+	TeamsHref     string
+	TenantConsole bool
+}
+
+// Initials returns the avatar fallback of a name: the first letter of its
+// first two words, upper-cased.
+func Initials(name string) string {
+	words := strings.Fields(name)
+	var initials strings.Builder
+	for _, word := range words[:min(2, len(words))] {
+		first, _ := utf8.DecodeRuneInString(word)
+		initials.WriteRune(unicode.ToUpper(first))
+	}
+	return initials.String()
+}

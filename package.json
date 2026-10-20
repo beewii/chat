@@ -9,6 +9,8 @@
     "css:watch": "tailwindcss -i ./assets/css/globals.css -o ./assets/css/output.css --watch=always"
   },
   "dependencies": {
+    "@fontsource-variable/geist": "5.3.0",
+    "@fontsource-variable/geist-mono": "5.3.0",
     "htmx.org": "2.0.10"
   },
   "devDependencies": {

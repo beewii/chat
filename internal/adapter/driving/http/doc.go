@@ -48,12 +48,15 @@
 // manage_teams organization permission. Team and team-membership writes follow
 // their own ownership keys, so one may stay writable while the other is managed.
 //
-// Application-owned components belong in a dedicated subpackage of this
-// adapter. shadcn-templ primitives are imported directly from
-// github.com/templui/templui/v2/components and composed in views; the
-// generated JS bundle is mounted once from the shared layout
-// (@components.Scripts) and served from /components/templui-<hash>.js.
-// Theme changes belong in assets/css/globals.css.
+// Application-owned components belong in the components subpackage, which
+// composes the shadcn-templ primitives its CLI copies into the ui
+// subpackage. The generated JS bundle is mounted once from the shared layout
+// (@ui.Scripts) and served with the embedded assets under /assets/js/ui/.
+// Signed-in tenant pages render inside components.AppShell, built per request
+// by shell from the session identity and the organization access, so the
+// sidebar offers only what the roles permit; signed-out pages and notices use
+// components.CenteredShell. Pages are French. Theme changes belong in the
+// assets/css sources.
 //
 // Presentation-only validation stays in this adapter. Product rules and use
 // case orchestration belong to their core context and are reached through
