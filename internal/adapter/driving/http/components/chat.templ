@@ -93,8 +93,8 @@ templ ChatMessage(m chatdomain.Message, view MessageView) {
 // reply whose generation vanished can be resumed.
 templ pendingReply(m chatdomain.Message, view MessageView) {
 	<div hx-ext="sse" sse-connect={ view.ReplyPath + "/stream" } sse-close="done" class="contents">
+		<div class="text-[15px] leading-[1.62] whitespace-pre-wrap [overflow-wrap:anywhere]" sse-swap="delta" hx-swap="beforeend" data-stream-text></div>
 		<p role="status" class="m-0 text-[14px] text-muted-foreground">Génération en cours</p>
-		<div class="text-[15px] leading-[1.62] whitespace-pre-wrap [overflow-wrap:anywhere]" sse-swap="delta" hx-swap="beforeend"></div>
 		<div sse-swap="done" hx-target={ "#" + messageID(m) } hx-swap="outerHTML" hidden></div>
 	</div>
 	<noscript>
@@ -106,6 +106,17 @@ templ pendingReply(m chatdomain.Message, view MessageView) {
 			}
 		</form>
 	</noscript>
+}
+
+// StreamLost replaces a pending reply whose stream failed, which then ends
+// instead of reconnecting in a loop.
+templ StreamLost(m chatdomain.Message, conversationPath string) {
+	<article id={ messageID(m) } aria-label="Réponse indisponible">
+		<p role="alert" class="m-0 text-[14px] text-pretty text-muted-foreground">
+			La réponse n'a pas pu être suivie.
+			<a href={ templ.SafeURL(conversationPath) } class="font-semibold text-link underline underline-offset-4">Recharger la conversation</a>
+		</p>
+	</article>
 }
 
 // copyButton copies the text of its message; chat.js shows it, since copying

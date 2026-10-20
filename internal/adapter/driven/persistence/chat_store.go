@@ -162,10 +162,14 @@ func (s *ChatStore) RegenerateReply(ctx context.Context, owner domain.Owner, con
 		case lastID != replyID || lastRole != domain.RoleAssistant:
 			return domain.ErrNotLatestReply
 		}
+		if _, err := tx.Exec(ctx, `DELETE FROM chat_messages WHERE tenant_id = $1 AND conversation_id = $2 AND id = $3`,
+			owner.TenantID, conversationID, replyID); err != nil {
+			return err
+		}
 		return scanMessage(tx.QueryRow(ctx, `
-			UPDATE chat_messages SET status = 'pending', failure = NULL, content = ''
-			WHERE tenant_id = $1 AND conversation_id = $2 AND id = $3
-			RETURNING `+messageColumns, owner.TenantID, conversationID, replyID), &reply)
+			INSERT INTO chat_messages (tenant_id, conversation_id, role, status, content)
+			VALUES ($1, $2, 'assistant', 'pending', '')
+			RETURNING `+messageColumns, owner.TenantID, conversationID), &reply)
 	})
 	if err != nil {
 		return domain.Message{}, chatError("regenerate reply", err)

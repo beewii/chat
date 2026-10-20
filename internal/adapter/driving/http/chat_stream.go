@@ -106,18 +106,30 @@ func (h *handler) streamReply(w http.ResponseWriter, r *http.Request) {
 	reply, err := h.chat.FollowReply(ctx, owner, conversationID, replyID, func(delta string) error {
 		return stream.send("delta", "<span>"+templ.EscapeString(delta)+"</span>")
 	})
+	slug := organizationAccessFromRequest(r).Organization.Slug
 	if err != nil {
 		if !stream.hasStarted() {
 			h.chatFailure(w, r, "stream reply", err)
-		} else if ctx.Err() == nil && !errors.Is(err, chatdomain.ErrNotFound) {
+			return
+		}
+		if ctx.Err() != nil {
+			// The member left, or shutdown ends the stream.
+			return
+		}
+		if !errors.Is(err, chatdomain.ErrNotFound) {
 			h.logger.ErrorContext(r.Context(), "stream reply", "error", err)
+		}
+		// A started stream ends with "done", or the client would reconnect
+		// to the same failure.
+		var lost bytes.Buffer
+		if appcomponents.StreamLost(chatdomain.Message{ID: replyID}, conversationPath(slug, conversationID)).Render(r.Context(), &lost) == nil {
+			_ = stream.send("done", lost.String())
 		}
 		return
 	}
 
 	// The streamed reply is the latest message: its final rendering offers
 	// to regenerate it, and the composer takes messages again.
-	slug := organizationAccessFromRequest(r).Organization.Slug
 	var models []chatdomain.Model
 	if choice, err := h.chat.ModelChoice(r.Context()); err == nil {
 		models = choice.Models

@@ -94,11 +94,10 @@ var markdownPolicy = func() *bluemonday.Policy {
 // its code blocks and tables.
 func RenderMarkdown(source string) string {
 	var rendered bytes.Buffer
-	sanitized := markdownPolicy.Sanitize(templ.EscapeString(source))
-	if err := markdown.Convert([]byte(source), &rendered); err == nil {
-		sanitized = markdownPolicy.Sanitize(rendered.String())
+	if err := markdown.Convert([]byte(source), &rendered); err != nil {
+		return markdownPolicy.Sanitize(templ.EscapeString(source))
 	}
-	return frameBlocks(sanitized)
+	return frameBlocks(markdownPolicy.Sanitize(rendered.String()))
 }
 
 var languageClass = regexp.MustCompile(`(?:^|\s)language-(\S+)`)

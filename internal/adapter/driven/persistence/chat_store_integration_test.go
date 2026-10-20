@@ -275,10 +275,17 @@ func TestChatStoreRegeneratesOnlyTheLatestFinishedReply(t *testing.T) {
 		t.Fatal(err)
 	}
 	regenerated, err := store.RegenerateReply(ctx, alice, conversation.ID, first.ID)
-	if err != nil || regenerated.ID != first.ID || regenerated.Status != chat.StatusPending || regenerated.Content != "" || regenerated.Failure != chat.FailureNone {
+	if err != nil || regenerated.ID <= first.ID || regenerated.Status != chat.StatusPending || regenerated.Content != "" || regenerated.Failure != chat.FailureNone {
 		t.Fatalf("RegenerateReply() = %+v, %v", regenerated, err)
 	}
-	if _, err := store.FinishReply(ctx, alice, conversation.ID, first.ID, "", chat.Reply{Status: chat.StatusComplete, Content: "Done"}); err != nil {
+	// The old reply is gone: a generation still holding it cannot finish it.
+	if _, err := store.FinishReply(ctx, alice, conversation.ID, first.ID, "", chat.Reply{Status: chat.StatusComplete, Content: "Stale"}); !errors.Is(err, chat.ErrNotFound) {
+		t.Fatalf("finishing the replaced reply error = %v", err)
+	}
+	if _, messages, _ := store.Conversation(ctx, alice, conversation.ID); len(messages) != 2 || messages[1].ID != regenerated.ID {
+		t.Fatalf("messages after regenerate = %+v", messages)
+	}
+	if _, err := store.FinishReply(ctx, alice, conversation.ID, regenerated.ID, "", chat.Reply{Status: chat.StatusComplete, Content: "Done"}); err != nil {
 		t.Fatal(err)
 	}
 	second, err := store.SubmitMessage(ctx, alice, conversation.ID, "Again")

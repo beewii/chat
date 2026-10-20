@@ -145,8 +145,8 @@ func (s *Service) SendMessage(ctx context.Context, owner domain.Owner, conversat
 	return reply, nil
 }
 
-// RegenerateReply discards the latest finished reply and generates it anew
-// for the same history. It fails with domain.ErrNotLatestReply or
+// RegenerateReply replaces the latest finished reply with a new one, which
+// it returns while it generates for the same history. It fails with domain.ErrNotLatestReply or
 // domain.ErrReplyInProgress.
 func (s *Service) RegenerateReply(ctx context.Context, owner domain.Owner, conversationID string, replyID int64) (domain.Message, error) {
 	reply, err := s.store.RegenerateReply(ctx, owner, conversationID, replyID)

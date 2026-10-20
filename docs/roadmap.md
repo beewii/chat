@@ -228,8 +228,9 @@ one regenerated, and render as sanitized Markdown.
   background, whether or not anyone follows it; the stream follows it instead
   of driving it, so closing the page no longer stops a reply, and any number
   of tabs of the same member follow one reply. Stop is a form post. A stream
-  reconnection replays the text from its start before the finished message
-  replaces it. Another instance's reply is awaited without its fragments, and
+  reconnection replays the text from its start, in place of the text shown.
+  Regenerate replaces the reply with a new one, with its own ID, so a
+  generation still holding the old reply cannot finish it. Another instance's reply is awaited without its fragments, and
   Stop reaches only the instance that generates it. Without JavaScript the
   page refreshes every three seconds while a reply is pending. Failed replies
   invite to regenerate, which replaces the send-again advice of slice 3.

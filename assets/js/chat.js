@@ -90,6 +90,14 @@
     }
   });
 
+  // A reconnected stream replays the reply from its start.
+  document.addEventListener("htmx:sseOpen", function (event) {
+    var text = event.target.querySelector("[data-stream-text]");
+    if (text) {
+      text.textContent = "";
+    }
+  });
+
   document.addEventListener("htmx:load", function (event) {
     showCopyButtons(event.target);
   });

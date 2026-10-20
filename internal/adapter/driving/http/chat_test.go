@@ -56,15 +56,17 @@ func (s *memoryChatStore) RegenerateReply(_ context.Context, owner chatdomain.Ow
 	if err != nil {
 		return chatdomain.Message{}, err
 	}
-	last := &stored.messages[len(stored.messages)-1]
+	last := stored.messages[len(stored.messages)-1]
 	switch {
 	case last.Status == chatdomain.StatusPending:
 		return chatdomain.Message{}, chatdomain.ErrReplyInProgress
 	case last.ID != replyID || last.Role != chatdomain.RoleAssistant:
 		return chatdomain.Message{}, chatdomain.ErrNotLatestReply
 	}
-	last.Status, last.Failure, last.Content = chatdomain.StatusPending, chatdomain.FailureNone, ""
-	return *last, nil
+	s.nextID++
+	reply := chatdomain.Message{ID: s.nextID, Role: chatdomain.RoleAssistant, Status: chatdomain.StatusPending}
+	stored.messages[len(stored.messages)-1] = reply
+	return reply, nil
 }
 
 func (s *memoryChatStore) find(owner chatdomain.Owner, id string) (*memoryConversation, error) {
@@ -736,5 +738,63 @@ func TestRegenerateReplacesTheLatestReply(t *testing.T) {
 	assertContains(t, pageRequest(t, f.handler, path, false).Body.String(), "Une autre réponse")
 	if got := strings.Count(pageRequest(t, f.handler, path, false).Body.String(), "/regenerate"); got != 1 {
 		t.Fatalf("regenerate forms = %d, want one for the latest reply", got)
+	}
+}
+
+// Every connection follows the reply from its start: a reconnecting browser
+// gets the whole text again, which chat.js puts in place of what it showed.
+func TestEveryStreamConnectionStartsFromTheBeginning(t *testing.T) {
+	f := newChatFixture(t)
+	hold := make(chan struct{})
+	f.xolo.update(func(x *fakeXolo) { x.reply, x.hold = "Texte complet", hold })
+	rec := f.post(t, "/o/main/chat", url.Values{"model": {"acme/small"}, "message": {"Bonjour"}})
+	path := rec.Header().Get("Location")
+	f.store.mu.Lock()
+	replyID := f.store.conversations[0].messages[1].ID
+	f.store.mu.Unlock()
+	stream := fmt.Sprintf("%s/replies/%d/stream", path, replyID)
+	want := "event: delta\ndata: <span>Texte complet</span>\n"
+	for range 2 {
+		if events := f.streamEvents(t, stream, "delta"); events[len(events)-1] != want {
+			t.Fatalf("events = %q", events)
+		}
+	}
+	close(hold)
+	f.settle(t, path)
+}
+
+// A stream that fails once started still ends with "done", so the browser
+// does not reconnect to the same failure.
+func TestFailedStreamEndsWithANotice(t *testing.T) {
+	f := newChatFixture(t)
+	hold := make(chan struct{})
+	f.xolo.update(func(x *fakeXolo) { x.reply, x.hold = "Début", hold })
+	rec := f.post(t, "/o/main/chat", url.Values{"model": {"acme/small"}, "message": {"Bonjour"}})
+	path := rec.Header().Get("Location")
+	f.store.mu.Lock()
+	replyID := f.store.conversations[0].messages[1].ID
+	f.store.finishErr = errors.New("database unavailable")
+	f.store.mu.Unlock()
+
+	server := httptest.NewServer(f.handler)
+	defer server.Close()
+	req, _ := http.NewRequest(http.MethodGet, fmt.Sprintf("%s%s/replies/%d/stream", server.URL, path, replyID), nil)
+	req.Host = "demo.localhost"
+	req.AddCookie(session())
+	response, err := server.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	reader := bufio.NewReader(response.Body)
+	if line, _ := reader.ReadString('\n'); line != "event: delta\n" {
+		t.Fatalf("first line = %q", line)
+	}
+	close(hold)
+	rest, _ := io.ReadAll(reader)
+	for _, want := range []string{"event: done\n", fmt.Sprintf(`id="message-%d"`, replyID), "La réponse n'a pas pu être suivie.", `href="` + path + `"`} {
+		if !strings.Contains(string(rest), want) {
+			t.Errorf("stream end misses %q: %s", want, rest)
+		}
 	}
 }

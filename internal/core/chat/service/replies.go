@@ -104,10 +104,12 @@ func (s *Service) start(owner domain.Owner, conversationID string, replyID int64
 		defer s.running.Done()
 		defer stop(nil)
 		final, err := s.generate(active)
-		active.finish(final, err)
+		// Leave the registry first: a follower arriving now starts afresh and
+		// reads the stored state instead of attaching to a finished entry.
 		s.mu.Lock()
 		delete(s.active, key)
 		s.mu.Unlock()
+		active.finish(final, err)
 		if err != nil && !errors.Is(err, domain.ErrNotFound) {
 			s.options.Logger.ErrorContext(ctx, "chat reply generation", "conversation_id", conversationID, "error", err)
 		}
@@ -151,7 +153,12 @@ func (s *Service) Stop(ctx context.Context, owner domain.Owner, conversationID s
 func (s *Service) generate(active *activeReply) (domain.Message, error) {
 	key := active.key
 	for {
-		conversation, messages, token, err := s.store.ClaimReply(active.ctx, key.owner, key.conversationID, key.replyID, replyLease)
+		// The claim outlives a Stop that lands meanwhile, which stream then
+		// stores as stopped; cancelled, it would leave the reply pending for
+		// the next follower to generate again.
+		claimCtx, cancel := context.WithTimeout(context.WithoutCancel(active.ctx), finishTimeout)
+		conversation, messages, token, err := s.store.ClaimReply(claimCtx, key.owner, key.conversationID, key.replyID, replyLease)
+		cancel()
 		if err != nil {
 			return domain.Message{}, fmt.Errorf("claim reply: %w", err)
 		}
@@ -178,17 +185,21 @@ func (s *Service) stream(active *activeReply, conversation domain.Conversation, 
 	streamCtx, cancel := context.WithTimeout(active.ctx, ReplyTimeout)
 	defer cancel()
 	var content strings.Builder
-	err := s.completer.Stream(streamCtx, conversation.Model, domain.History(before(messages, key.replyID)), func(delta string) error {
-		// The store cannot keep NUL, so a reply carrying one is stored
-		// without it.
-		delta = strings.ReplaceAll(delta, "\x00", "")
-		if content.Len()+len(delta) > domain.MaxReplyBytes {
-			return errReplyTooLarge
-		}
-		content.WriteString(delta)
-		active.append(delta)
-		return nil
-	})
+	// A reply stopped while it was being claimed never reaches the gateway.
+	err := active.ctx.Err()
+	if err == nil {
+		err = s.completer.Stream(streamCtx, conversation.Model, domain.History(before(messages, key.replyID)), func(delta string) error {
+			// The store cannot keep NUL, so a reply carrying one is stored
+			// without it.
+			delta = strings.ReplaceAll(delta, "\x00", "")
+			if content.Len()+len(delta) > domain.MaxReplyBytes {
+				return errReplyTooLarge
+			}
+			content.WriteString(delta)
+			active.append(delta)
+			return nil
+		})
+	}
 
 	reply := domain.Reply{Status: domain.StatusComplete, Content: strings.TrimSpace(content.String())}
 	switch {
