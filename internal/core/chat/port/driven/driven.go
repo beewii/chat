@@ -39,6 +39,10 @@ type ConversationStore interface {
 	// and returns it. A reply that is no longer pending, or that another
 	// generation claimed since, is returned unchanged.
 	FinishReply(ctx context.Context, owner domain.Owner, conversationID string, replyID int64, token string, reply domain.Reply) (domain.Message, error)
+	// RegenerateReply turns the conversation's last message, a finished
+	// reply, back into a pending reply and returns it. It fails with
+	// domain.ErrNotLatestReply or domain.ErrReplyInProgress.
+	RegenerateReply(ctx context.Context, owner domain.Owner, conversationID string, replyID int64) (domain.Message, error)
 	Conversation(ctx context.Context, owner domain.Owner, conversationID string) (domain.Conversation, []domain.Message, error)
 	// ListConversations returns the most recently active conversations
 	// first.

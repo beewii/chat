@@ -98,18 +98,22 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger, build Bu
 		return err
 	}
 	logger.InfoContext(ctx, "deployment mode configured", "mode", cfg.DeploymentMode, "ownership", cfg.Ownership())
-	// Replies outlive the request that asked for them; shutdown stops them.
-	replies, stopReplies := context.WithCancel(context.Background())
-	defer stopReplies()
-	handlerOptions := httpadapter.Options{Replies: replies, Ownership: cfg.Ownership(), Logger: logger, Readiness: publicPool, Auth: auth, Tenancy: tenancy, Teams: tenantservice.NewTeams(persistence.NewTeamStore(publicPool)), Platform: platform, BaseURL: cfg.BaseURL, FormActionOrigins: auth.FormActionOrigins(), SessionTTL: cfg.SessionTTL, AuthRequestTTL: cfg.AuthRequestTTL, AuthHandoffTTL: cfg.AuthHandoffTTL, AuthRateLimitPerClient: cfg.AuthRateLimitPerClient, AuthRateLimitGlobal: cfg.AuthRateLimitGlobal, TrustedProxies: trustedProxies, TenantCacheTTL: cfg.TenantCacheTTL, Standalone: cfg.LocalAdministration(), Development: cfg.Environment == config.Development, Brand: brandPack}
+	// Shutdown waits for open requests, so it ends reply streams first.
+	streams, endStreams := context.WithCancel(context.Background())
+	defer endStreams()
+	handlerOptions := httpadapter.Options{Replies: streams, Ownership: cfg.Ownership(), Logger: logger, Readiness: publicPool, Auth: auth, Tenancy: tenancy, Teams: tenantservice.NewTeams(persistence.NewTeamStore(publicPool)), Platform: platform, BaseURL: cfg.BaseURL, FormActionOrigins: auth.FormActionOrigins(), SessionTTL: cfg.SessionTTL, AuthRequestTTL: cfg.AuthRequestTTL, AuthHandoffTTL: cfg.AuthHandoffTTL, AuthRateLimitPerClient: cfg.AuthRateLimitPerClient, AuthRateLimitGlobal: cfg.AuthRateLimitGlobal, TrustedProxies: trustedProxies, TenantCacheTTL: cfg.TenantCacheTTL, Standalone: cfg.LocalAdministration(), Development: cfg.Environment == config.Development, Brand: brandPack}
 	if cfg.ChatEnabled() {
 		gateway := xolo.New(cfg.XoloBaseURL, cfg.XoloAPIToken, newGatewayHTTPClient(cfg.XoloResponseHeaderTimeout), min(cfg.XoloResponseHeaderTimeout, maxModelListTimeout))
-		handlerOptions.Chat = chatservice.New(gateway, gateway, persistence.NewChatStore(publicPool), chatservice.Options{DefaultModel: cfg.XoloDefaultModel, MaxMessageBytes: cfg.MaxMessageBytes, Logger: logger})
+		chat := chatservice.New(gateway, gateway, persistence.NewChatStore(publicPool), chatservice.Options{DefaultModel: cfg.XoloDefaultModel, MaxMessageBytes: cfg.MaxMessageBytes, Logger: logger})
+		// Replies generate in the background; once the servers stopped, the
+		// running ones end as stopped before the pool closes.
+		defer chat.Close()
+		handlerOptions.Chat = chat
 	} else {
 		logger.WarnContext(ctx, "chat disabled: CHAT_XOLO_API_TOKEN is empty")
 	}
 	publicServer := &http.Server{Addr: cfg.HTTPAddress, Handler: httpadapter.NewHandler(handlerOptions), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
-	publicServer.RegisterOnShutdown(stopReplies)
+	publicServer.RegisterOnShutdown(endStreams)
 	publicListener, err := net.Listen("tcp", publicServer.Addr)
 	if err != nil {
 		return fmt.Errorf("listen on public address %s: %w", publicServer.Addr, err)

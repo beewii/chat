@@ -30,6 +30,9 @@ var (
 	ErrNotFound = errors.New("chat conversation not found")
 	// ErrReplyInProgress refuses a new message while a reply is pending.
 	ErrReplyInProgress = errors.New("a reply is still being generated")
+	// ErrNotLatestReply refuses to regenerate a reply that is not the last
+	// message of its conversation.
+	ErrNotLatestReply = errors.New("only the latest reply can be regenerated")
 )
 
 // MaxReplyBytes bounds a stored assistant reply.

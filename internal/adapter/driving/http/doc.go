@@ -69,14 +69,21 @@
 // permission. With Options.Chat nil, no gateway is configured: the chat pages
 // say so and the organization home stays in place; otherwise the home
 // redirects to the chat and the sidebar lists the member's recent
-// conversations. Sending a message stores it with a pending reply, then
-// generates the reply before redirecting to the conversation, on a context
-// detached from the request and cancelled by Options.Replies at shutdown, so
-// the composer form posts without htmx. The response deadline is extended past
-// the reply timeout. A pending reply whose generation vanished can be resumed
-// from the conversation. Gateway trouble degrades the pages without failing
+// conversations. Sending a message stores it, starts its reply in the core and
+// redirects to the conversation at once; the composer form posts without
+// htmx. A pending reply follows GET .../replies/{rid}/stream with the htmx SSE
+// extension: "delta" events append escaped fragments, and one "done" event
+// swaps in the finished message and, out of band, the idle composer. Each
+// event renews the write deadline, a comment keeps idle proxies open, and
+// Options.Replies ends the streams at shutdown. A reconnection follows the
+// reply from its start; "done" replaces whatever was appended. Without
+// JavaScript the page refreshes while a reply is pending, and offers to
+// resume one whose generation vanished. Stop and Regenerate are form posts.
+// Replies render as Markdown converted by goldmark, which shows raw HTML as
+// text, then sanitized by an allowlist (components.RenderMarkdown): no
+// images, no styles, links nofollow and noreferrer. Gateway trouble degrades the pages without failing
 // them: a member keeps reading conversations and drafts are given back.
-// Message content is rendered as escaped text and never logged. Every rendered
+// Member messages are rendered as escaped text; no message is logged. Every rendered
 // page and fragment is sent with Cache-Control: no-store, since conversations
 // and their titles appear in them.
 //

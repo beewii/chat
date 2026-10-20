@@ -1,6 +1,8 @@
 package components
 
 import (
+	"strconv"
+
 	"github.com/a-h/templ"
 
 	"github.com/beewii/chat/internal/adapter/driving/http/ui/textarea"
@@ -17,13 +19,13 @@ func failureNoticeOf(failure chatdomain.Failure) failureNotice {
 	case chatdomain.FailureRejected:
 		return failureNotice{"Demande refusée par la passerelle", "La passerelle de modèles a refusé les identifiants de l'application. Contactez l'administrateur du déploiement."}
 	case chatdomain.FailureRateLimited:
-		return failureNotice{"Quota ou limite de débit atteint", "La passerelle refuse temporairement les demandes. Votre message est conservé : renvoyez-le plus tard."}
+		return failureNotice{"Quota ou limite de débit atteint", "La passerelle refuse temporairement les demandes. Votre message est conservé : régénérez la réponse plus tard."}
 	case chatdomain.FailureContextTooLong:
 		return failureNotice{"Conversation trop longue", "La conversation dépasse ce que le modèle peut lire en une fois. Démarrez une nouvelle conversation pour continuer."}
 	case chatdomain.FailureModelUnavailable:
 		return failureNotice{"Modèle indisponible", "La passerelle ne sert plus le modèle de cette conversation. Démarrez une nouvelle conversation avec un autre modèle."}
 	default:
-		return failureNotice{"Réponse impossible", "La passerelle de modèles n'a pas pu répondre. Votre message est conservé : renvoyez-le dans un instant."}
+		return failureNotice{"Réponse impossible", "La passerelle de modèles n'a pas pu répondre. Votre message est conservé : régénérez la réponse dans un instant."}
 	}
 }
 
@@ -42,6 +44,25 @@ type Composer struct {
 	// Disabled refuses input; Help then says why.
 	Disabled bool
 	Help     string
+	// StopPath is the path of the reply being generated: the composer then
+	// offers Stop instead of Send.
+	StopPath string
+	// SwapOOB renders the composer as an out-of-band swap, which a finished
+	// stream carries.
+	SwapOOB bool
+}
+
+// MessageView is how a message renders in its conversation.
+type MessageView struct {
+	ModelLabel string
+	// ReplyPath is the path of the reply's routes.
+	ReplyPath string
+	// Latest marks the last message, whose reply can be regenerated.
+	Latest bool
+}
+
+func messageID(m chatdomain.Message) string {
+	return "message-" + strconv.FormatInt(m.ID, 10)
 }
 
 func (c Composer) textarea() textarea.Props {

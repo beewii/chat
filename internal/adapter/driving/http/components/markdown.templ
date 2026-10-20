@@ -1,0 +1,28 @@
+package components
+
+import (
+	"github.com/beewii/chat/internal/adapter/driving/http/ui/button"
+	"github.com/beewii/chat/internal/adapter/driving/http/ui/icon"
+)
+
+// codeFrame captions a code block with its language and a copy button, shown
+// by chat.js. The sanitized block replaces the data-frame-slot element.
+templ codeFrame(language string) {
+	<figure class="m-0 overflow-hidden rounded-[8px] border border-border bg-muted" data-code-block>
+		<figcaption class="flex min-h-[38px] items-center gap-2 border-b border-border py-1 pr-1.5 pl-3 text-[12px] leading-[1.45] text-muted-foreground">
+			<span class="flex-1 font-mono">{ language }</span>
+			@button.Button(button.Props{Variant: button.VariantGhost, Class: textActionButton, Attributes: templ.Attributes{"aria-label": "Copier le code " + language, "data-copy-code": true, "hidden": true}}) {
+				@icon.Copy(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
+				Copier
+			}
+		</figcaption>
+		<span data-frame-slot></span>
+	</figure>
+}
+
+// tableFrame lets a wide table scroll in its own focusable region.
+templ tableFrame() {
+	<div role="region" aria-label="Tableau, défilable horizontalement" tabindex="0" class="overflow-x-auto rounded-[8px] border border-border" data-table-block>
+		<span data-frame-slot></span>
+	</div>
+}
