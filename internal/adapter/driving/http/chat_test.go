@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -22,6 +23,8 @@ import (
 
 // memoryChatStore keeps the conversation store contract in memory.
 type memoryChatStore struct {
+	// finishErr fails FinishReply, as a database outage would.
+	finishErr     error
 	mu            sync.Mutex
 	conversations []*memoryConversation
 	nextID        int64
@@ -97,6 +100,9 @@ func (s *memoryChatStore) ClaimReply(_ context.Context, owner chatdomain.Owner, 
 func (s *memoryChatStore) FinishReply(_ context.Context, owner chatdomain.Owner, conversationID string, replyID int64, token string, reply chatdomain.Reply) (chatdomain.Message, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.finishErr != nil {
+		return chatdomain.Message{}, s.finishErr
+	}
 	stored, err := s.find(owner, conversationID)
 	if err != nil {
 		return chatdomain.Message{}, err
@@ -457,4 +463,21 @@ func TestModelAliasesStayServedButAreOfferedOnce(t *testing.T) {
 	if rec := f.post(t, "/o/main/chat", url.Values{"model": {"acme/team/default"}, "message": {"Alias"}}); rec.Code != http.StatusSeeOther {
 		t.Fatalf("start on an alias status=%d", rec.Code)
 	}
+}
+
+// The message is stored before the reply: when the reply cannot be stored,
+// the member lands on the conversation, which offers to resume it.
+func TestStoreFailureAfterTheMessageLeadsToTheConversation(t *testing.T) {
+	f := newChatFixture(t)
+	f.store.finishErr = errors.New("database unavailable")
+	rec := f.post(t, "/o/main/chat", url.Values{"model": {"acme/small"}, "message": {"Gardé"}})
+	path := rec.Header().Get("Location")
+	if rec.Code != http.StatusSeeOther || !strings.HasPrefix(path, "/o/main/chat/") {
+		t.Fatalf("status=%d location=%q", rec.Code, path)
+	}
+	if !strings.Contains(f.logs.String(), "generate reply") || strings.Contains(f.logs.String(), "Gardé") {
+		t.Fatalf("logs = %s", f.logs.String())
+	}
+	f.store.finishErr = nil
+	assertContains(t, pageRequest(t, f.handler, path, false).Body.String(), "Gardé", "Relancer la réponse")
 }

@@ -221,16 +221,22 @@ func (h *handler) resumeReply(w http.ResponseWriter, r *http.Request) {
 
 // replyThenRedirect generates the pending reply before redirecting to the
 // conversation. The generation is detached from the request, so a member who
-// leaves the page still finds the reply, and stops at shutdown.
+// leaves the page still finds the reply, and stops at shutdown. The message
+// is stored by then: when the reply cannot be stored, the conversation shows
+// it pending, with its resume action.
 func (h *handler) replyThenRedirect(w http.ResponseWriter, r *http.Request, conversationID string, reply chatdomain.Message) {
 	if reply.Status == chatdomain.StatusPending {
 		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(chatReplyWriteWindow))
 		ctx, cancel := context.WithCancel(context.WithoutCancel(r.Context()))
 		defer cancel()
 		defer context.AfterFunc(h.replies, cancel)()
-		if _, err := h.chat.GenerateReply(ctx, chatOwner(r), conversationID, reply.ID, nil); err != nil {
-			h.chatFailure(w, r, "generate reply", err)
+		_, err := h.chat.GenerateReply(ctx, chatOwner(r), conversationID, reply.ID, nil)
+		if errors.Is(err, chatdomain.ErrNotFound) {
+			h.notFound(w, r)
 			return
+		}
+		if err != nil {
+			h.logger.ErrorContext(r.Context(), "generate reply", "error", err)
 		}
 	}
 	http.Redirect(w, r, conversationPath(organizationAccessFromRequest(r).Organization.Slug, conversationID), http.StatusSeeOther)

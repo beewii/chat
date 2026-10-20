@@ -165,7 +165,7 @@ func TestStreamMapsFailures(t *testing.T) {
 		{name: "server error", status: http.StatusBadGateway, body: `upstream down`, want: domain.ErrGatewayUnavailable, excerpt: "status 502: unknown"},
 		{name: "mid-stream error", body: `data: {"choices":[{"delta":{"content":"Half"}}]}` + "\n\n" + `data: {"error":{"type":"server_error","message":"upstream reset"}}` + "\n\n", want: domain.ErrGatewayUnavailable, excerpt: "stream error server_error", deltas: 1},
 		{name: "cut before DONE", body: `data: {"choices":[{"delta":{"content":"Half"}}]}` + "\n\n", want: domain.ErrGatewayUnavailable, excerpt: "before [DONE]", deltas: 1},
-		{name: "invalid chunk", body: "data: {not json\n\n", want: domain.ErrGatewayUnavailable, excerpt: "decode stream chunk"},
+		{name: "invalid chunk", body: "data: {not json\n\n", want: domain.ErrGatewayUnavailable, excerpt: "malformed stream chunk"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

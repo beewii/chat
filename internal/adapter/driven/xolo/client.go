@@ -125,7 +125,8 @@ func (c *Client) ListModels(ctx context.Context) ([]domain.Model, error) {
 
 	var list modelList
 	if err := json.NewDecoder(io.LimitReader(response.Body, maxModelsResponse)).Decode(&list); err != nil {
-		return nil, fmt.Errorf("%w: decode models: %w", domain.ErrGatewayUnavailable, err)
+		// The decoder error may quote the body; errors are logged.
+		return nil, fmt.Errorf("%w: malformed model list", domain.ErrGatewayUnavailable)
 	}
 	models := make([]domain.Model, 0, len(list.Data))
 	seen := make(map[string]bool, len(list.Data))
@@ -215,7 +216,7 @@ func (c *Client) Stream(ctx context.Context, model string, turns []domain.Turn, 
 		}
 		var chunk streamChunk
 		if err := json.Unmarshal([]byte(data), &chunk); err != nil {
-			return fmt.Errorf("%w: decode stream chunk: %w", domain.ErrGatewayUnavailable, err)
+			return fmt.Errorf("%w: malformed stream chunk", domain.ErrGatewayUnavailable)
 		}
 		if chunk.Error != nil {
 			kind, code := domain.ErrGatewayUnavailable, chunk.Error.Code
