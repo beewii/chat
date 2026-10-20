@@ -49,6 +49,15 @@ func TestConfiguredBrandRendersOnEveryShell(t *testing.T) {
 	}
 	assertContains(t, full, `<link rel="icon" href="`+brand.FaviconURL+`">`, `<link rel="stylesheet" href="/assets/css/output.css"><link rel="stylesheet" href="`+brand.StylesheetURL+`">`)
 
+	// Without JavaScript the sidebar cannot open on narrow screens, so the
+	// fallback links carry the source link too.
+	inset := full[strings.Index(full, `id="contenu"`):]
+	fallback := inset[strings.Index(inset, "<noscript>"):strings.Index(inset, "</noscript>")]
+	assertContains(t, fallback, `href="https://git.example.org/chat"`, "Logiciel libre sous licence AGPL-3.0")
+
+	// A long configured name wraps instead of pushing the controls away.
+	assertContains(t, full, `class="flex min-w-0 flex-1 flex-col leading-[1.1]"`, `[overflow-wrap:anywhere]">Acme &lt;Chat&gt;</span>`)
+
 	for _, path := range []string{"/sign-in", "/missing"} {
 		body := request(t, handler, http.MethodGet, "http://demo.localhost"+path, nil).Body.String()
 		assertContains(t, body, ">Acme &lt;Chat&gt;</span>", " - Acme &lt;Chat&gt;</title>", `href="https://git.example.org/chat"`)

@@ -44,7 +44,9 @@ content security policy: an SVG opened on its own runs and loads nothing.
 
 The stylesheet loads after `output.css`. The pages keep their content security
 policy, which allows same-origin styles and fonts only, so the server refuses a
-stylesheet with `@import` or an absolute URL (`https:`, `data:`, `//`).
+stylesheet with `@import` or an absolute URL (`https:`, `data:`, `//`). That
+check only gives an early, clear error; the policy is what the browser
+enforces.
 Reference assets with relative URLs, which resolve under `/brand/`:
 
 ```css

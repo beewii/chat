@@ -38,8 +38,10 @@ func New(config Config) *Sender {
 }
 
 func (s *Sender) SendAccess(ctx context.Context, message domain.Message) error {
-	if strings.ContainsAny(s.config.From, "\r\n") || strings.ContainsAny(s.config.BrandName, "\r\n") || strings.ContainsAny(message.Recipient, "\r\n") || strings.ContainsAny(message.TenantName, "\r\n") {
-		return errors.New("invalid SMTP message fields")
+	for _, field := range []string{s.config.From, s.config.BrandName, message.ID, message.Recipient, message.TenantName} {
+		if strings.ContainsAny(field, "\r\n") {
+			return errors.New("invalid SMTP message fields")
+		}
 	}
 	body, err := s.compose(message)
 	if err != nil {

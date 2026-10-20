@@ -13,10 +13,22 @@ import (
 )
 
 func TestSenderRejectsHeaderInjectionBeforeConnecting(t *testing.T) {
-	sender := New(Config{Address: "invalid:1", From: "no-reply@example.com", BaseURL: "https://app.example.com"})
-	err := sender.SendAccess(context.Background(), domain.Message{ID: "message", Recipient: "owner@example.com\r\nBcc:x@example.com", TenantName: "Tenant"})
-	if err == nil || !strings.Contains(err.Error(), "invalid SMTP message fields") {
-		t.Fatalf("error=%v", err)
+	valid := domain.Message{ID: "message", Recipient: "owner@example.com", TenantName: "Tenant"}
+	for name, mutate := range map[string]func(*Config, *domain.Message){
+		"recipient":   func(_ *Config, m *domain.Message) { m.Recipient += "\r\nBcc:x@example.com" },
+		"tenant name": func(_ *Config, m *domain.Message) { m.TenantName += "\nBcc:x@example.com" },
+		"message ID":  func(_ *Config, m *domain.Message) { m.ID += "\r\nBcc:x@example.com" },
+		"from":        func(c *Config, _ *domain.Message) { c.From += "\r\nBcc:x@example.com" },
+		"brand name":  func(c *Config, _ *domain.Message) { c.BrandName = "Chat\r\nBcc:x@example.com" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			config, message := Config{Address: "invalid:1", From: "no-reply@example.com", BaseURL: "https://app.example.com", BrandName: "Chat"}, valid
+			mutate(&config, &message)
+			err := New(config).SendAccess(context.Background(), message)
+			if err == nil || !strings.Contains(err.Error(), "invalid SMTP message fields") {
+				t.Fatalf("error=%v", err)
+			}
+		})
 	}
 }
 

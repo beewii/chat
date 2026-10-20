@@ -497,9 +497,12 @@ func TestBrandDefaultsAndBounds(t *testing.T) {
 			}
 		})
 	}
-	for _, name := range []string{" Chat", "Ch\tat"} {
-		t.Setenv(Prefix+"BRAND_NAME", name)
-		if _, err := Load(); err == nil {
+	// Environment variables cannot carry NUL, so the rule is checked on the
+	// value itself: these names would also reach the email From header.
+	for _, name := range []string{" Chat", "Ch\tat", "Ch\x00at", "Chat\r\nBcc: x@example.com", "Chat\u0085"} {
+		invalid := cfg
+		invalid.BrandName = name
+		if err := invalid.Validate(); err == nil {
 			t.Fatalf("brand name %q accepted", name)
 		}
 	}
