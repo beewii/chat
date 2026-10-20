@@ -4,10 +4,10 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/beewii/chat/internal/core/tenancy/domain"
 	"github.com/beewii/chat/internal/core/tenancy/service"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 type ProvisioningReadStore struct{ pool *pgxpool.Pool }

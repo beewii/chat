@@ -18,10 +18,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/beewii/chat/internal/adapter/driven/persistence/migrations"
 	provisioning "github.com/beewii/chat/internal/adapter/driving/provisioning"
 	"github.com/beewii/chat/internal/core/tenancy/domain"
+	"github.com/jackc/pgx/v5"
 )
 
 // This fixture is outside the provisioning package and exists only in tests.

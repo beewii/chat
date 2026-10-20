@@ -1,9 +1,18 @@
-# Minimal chat
+# Beewii Chat
 
-A server-first Go foundation for tenant-aware SaaS products. It provides a
-Cobra CLI, PostgreSQL row-level security, tenant and organization provisioning,
-direct OAuth/OpenID Connect authentication, templ and HTMX pages, Tailwind CSS,
-HTTP safety middleware, and one explicit CI pipeline.
+Beewii Chat is a self-hostable, brandable chat client for large language
+models reached through the Xolo gateway. Members of an organization hold
+conversations with the models their tenant may use, attach documents, and
+preview what would be pseudonymized before sending. Prompts and replies go
+straight to Xolo: the Beewii console only provisions tenants, members and
+gateways out of band. See [Vision](docs/vision.md) for the intent and
+[Roadmap](docs/roadmap.md) for the planned slices.
+
+It is a server-first Go application with a Cobra CLI, PostgreSQL row-level
+security, tenant and organization provisioning, direct OAuth/OpenID Connect
+authentication, templ and HTMX pages, Tailwind CSS, HTTP safety middleware,
+and one explicit CI pipeline. It is free software under the
+[GNU Affero General Public License v3.0](LICENSE).
 
 A tenant is the customer, configuration, and isolation boundary. An
 organization is a workspace inside one tenant. Accounts, organizations, and
@@ -16,14 +25,6 @@ Every tenancy change is recorded in an append-only audit trail. No billing,
 tenant-specific identity provider or background-job abstraction is included.
 Scheduled resource deletion requires retention and an explicit export receipt
 before the worker purges data; see [Resource lifecycle](docs/resource-lifecycle.md).
-
-## Use this repository as a template
-
-Run `make rename` from a clean worktree. The command previews and rewrites the
-display name, Go module, binary and command slug, `CHAT_` prefix, PostgreSQL
-database and role names, local URLs, and documentation. It does not rename the
-repository root or generated/dependency files. Review the resulting diff and
-run `make setup && make verify`.
 
 ## Local development
 
@@ -97,7 +98,6 @@ Common Make targets:
 
 ```sh
 make tools
-make rename
 make up
 make roles
 make down
@@ -228,7 +228,7 @@ generated templ or compiled CSS.
 
 ## Database roles and configuration
 
-Fixed template role names are rewritten by `make rename`:
+The database role names are fixed:
 
 - `chat` owns and runs migrations;
 - `chat_app` runs the public data plane and is `NOBYPASSRLS`;
@@ -705,7 +705,7 @@ a maintenance operation and prefer a forward fix after production writes.
 See [Security maintenance](docs/security-maintenance.md), the
 [security and GDPR checklist](docs/security-privacy-checklist.md), and
 [Add a vertical slice](docs/adding-a-vertical-slice.md) before extending the
-foundation.
+chat.
 
 
 ## Managed webhooks

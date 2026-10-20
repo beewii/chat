@@ -7,9 +7,9 @@ import (
 	"slices"
 	"time"
 
+	core "github.com/beewii/chat/internal/core/webhook"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	core "github.com/beewii/chat/internal/core/webhook"
 )
 
 type WebhookStore struct{ pool *pgxpool.Pool }

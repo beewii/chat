@@ -66,7 +66,7 @@ func New(options Options) *cobra.Command {
 
 	root := &cobra.Command{
 		Use:           "chat",
-		Short:         "Minimal server-first chat foundation",
+		Short:         "Beewii Chat, a server-first LLM chat client",
 		SilenceErrors: true,
 		SilenceUsage:  true,
 	}

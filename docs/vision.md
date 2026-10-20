@@ -1,0 +1,76 @@
+# Vision
+
+Beewii Chat is a self-hostable chat client for large language models. Members
+of an organization hold private conversations with the models their tenant may
+use, attach documents, and see what would be pseudonymized before they send.
+Every model is reached through the Xolo gateway, which owns providers, models,
+quotas, spend and pseudonymization.
+
+The chat is free software under the AGPL-3.0 and carries no fixed brand: each
+deployment names and styles it, so it can ship as Beewii Chat, under a partner
+brand, or under a customer's own.
+
+This page states the intent that every change must respect. The work planned to
+get there is in [Roadmap](roadmap.md).
+
+## On the data path, alone with Xolo
+
+Prompts, replies and document text go from the member's browser to the chat,
+from the chat to Xolo, and back. Nothing else is on that path. The chat calls
+Xolo's OpenAI-compatible API directly and stores the conversation in its own
+database, under row-level security.
+
+The Beewii console is out of band. In `managed` mode it provisions tenants,
+domains, organizations, members, memberships, teams and each tenant's gateway
+through App Covenant over mTLS. It never sees a conversation. When the console
+is down, nothing new is provisioned, but members keep chatting with the state
+already provisioned. In `standalone` mode the chat administers its own tenancy
+and reaches one Xolo with a static token.
+
+## What the chat does
+
+- Conversations: a member picks a model the gateway lists, with its
+  capabilities, context and price, and converses. Replies stream in, can be
+  stopped and regenerated, and render as sanitized Markdown.
+- History: conversations are grouped by recency, searched by title, renamed,
+  deleted with a short undo, and exported as Markdown.
+- Documents: a message carries up to five TXT, MD, CSV, DOCX, ODT or PDF
+  files. Their text is extracted and kept, bounded; the files themselves are
+  never stored.
+- Pseudonymization preview: before sending, the chat shows which values Xolo
+  would replace, side by side, and holds the message until the member confirms,
+  edits or withdraws it.
+- Usage: with ID-token authentication, a member sees their own budget as Xolo
+  reports it.
+- Tenant administration: tenant owners manage accounts, organizations and
+  members in the tenant console when the chat is standalone; in managed mode
+  the families the console owns are read-only here.
+
+## Invariants
+
+- Xolo is the only model provider. Gateway failures are classified
+  (unavailable, rejected credentials, quota or rate limit, model withdrawn)
+  and explained to the member, never parsed from transport text.
+- The chat sends texts as typed and read. Xolo pseudonymizes them; the chat
+  only previews that pseudonymization and never sends pseudonymized text.
+- Conversations are private to one member of one organization. The tenant
+  console never reads them.
+- Conversation data has a bounded, configurable retention, an export, and is
+  deleted with its member or organization. Logs never carry prompts, replies,
+  document text or file names.
+- The brand comes from runtime configuration. Templates, styles and core
+  packages never name a brand.
+- Core packages depend on the standard library only. Xolo, document formats,
+  the pseudonymization engine and branding live in adapters.
+
+## Non-goals
+
+- No other model provider, no direct provider keys, no provider routing: that
+  is Xolo's job.
+- No file storage, no retrieval index, no shared knowledge base.
+- No billing or spend administration; the member's budget is read-only.
+- No identity provider management and no bundled identity provider. Dex and the
+  demo stack live in `../demo`.
+- No demo data, seed scripts or simulated features. A feature the backend
+  cannot serve yet is absent from the UI, not shown as unavailable.
+- No per-tenant branding yet; see Later in the roadmap.

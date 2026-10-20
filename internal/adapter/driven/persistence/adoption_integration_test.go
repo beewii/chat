@@ -9,10 +9,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/beewii/chat/internal/adapter/driven/persistence/migrations"
 	auth "github.com/beewii/chat/internal/core/auth/domain"
 	"github.com/beewii/chat/internal/core/tenancy/domain"
+	"github.com/jackc/pgx/v5"
 )
 
 func TestAdoptionExportAndLeafDeletion(t *testing.T) {

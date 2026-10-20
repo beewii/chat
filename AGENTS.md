@@ -2,8 +2,9 @@
 
 ## Project and source routing
 
-This repository is a minimal, product-neutral, server-first chat foundation. It uses Go 1.27.1, PostgreSQL, Cobra, templ, HTMX, and Tailwind CSS.
+This repository is Beewii Chat, a self-hostable, brandable, server-first chat client for the language models served by the Xolo gateway. It uses Go 1.27.1, PostgreSQL, Cobra, templ, HTMX, and Tailwind CSS.
 
+- Read `docs/vision.md` before any feature work: it states the intent, invariants, and non-goals every change must respect. `docs/roadmap.md` holds the planned slices. `../demo/chat-demo` is the reference implementation; port its product code, never its demo stack.
 - Read `README.md` for setup, commands, structure, and runtime behavior.
 - Before changing a package, read its `doc.go`; package documentation is normative.
 - Use `docs/adding-a-vertical-slice.md` for product slices, `docs/authentication.md` before touching authentication or an identity provider, `docs/security-privacy-checklist.md` before introducing personal data, and `docs/background-jobs.md` before adding deferred work. `docs/recipes.md` records other extension decisions.
@@ -14,11 +15,13 @@ This repository is a minimal, product-neutral, server-first chat foundation. It 
 - Make the simplest cohesive change that satisfies the task. Do not create single-use abstractions or speculative error handling for impossible cases. Do not add placeholder users, tenants, roles, generic repositories, job abstractions, or production dependencies not justified by the task.
 - Keep core packages dependent on the standard library and packages from the same bounded context only. Move code to an adapter instead of weakening this boundary to make a change compile.
 - Keep CLI dependencies injected through `cli.Options`; do not introduce hidden globals.
+- Keep prompts, replies, and documents between the chat and Xolo only; never route them through the console. Never store uploaded files, only their bounded extracted text.
+- Never hard-code a brand name, logo, or brand color in templates or styles; read them from the runtime brand configuration.
 - Read configuration only from `CHAT_*` variables. Give each field a default and an explicit validation rule.
 - Change the database only through numbered up/down migration pairs embedded from `internal/adapter/driven/persistence/migrations`.
 - Keep HTTP server-rendered and keep every existing middleware protection active for every route.
 - Write idiomatic Go: define narrow interfaces at the consumer, propagate `context.Context`, wrap errors with `%w`, add focused tests, and comment only non-obvious logic.
-- Keep code, comments, documentation, logs, validation messages, and UI copy in English. Use plain ASCII punctuation.
+- Keep code, comments, documentation, and logs in English with plain ASCII punctuation. UI copy and user-facing validation messages are French, using the formal "vous", with no exclamation marks and no emoji.
 - After a structural change, update `README.md` and the affected package `doc.go` files in the same change.
 - Preserve unrelated user changes. After generators or formatters run, inspect the diff and revert none of the user's work.
 
@@ -48,4 +51,4 @@ Keep detailed formatting policy in the repository tooling and CI rather than dup
 
 ## Review checklist
 
-Review changes for bypassed HTTP protections, drift from the `CHAT_*` prefix, unsafe or incomplete migrations, manual generated-file edits, unjustified dependencies, and accidental product-domain scaffolding. Confirm tests cover the behavior and relevant failure boundaries.
+Review changes for bypassed HTTP protections, drift from the `CHAT_*` prefix, unsafe or incomplete migrations, manual generated-file edits, unjustified dependencies, demo-specific code or seed data, hard-coded branding, and prompts or document content in logs or outside the chat-to-Xolo path. Confirm tests cover the behavior and relevant failure boundaries.
