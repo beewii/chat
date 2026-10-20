@@ -51,7 +51,7 @@ func (s *recordingStore) ResolveActiveTenantByHostname(_ context.Context, hostna
 	s.calls, s.hostname = s.calls+1, hostname
 	return domain.Tenant{ID: testTenant, Slug: "demo", Name: "Demo"}, s.err
 }
-func (s *recordingStore) ListAccessibleOrganizations(_ context.Context, tenantID, userID string) ([]domain.Organization, error) {
+func (s *recordingStore) ListAccessibleOrganizations(_ context.Context, tenantID, userID string) ([]domain.OrganizationAccess, error) {
 	s.calls, s.listTenant, s.listUser = s.calls+1, tenantID, userID
 	return nil, s.err
 }

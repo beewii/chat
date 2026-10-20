@@ -44,7 +44,6 @@ cd "$root"
 GOCACHE="$root/.tmp/go-build" go build -ldflags "-X main.version=contract-fixture" -o "$work/chat" ./cmd/chat
 # Avoid inherited application credentials and provider settings in this fixture.
 while IFS='=' read -r name _; do [[ "$name" != CHAT_* ]] || unset "$name"; done < <(env)
-export GO_ENV=production
 export CHAT_ENVIRONMENT=development CHAT_DEPLOYMENT_MODE=managed
 export CHAT_HTTP_ADDRESS=127.0.0.1:0 CHAT_PROVISIONING_HTTP_ADDRESS=127.0.0.1:0
 export CHAT_BASE_URL=http://reserved.localhost:8080

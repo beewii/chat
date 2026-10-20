@@ -27,17 +27,15 @@ This repository is Beewii Chat, a self-hostable, brandable, server-first chat cl
 
 ## Generated files
 
-Do not manually edit templ-generated `*_templ.go` files, compiled `assets/css/output.css`, vendored `assets/vendor/htmx.min.js`, or vendored `assets/css/templui/`. Edit the source and regenerate with repository commands.
+Do not manually edit templ-generated `*_templ.go` files, compiled `assets/css/output.css`, vendored `assets/vendor/htmx.min.js` and `assets/vendor/fonts/`, the shadcn-templ bundle `assets/js/ui/` and `internal/adapter/driving/http/ui/scripts_bundle.go`, or the shadcn-templ stylesheets `assets/css/tw-animate.css` and `assets/css/shadcn-tailwind.css`. Edit the source and regenerate with repository commands.
 
 ## shadcn-templ components
 
-- Prefer a shadcn-templ primitive from `github.com/templui/templui/v2/components/...` before creating an equivalent application component.
-- shadcn-templ v2 is currently in beta: the upstream module is published under the legacy path `github.com/templui/templui/v2` (not `github.com/axadrn/shadcn-templ/v2` as the docs say). Always `go get github.com/templui/templui/v2@<version>` and import from that path.
-- Keep theme changes in the Tailwind sources (`assets/css/globals.css`). The `<body>` carries the active style class (`style-nova`).
-- Primitives render `cn-*` classes, not plain utilities: `make assets` runs `scripts/vendor-templui-assets.sh` to copy the module stylesheets and component templates into `assets/css/templui/` (build-time only), which `globals.css` imports and scans. Re-run it after a module bump.
-- Keep `GO_ENV=production` in every environment (`.env.dist`, Dockerfile): templui reads `GO_ENV` itself, and any other value makes it expect a local `components/` directory and serve an empty JS bundle under the import workflow.
-- Put application-owned components in a dedicated subpackage of the driving adapter and compose shadcn-templ primitives rather than copying them.
-- Render `@components.Scripts()` exactly once from the shared layout to mount the generated JS bundle; the matching route is mounted by `NewHandler`.
+- Prefer a shadcn-templ primitive from `internal/adapter/driving/http/ui/...` before creating an equivalent application component. Check that it exists in shadcn-templ v2 and use its documented props; customize it through theme tokens and its `Class` prop.
+- shadcn-templ v2 is in beta and installed with its CLI (`go tool shadcn-templ`, module `github.com/axadrn/shadcn-templ/v2`, configured by `components.json`). Add a primitive with `go tool shadcn-templ add <name>` using its registry name (`dropdown-menu`, not `dropdownmenu`): the CLI copies its source into `internal/adapter/driving/http/ui/` and its scripts into the bundle. The copied sources belong to the repository; do not rewrite or reformat them (`make fmt` runs `templ fmt` on the application templates only), re-add them with `--overwrite` after a CLI bump instead. Render navigation links styled as buttons with `components.LinkButton`, which keeps the link role the `Button` primitive would replace.
+- `make generate` runs `templ generate` and `shadcn-templ bundle`, which rebuilds `assets/js/ui/shadcn-templ-<hash>.js` and `ui/scripts_bundle.go`. Render `@ui.Scripts()` exactly once from the shared layout; the bundle is served with the other embedded assets.
+- Keep theme changes in the Tailwind sources: palette values in `assets/css/theme/palette.css`, semantic roles in `assets/css/theme/tokens.css`, and application rules in `assets/css/globals.css`.
+- Put application-owned components in `internal/adapter/driving/http/components` and compose the primitives rather than copying them.
 
 ## Development and verification
 

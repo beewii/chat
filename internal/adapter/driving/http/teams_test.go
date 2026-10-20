@@ -92,11 +92,11 @@ func TestTeamPagesRenderBothDocumentAndFragment(t *testing.T) {
 	auth, tenancy, teams := teamFixtures(tenantdomain.OrganizationRoleAdmin)
 	handler := newTeamTestHandler(auth, tenancy, teams, nil)
 	for path, want := range map[string][]string{
-		"/o/main/teams": {"Platform team", `action="/o/main/teams"`, "Create team"},
-		"/o/main/teams/platform": {"ada@example.com", `action="/o/main/teams/platform/members"`, `action="/o/main/teams/platform/members/` + httpUserID + `/delete"`, "Rename team", "Suspend team",
-			`<select class="mt-1 block w-full rounded-md border border-zinc-300 px-3 py-2 text-sm" name="user_id" required>`,
-			`<option value="00000000-0000-0000-0000-000000000105">Grace Hopper (grace@example.com)</option>`,
-			`<option value="00000000-0000-0000-0000-000000000106">linus@example.com - suspended</option>`},
+		"/o/main/teams": {"Platform team", `action="/o/main/teams"`, "Créer une équipe"},
+		"/o/main/teams/platform": {"ada@example.com", `action="/o/main/teams/platform/members"`, `action="/o/main/teams/platform/members/` + httpUserID + `/delete"`, "Renommer l'équipe", "Suspendre l'équipe",
+			`id="team-member"`, `name="user_id"`,
+			`value="00000000-0000-0000-0000-000000000105" selected>Grace Hopper (grace@example.com)</option>`,
+			`value="00000000-0000-0000-0000-000000000106">linus@example.com - Suspendu</option>`},
 	} {
 		document := request(t, handler, http.MethodGet, "http://demo.localhost"+path, nil, session())
 		if document.Code != http.StatusOK || !strings.HasPrefix(document.Body.String(), "<!doctype html>") {
@@ -112,16 +112,16 @@ func TestTeamPagesRenderBothDocumentAndFragment(t *testing.T) {
 		req.AddCookie(session())
 		fragment := httptest.NewRecorder()
 		handler.ServeHTTP(fragment, req)
-		if fragment.Code != http.StatusOK || strings.Contains(fragment.Body.String(), "<!doctype html>") || !strings.Contains(fragment.Body.String(), "main-content") {
+		if fragment.Code != http.StatusOK || strings.Contains(fragment.Body.String(), "<!doctype html>") || !strings.Contains(fragment.Body.String(), `id="contenu"`) {
 			t.Errorf("GET %s fragment status=%d", path, fragment.Code)
 		}
 	}
 	teams.candidates = nil
-	if body := request(t, handler, http.MethodGet, "http://demo.localhost/o/main/teams/platform", nil, session()).Body.String(); strings.Contains(body, `name="user_id" required`) || !strings.Contains(body, "already in this team") {
+	if body := request(t, handler, http.MethodGet, "http://demo.localhost/o/main/teams/platform", nil, session()).Body.String(); strings.Contains(body, `id="team-member"`) || !strings.Contains(body, "font déjà partie de cette équipe") {
 		t.Fatal("empty candidate list still offered the add form")
 	}
 	// A team with members cannot be deleted, so the page offers no delete form.
-	if body := request(t, handler, http.MethodGet, "http://demo.localhost/o/main/teams/platform", nil, session()).Body.String(); strings.Contains(body, "Delete team") {
+	if body := request(t, handler, http.MethodGet, "http://demo.localhost/o/main/teams/platform", nil, session()).Body.String(); strings.Contains(body, "Supprimer l'équipe") {
 		t.Fatal("non-empty team offered deletion")
 	}
 }
@@ -161,7 +161,7 @@ func TestTeamRoutesRequireManageTeams(t *testing.T) {
 	if len(teams.calls) != 0 {
 		t.Fatalf("member reached the team service: %v", teams.calls)
 	}
-	if body := request(t, handler, http.MethodGet, "http://demo.localhost/o/main/", nil, session()).Body.String(); strings.Contains(body, "Manage teams") {
+	if body := request(t, handler, http.MethodGet, "http://demo.localhost/o/main/", nil, session()).Body.String(); strings.Contains(body, `href="/o/main/teams"`) {
 		t.Fatal("member offered team management")
 	}
 	tenancy.membershipRole = tenantdomain.OrganizationRoleAdmin
@@ -180,7 +180,7 @@ func TestControlPlaneOwnedTeamsAreReadOnly(t *testing.T) {
 	handler := newTeamTestHandler(auth, tenancy, teams, map[string]string{"team": "control_plane", "team_membership": "control_plane"})
 	for _, path := range []string{"/o/main/teams", "/o/main/teams/platform"} {
 		rec := request(t, handler, http.MethodGet, "http://demo.localhost"+path, nil, session())
-		if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), `action="/o/main/teams`) || !strings.Contains(rec.Body.String(), "read-only") {
+		if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), `action="/o/main/teams`) || !strings.Contains(rec.Body.String(), "lecture seule") {
 			t.Errorf("GET %s status=%d exposes writes", path, rec.Code)
 		}
 	}
@@ -191,7 +191,7 @@ func TestControlPlaneOwnedTeamsAreReadOnly(t *testing.T) {
 	}
 	teams.calls = nil
 	for _, path := range []string{"/o/main/teams", "/o/main/teams/platform", "/o/main/teams/platform/status", "/o/main/teams/platform/delete", "/o/main/teams/platform/members", "/o/main/teams/platform/members/" + httpUserID + "/delete"} {
-		if rec := formRequest(t, handler, path, "status=active"); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "Managed by the control plane") {
+		if rec := formRequest(t, handler, path, "status=active"); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "Géré par le plan de contrôle") {
 			t.Errorf("POST %s status=%d", path, rec.Code)
 		}
 	}
@@ -201,7 +201,7 @@ func TestControlPlaneOwnedTeamsAreReadOnly(t *testing.T) {
 	// Ownership is per family: local memberships stay writable on a managed team.
 	mixed := newTeamTestHandler(auth, tenancy, teams, map[string]string{"team": "control_plane", "team_membership": "local"})
 	body := request(t, mixed, http.MethodGet, "http://demo.localhost/o/main/teams/platform", nil, session()).Body.String()
-	if strings.Contains(body, "Rename team") || !strings.Contains(body, "Add member") || !strings.Contains(body, "grace@example.com") {
+	if strings.Contains(body, "Renommer l'équipe") || !strings.Contains(body, "Ajouter le membre") || !strings.Contains(body, "grace@example.com") {
 		t.Fatal("mixed ownership rendered the wrong forms")
 	}
 }

@@ -3,6 +3,7 @@ package httpadapter
 import (
 	"github.com/a-h/templ"
 
+	appcomponents "github.com/beewii/chat/internal/adapter/driving/http/components"
 	authdomain "github.com/beewii/chat/internal/core/auth/domain"
 	tenantdomain "github.com/beewii/chat/internal/core/tenancy/domain"
 )
@@ -16,21 +17,20 @@ type tenantsState struct {
 // what the viewer may do. The handler answers that once, from the permissions.
 
 type organizationsState struct {
-	Organizations []tenantdomain.Organization
-	// Administrative shows the tenant console entry. It follows the tenant
-	// role, which is why a tenant owner sees the link on pages that are
-	// otherwise organization-scoped.
-	Administrative bool
+	TenantName    string
+	Shell         appcomponents.Shell
+	Organizations []tenantdomain.OrganizationAccess
 }
 
 type organizationState struct {
+	Shell          appcomponents.Shell
 	Access         tenantdomain.OrganizationAccess
-	Administrative bool
 	CanManage      bool
 	CanManageTeams bool
 }
 
 type teamsState struct {
+	Shell        appcomponents.Shell
 	Organization tenantdomain.Organization
 	Teams        []tenantdomain.Team
 	Writable     bool
@@ -39,6 +39,7 @@ type teamsState struct {
 // teamState splits writability because teams and their memberships can have
 // different owners.
 type teamState struct {
+	Shell           appcomponents.Shell
 	Organization    tenantdomain.Organization
 	Team            tenantdomain.Team
 	Members         []tenantdomain.TeamMember
@@ -57,22 +58,40 @@ func candidateLabel(member tenantdomain.OrganizationMember) string {
 		label = member.DisplayName + " (" + member.Email + ")"
 	}
 	if member.Status != tenantdomain.StatusActive {
-		label += " - " + string(member.Status)
+		label += " - " + appcomponents.StatusLabel(member.Status)
 	}
 	return label
 }
 
+// teamCandidateOptions lists the members that may join a team, for the
+// add-member select.
+func teamCandidateOptions(candidates []tenantdomain.OrganizationMember) []selectOption {
+	options := make([]selectOption, 0, len(candidates))
+	for _, candidate := range candidates {
+		options = append(options, selectOption{Value: candidate.UserID, Label: candidateLabel(candidate)})
+	}
+	return options
+}
+
 type adminOrganizationsState struct {
+	Shell         appcomponents.Shell
 	Organizations []tenantdomain.Organization
 	Writable      bool
 }
 
 type adminAccountsState struct {
+	Shell    appcomponents.Shell
 	Accounts []tenantdomain.Account
 	Writable bool
 }
 
+type adminAuditState struct {
+	Shell  appcomponents.Shell
+	Events []tenantdomain.Event
+}
+
 type membersState struct {
+	Shell        appcomponents.Shell
 	Organization tenantdomain.Organization
 	Members      []tenantdomain.OrganizationMember
 	Writable     bool
@@ -80,6 +99,8 @@ type membersState struct {
 	// organization one, because the two routes carry different authorization.
 	Administrative bool
 	ManageOwners   bool
+	// CurrentUserID marks the viewer's own membership.
+	CurrentUserID string
 }
 
 func (s membersState) FormAction() string {
@@ -90,47 +111,47 @@ func (s membersState) FormAction() string {
 }
 
 func forbiddenAdminPage() templ.Component {
-	return noticePage("Not permitted", "Not permitted", "Your account does not hold the role this page requires.")
+	return noticePage("Action non autorisée", "Action non autorisée", "Votre compte n'a pas le rôle que cette page demande.")
 }
 func forbiddenAdminMain() templ.Component {
-	return noticeMain("Not permitted", "Not permitted", "Your account does not hold the role this page requires.")
+	return noticeMain("Action non autorisée", "Action non autorisée", "Votre compte n'a pas le rôle que cette page demande.")
 }
 
-const controlPlaneNotice = "This managed deployment lets the external control plane own tenancy state, so the application console is read-only."
+const controlPlaneNotice = "Dans ce déploiement géré, un plan de contrôle externe gère les tenants et les organisations : la console de l'application est en lecture seule."
 
 func controlPlanePage() templ.Component {
-	return noticePage("Managed elsewhere", "Managed by the control plane", controlPlaneNotice)
+	return noticePage("Géré ailleurs", "Géré par le plan de contrôle", controlPlaneNotice)
 }
 func controlPlaneMain() templ.Component {
-	return noticeMain("Managed elsewhere", "Managed by the control plane", controlPlaneNotice)
+	return noticeMain("Géré ailleurs", "Géré par le plan de contrôle", controlPlaneNotice)
 }
 
-const lastOwnerNotice = "This is the last remaining owner. Appoint another owner before removing this one."
+const lastOwnerNotice = "C'est le dernier propriétaire actif. Nommez un autre propriétaire avant de retirer celui-ci."
 
 func lastOwnerPage() templ.Component {
-	return noticePage("Last owner", "Last owner", lastOwnerNotice)
+	return noticePage("Dernier propriétaire", "Dernier propriétaire", lastOwnerNotice)
 }
 func lastOwnerMain() templ.Component {
-	return noticeMain("Last owner", "Last owner", lastOwnerNotice)
+	return noticeMain("Dernier propriétaire", "Dernier propriétaire", lastOwnerNotice)
 }
 
 func conflictPage() templ.Component {
-	return noticePage("Conflict", "Conflict", "That value is already taken in this tenant.")
+	return noticePage("Valeur déjà utilisée", "Valeur déjà utilisée", "Cette valeur est déjà utilisée dans ce tenant. Choisissez-en une autre.")
 }
 func conflictMain() templ.Component {
-	return noticeMain("Conflict", "Conflict", "That value is already taken in this tenant.")
+	return noticeMain("Valeur déjà utilisée", "Valeur déjà utilisée", "Cette valeur est déjà utilisée dans ce tenant. Choisissez-en une autre.")
 }
 
 func invalidRequestPage() templ.Component {
-	return noticePage("Invalid request", "Invalid request", "The submitted values are not valid.")
+	return noticePage("Valeurs invalides", "Valeurs invalides", "Les valeurs envoyées ne sont pas valides. Corrigez-les, puis réessayez.")
 }
 func invalidRequestMain() templ.Component {
-	return noticeMain("Invalid request", "Invalid request", "The submitted values are not valid.")
+	return noticeMain("Valeurs invalides", "Valeurs invalides", "Les valeurs envoyées ne sont pas valides. Corrigez-les, puis réessayez.")
 }
 
 func invalidTenantPage() templ.Component {
-	return noticePage("Tenant unavailable", "Tenant unavailable", "That tenant is suspended or is not linked to your account.")
+	return noticePage("Tenant indisponible", "Tenant indisponible", "Ce tenant est suspendu ou n'est pas lié à votre compte.")
 }
 func invalidTenantMain() templ.Component {
-	return noticeMain("Tenant unavailable", "Tenant unavailable", "That tenant is suspended or is not linked to your account.")
+	return noticeMain("Tenant indisponible", "Tenant indisponible", "Ce tenant est suspendu ou n'est pas lié à votre compte.")
 }

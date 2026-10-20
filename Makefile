@@ -5,7 +5,7 @@ STATICCHECK_CACHE ?= $(CURDIR)/.tmp/staticcheck
 GO := env GOCACHE=$(GOCACHE) go
 BINARY := bin/chat
 TEMPL := tools/templ/bin/templ
-SHADCN_TEMPL := tools/shadcn-templ/bin/templui
+SHADCN_TEMPL := tools/shadcn-templ/bin/shadcn-templ
 MODD := tools/modd/bin/modd
 STATICCHECK := tools/staticcheck/bin/staticcheck
 GOVULNCHECK := tools/govulncheck/bin/govulncheck
@@ -33,7 +33,7 @@ $(TEMPL): go.mod go.sum Makefile
 
 $(SHADCN_TEMPL): go.mod go.sum Makefile
 	mkdir -p $(dir $@)
-	env GOBIN=$(CURDIR)/$(dir $@) GOCACHE=$(GOCACHE) go install github.com/templui/templui/v2/cmd/templui
+	env GOBIN=$(CURDIR)/$(dir $@) GOCACHE=$(GOCACHE) go install github.com/axadrn/shadcn-templ/v2/cmd/shadcn-templ
 
 $(MODD): go.mod go.sum Makefile
 	mkdir -p $(dir $@)
@@ -75,16 +75,18 @@ run-with-env: .env
 	set +a; \
 	$(value CMD)
 
-generate: $(TEMPL)
+generate: $(TEMPL) $(SHADCN_TEMPL)
 	env GOCACHE=$(GOCACHE) $(TEMPL) generate
+	$(SHADCN_TEMPL) bundle --silent
 
 assets:
-	env GOCACHE=$(GOCACHE) ./scripts/vendor-templui-assets.sh
 	npm run assets:vendor
 	npm run css:build
 
-fmt:
+# The shadcn-templ primitives in http/ui keep their upstream formatting.
+fmt: $(TEMPL)
 	$(GO) fmt ./...
+	for path in internal/adapter/driving/http/*.templ internal/adapter/driving/http/components; do $(TEMPL) fmt "$$path" || exit 1; done
 
 vet:
 	$(GO) vet ./...

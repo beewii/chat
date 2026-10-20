@@ -83,7 +83,7 @@ func (h *handler) adminOverview(w http.ResponseWriter, r *http.Request) {
 		h.tenancyFailure(w, r, "list tenant organizations", err)
 		return
 	}
-	state := adminOrganizationsState{Organizations: organizations, Writable: h.localResource("organization")}
+	state := adminOrganizationsState{Shell: h.shell(r, tenantdomain.OrganizationAccess{}), Organizations: organizations, Writable: h.localResource("organization")}
 	h.renderPageOrFragment(w, r, http.StatusOK, adminOrganizationsPage(state), adminOrganizationsMain(state))
 }
 
@@ -93,7 +93,7 @@ func (h *handler) adminAccounts(w http.ResponseWriter, r *http.Request) {
 		h.tenancyFailure(w, r, "list tenant accounts", err)
 		return
 	}
-	state := adminAccountsState{Accounts: accounts, Writable: h.localResource("member")}
+	state := adminAccountsState{Shell: h.shell(r, tenantdomain.OrganizationAccess{}), Accounts: accounts, Writable: h.localResource("member")}
 	h.renderPageOrFragment(w, r, http.StatusOK, adminAccountsPage(state), adminAccountsMain(state))
 }
 
@@ -120,7 +120,8 @@ func (h *handler) adminAudit(w http.ResponseWriter, r *http.Request) {
 		h.tenancyFailure(w, r, "list audit events", err)
 		return
 	}
-	h.renderPageOrFragment(w, r, http.StatusOK, adminAuditPage(events), adminAuditMain(events))
+	state := adminAuditState{Shell: h.shell(r, tenantdomain.OrganizationAccess{}), Events: events}
+	h.renderPageOrFragment(w, r, http.StatusOK, adminAuditPage(state), adminAuditMain(state))
 }
 
 func (h *handler) adminOrganizationMembers(w http.ResponseWriter, r *http.Request) {
@@ -129,7 +130,7 @@ func (h *handler) adminOrganizationMembers(w http.ResponseWriter, r *http.Reques
 		h.tenancyFailure(w, r, "list tenant organization members", err)
 		return
 	}
-	state := membersState{Organization: organization, Members: members, Writable: h.localResource("organization_membership"), Administrative: true}
+	state := membersState{Shell: h.shell(r, tenantdomain.OrganizationAccess{}), Organization: organization, Members: members, Writable: h.localResource("organization_membership"), Administrative: true, CurrentUserID: identityFromRequest(r).ID}
 	h.renderPageOrFragment(w, r, http.StatusOK, membersPage(state), membersMain(state))
 }
 
@@ -211,10 +212,12 @@ func (h *handler) organizationMembers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	state := membersState{
-		Organization: access.Organization,
-		Members:      members,
-		Writable:     h.localResource("organization_membership"),
-		ManageOwners: access.Role.Permits(tenantdomain.PermissionManageOrganizationOwners),
+		Shell:         h.shell(r, access),
+		Organization:  access.Organization,
+		Members:       members,
+		Writable:      h.localResource("organization_membership"),
+		ManageOwners:  access.Role.Permits(tenantdomain.PermissionManageOrganizationOwners),
+		CurrentUserID: identityFromRequest(r).ID,
 	}
 	h.renderPageOrFragment(w, r, http.StatusOK, membersPage(state), membersMain(state))
 }

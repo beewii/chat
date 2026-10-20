@@ -3,7 +3,9 @@
 //
 // The base-origin OIDC continuation is an intentionally bodyless, non-cacheable
 // redirect that consumes the start token in one request. The shared layout
-// boosts every internal navigation and form submission with HTMX (hx-boost).
+// boosts every internal navigation and form submission with HTMX (hx-boost)
+// and disables the HTMX history cache, so Back reloads the page from the
+// server instead of restoring a snapshot with menus open.
 // Handlers bound their input, run with the request context and render templ
 // components. The middleware chain (security
 // headers, request ID, panic recovery, logging, body limit, cross-origin
@@ -48,12 +50,15 @@
 // manage_teams organization permission. Team and team-membership writes follow
 // their own ownership keys, so one may stay writable while the other is managed.
 //
-// Application-owned components belong in a dedicated subpackage of this
-// adapter. shadcn-templ primitives are imported directly from
-// github.com/templui/templui/v2/components and composed in views; the
-// generated JS bundle is mounted once from the shared layout
-// (@components.Scripts) and served from /components/templui-<hash>.js.
-// Theme changes belong in assets/css/globals.css.
+// Application-owned components belong in the components subpackage, which
+// composes the shadcn-templ primitives its CLI copies into the ui
+// subpackage. The generated JS bundle is mounted once from the shared layout
+// (@ui.Scripts) and served with the embedded assets under /assets/js/ui/.
+// Signed-in tenant pages render inside components.AppShell, built per request
+// by shell from the session identity and the organization access, so the
+// sidebar offers only what the roles permit; signed-out pages and notices use
+// components.CenteredShell. Pages are French. Theme changes belong in the
+// assets/css sources.
 //
 // Presentation-only validation stays in this adapter. Product rules and use
 // case orchestration belong to their core context and are reached through

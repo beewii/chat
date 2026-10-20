@@ -13,7 +13,7 @@ type Store interface {
 	EnsureOrganization(context.Context, domain.ProvisioningActor, domain.Organization, *domain.WriteCondition) (domain.Organization, error)
 	EnsureOrganizationMembership(context.Context, domain.ProvisioningActor, domain.OrganizationMembership, *domain.WriteCondition) (domain.OrganizationMembership, error)
 	ResolveActiveTenantByHostname(context.Context, string) (domain.Tenant, error)
-	ListAccessibleOrganizations(context.Context, string, string) ([]domain.Organization, error)
+	ListAccessibleOrganizations(context.Context, string, string) ([]domain.OrganizationAccess, error)
 	ResolveAccessibleOrganization(context.Context, string, string, string) (domain.OrganizationAccess, error)
 
 	// Tenant-scoped reads for the console. They return metadata only: no

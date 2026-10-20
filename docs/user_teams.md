@@ -158,8 +158,8 @@ and writes add `requireConsoleWrites("team"|"team_membership", ...)`. The
 routes exist only when `httpadapter.Options.Teams` is set; forms hidden with
 `readOnlyNotice` when control-plane owned. State lives in `views.go` and
 templates in `teams.templ` (`teamsPage`/`teamsMain`, `teamPage`/`teamMain`)
-with templui primitives; `organizationMain` links to the team list. POST
-redirects with 303. Regenerate templ output, do not edit `*_templ.go`.
+with shadcn-templ primitives; `organizationMain` and the sidebar link to the
+team list. POST redirects with 303. Regenerate templ output, do not edit `*_templ.go`.
 
 ### 2.6 Documentation
 

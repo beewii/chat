@@ -1,0 +1,60 @@
+/* Layer 1: the default palette. Raw values with no usage meaning; tokens.css
+   maps them to roles. A brand stylesheet overrides these variables only.
+   Values come from the Tailwind CSS v4 palette (blue, zinc, green, amber,
+   red). Some steps are one shade darker than their Tailwind name so the
+   semantic layer keeps WCAG AA contrast: success-600 is green-700. */
+:root {
+  --palette-primary-50: oklch(97% 0.014 254.604);
+  --palette-primary-100: oklch(93.2% 0.032 255.585);
+  --palette-primary-200: oklch(88.2% 0.059 254.128);
+  --palette-primary-300: oklch(80.9% 0.105 251.813);
+  --palette-primary-400: oklch(70.7% 0.165 254.624);
+  --palette-primary-500: oklch(62.3% 0.214 259.815);
+  --palette-primary-600: oklch(54.6% 0.245 262.881);
+  --palette-primary-700: oklch(48.8% 0.243 264.376);
+  --palette-primary-800: oklch(42.4% 0.199 265.638);
+  --palette-primary-900: oklch(37.9% 0.146 265.522);
+
+  --palette-neutral-50: oklch(98.5% 0 0);
+  --palette-neutral-100: oklch(96.7% 0.001 286.375);
+  --palette-neutral-200: oklch(92% 0.004 286.32);
+  --palette-neutral-300: oklch(87.1% 0.006 286.286);
+  --palette-neutral-400: oklch(70.5% 0.015 286.067);
+  --palette-neutral-500: oklch(55.2% 0.016 285.938);
+  --palette-neutral-600: oklch(44.2% 0.017 285.786);
+  --palette-neutral-700: oklch(37% 0.013 285.805);
+  --palette-neutral-800: oklch(27.4% 0.006 286.033);
+  --palette-neutral-900: oklch(21% 0.006 285.885);
+  --palette-neutral-950: oklch(14.1% 0.005 285.823);
+
+  /* Dark mode surfaces, from the deepest to the most raised. */
+  --palette-surface-950: oklch(14.1% 0.005 285.823);
+  --palette-surface-900: oklch(17% 0.005 285.85);
+  --palette-surface-850: oklch(19% 0.006 285.87);
+  --palette-surface-800: oklch(21% 0.006 285.885);
+  --palette-surface-750: oklch(24% 0.006 285.95);
+  --palette-surface-700: oklch(27.4% 0.006 286.033);
+  --palette-surface-600: oklch(33% 0.01 285.9);
+  --palette-surface-accent: oklch(26% 0.06 264);
+
+  --palette-success-50: oklch(98.2% 0.018 155.826);
+  --palette-success-500: oklch(72.3% 0.219 149.579);
+  --palette-success-600: oklch(52.7% 0.154 150.069);
+
+  --palette-warning-50: oklch(98.7% 0.022 95.277);
+  --palette-warning-500: oklch(76.9% 0.188 70.08);
+  --palette-warning-700: oklch(47.3% 0.137 46.201);
+
+  --palette-danger-50: oklch(97.1% 0.013 17.38);
+  --palette-danger-400: oklch(70.4% 0.191 22.216);
+  --palette-danger-500: oklch(63.7% 0.237 25.331);
+  --palette-danger-600: oklch(57.7% 0.245 27.325);
+  --palette-danger-700: oklch(50.5% 0.213 27.518);
+
+  --palette-white: oklch(100% 0 0);
+
+  --palette-font-sans: "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --palette-font-mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  /* The typeface of the product name; a brand stylesheet may declare its own. */
+  --palette-font-brand: var(--palette-font-sans);
+}

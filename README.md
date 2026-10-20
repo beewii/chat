@@ -133,10 +133,12 @@ internal/adapter/driven/github/               direct GitHub OAuth adapter
 internal/adapter/driven/oidc/                 Google and generic OIDC adapter
 internal/adapter/driven/smtp/                 informational access email
 internal/adapter/driving/http/                public host routing and server-rendered pages
+internal/adapter/driving/http/components/     application shell and page building blocks
+internal/adapter/driving/http/ui/             shadcn-templ primitives copied by its CLI
 internal/adapter/driving/provisioning/        mTLS JSON control plane
 internal/cli/                                 commands, composition, and coordinated lifecycle
 internal/config/                              CHAT_* configuration
-assets/                                       embedded CSS, HTMX, and templUI bundle
+assets/                                       embedded CSS, fonts, scripts, HTMX, and the shadcn-templ bundle
 docs/                                         extension and operational guidance
 ```
 
@@ -161,7 +163,7 @@ Host dispatch happens before session authentication:
 - an active `tenant_domains` row identifies a tenant host;
 - malformed, unknown, suspended-tenant, and suspended-domain hosts receive the
   same 404 response;
-- health, assets, and the templUI script remain globally reachable.
+- health and assets remain globally reachable.
 
 Resolutions are memoized for `CHAT_TENANT_CACHE_TTL`, unknown hostnames
 included, so a request flood cannot turn into one query per request. A
@@ -221,10 +223,33 @@ status. Every initiating host, including the base origin, consumes its own
 handoff and creates its own hostname-bound session. Redirect origins use
 configuration, never raw `Host`.
 
-The shared layout mounts `@components.Scripts()` exactly once and serves the
-matching templUI bundle from `/components/`. Edit `.templ` and
-`assets/css/globals.css`, then use repository generation targets; do not edit
-generated templ or compiled CSS.
+## Interface
+
+Pages are server-rendered in French, with the formal "vous". Signed-in tenant
+pages share one application shell: a sidebar with the organization switcher,
+the organization's pages the member may open and the account menu (theme,
+organization choice, tenant console, sign-out), which becomes a sheet below
+768 px. Sign-in, tenant
+choice and notices use a centered card; the platform console has its own
+header. Every action works without JavaScript: form choices are native
+selects, and the account menu falls back to plain links, repeated in the main
+region on narrow screens.
+
+The UI composes shadcn-templ v2 primitives, copied into
+`internal/adapter/driving/http/ui/` by its CLI (`components.json`, `go tool
+shadcn-templ add <name>`). `make generate` runs `templ generate` and
+`shadcn-templ bundle`, which writes the component JS bundle to `assets/js/ui/`;
+the shared layout mounts it once with `@ui.Scripts()`. `assets/js/theme.js`
+applies the stored light or dark theme before the first paint and
+`assets/js/shell.js` runs the account menu and the organization switcher.
+
+The theme has three layers: `assets/css/theme/palette.css` holds raw values
+(Tailwind blue and zinc by default), `assets/css/theme/tokens.css` maps them to
+semantic roles for light and dark, and `assets/css/globals.css` holds the
+application rules. Geist and Geist Mono (SIL Open Font License) are vendored
+under `assets/vendor/fonts`, since the CSP allows same-origin fonts only. Edit
+`.templ` and the CSS sources, then use repository generation targets; do not
+edit generated templ, the bundle or compiled CSS.
 
 ## Database roles and configuration
 

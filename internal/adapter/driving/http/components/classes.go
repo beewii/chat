@@ -1,0 +1,29 @@
+package components
+
+// Class sets shared by the controls of the design system. They are passed
+// through the Class prop of shadcn-templ primitives, whose tailwind-merge
+// drops the conflicting defaults.
+const (
+	// focusOutline restores the design system focus indicator, a 2 px ring
+	// colored outline, where buttons draw a translucent ring.
+	focusOutline = "outline-none focus-visible:ring-0 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+
+	// buttonReset removes the primitive button's own type, motion and
+	// border so the design system values apply.
+	buttonReset = "font-normal text-[14px] leading-[1.45] border-0 bg-clip-border active:not-aria-[haspopup]:translate-y-0 " + focusOutline
+
+	// iconButton is the 40 px square icon button of headers and dialogs.
+	iconButton = buttonReset + " size-10 rounded-[8px] bg-transparent p-0 text-muted-foreground hover:bg-accent hover:text-foreground aria-expanded:bg-transparent aria-expanded:text-muted-foreground [&_svg]:size-[18px]"
+
+	// textActionButton is the 32 px text button of headers.
+	textActionButton = buttonReset + " h-8 gap-1.5 rounded-[8px] bg-transparent px-2.5 text-[13px] text-muted-foreground hover:bg-accent hover:text-foreground [&_svg]:size-[15px]"
+
+	// menuContent is the floating menu panel.
+	menuContent = "rounded-[10px] border border-border bg-card p-1.5 text-[14px] leading-[1.45] text-foreground shadow-md ring-0"
+
+	// menuItem is the 40 px menu row.
+	menuItem = "min-h-10 gap-2.5 rounded-[8px] px-2.5 py-0 text-[14px] leading-[1.45] text-foreground cursor-pointer hover:bg-accent focus:bg-accent focus:text-foreground not-data-[variant=destructive]:focus:**:text-foreground [&_svg]:size-[18px] [&_svg:not([class*='size-'])]:size-[18px]"
+
+	// menuSeparator is the 1 px rule between menu groups.
+	menuSeparator = "mx-0 my-1 h-px bg-border"
+)

@@ -1,0 +1,262 @@
+package components
+
+import (
+	"github.com/beewii/chat/internal/adapter/driving/http/ui/button"
+	"github.com/beewii/chat/internal/adapter/driving/http/ui/dropdownmenu"
+	"github.com/beewii/chat/internal/adapter/driving/http/ui/icon"
+	"github.com/beewii/chat/internal/adapter/driving/http/ui/sidebar"
+	"github.com/beewii/chat/internal/adapter/driving/http/ui/toast"
+)
+
+// AppShell renders the sidebar and the main region of a signed-in page.
+// Below md the sidebar becomes a sheet opened from the page header
+// (SidebarOpenButton).
+templ AppShell(shell Shell) {
+	@sidebar.Provider(sidebar.ProviderProps{DisableDefaultOpen: shell.Collapsed, Class: "h-svh min-h-0 overflow-hidden bg-background"}) {
+		@sidebar.Sidebar(sidebar.Props{
+			ID:          SidebarID,
+			Collapsible: sidebar.CollapsibleOffcanvas,
+			Class:       "border-r border-border [--sidebar:var(--muted)] group-data-[side=left]:border-r",
+			Attributes:  templ.Attributes{"role": "navigation", "aria-label": "Navigation et compte"},
+		}) {
+			@sidebarBrand()
+			if shell.OrganizationSlug != "" {
+				@organizationSwitcher(shell)
+			}
+			@sidebar.Content(sidebar.ContentProps{Class: "gap-3.5 px-2.5 pt-1 pb-3 overflow-y-auto"}) {
+				if shell.OrganizationSlug != "" {
+					@organizationLinks(shell)
+				}
+			}
+			@sidebar.Footer(sidebar.FooterProps{Class: "relative gap-0 border-t border-border px-2.5 pt-2 pb-2.5"}) {
+				@accountMenu(shell)
+			}
+		}
+		@sidebar.Inset(sidebar.InsetProps{ID: "contenu", Class: "min-h-0 min-w-0 overflow-hidden bg-background"}) {
+			// The sidebar opens only through its script below md, and at every
+			// width once collapsed, so the fallback links are repeated here for
+			// browsers without it.
+			<noscript>
+				<nav aria-label="Navigation sans JavaScript" class={ "border-b border-border", templ.KV("md:hidden", !shell.Collapsed) }>
+					@accountFallback(shell)
+				</nav>
+			</noscript>
+			{ children... }
+		}
+	}
+	@LiveRegions()
+}
+
+// LiveRegions are the polite and assertive announcement regions and the
+// toasts. Boosted navigation keeps them (hx-preserve), so an announcement or
+// a toast started on one page outlives the swap. The fixed, empty frame keeps
+// them out of the document flow, which would otherwise grow past the viewport.
+templ LiveRegions() {
+	<div id="live-regions" class="fixed top-0 left-0 size-0" hx-preserve="true">
+		<div role="status" aria-live="polite" class="sr-text" data-live-polite></div>
+		<div role="alert" aria-live="assertive" class="sr-text" data-live-assertive></div>
+		@toast.Toaster(toast.ToasterProps{Timeout: 4500, Limit: 1})
+	</div>
+}
+
+templ sidebarBrand() {
+	<div class="flex items-center gap-2.5 pt-3 pr-2.5 pb-2 pl-4">
+		@BrandName()
+		<span class="flex-1"></span>
+		@button.Button(button.Props{Variant: button.VariantGhost, Class: iconButton + " max-md:hidden", Attributes: templ.Attributes{"aria-label": "Masquer la barre latérale", "title": "Masquer la barre latérale", "data-templ-sidebar-trigger": SidebarID}}) {
+			@icon.PanelLeftClose(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
+		}
+		@button.Button(button.Props{Variant: button.VariantGhost, Class: iconButton + " md:hidden", Attributes: templ.Attributes{"aria-label": "Fermer la navigation", "title": "Fermer la navigation", "data-templ-sidebar-trigger": SidebarID}}) {
+			@icon.X(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
+		}
+	</div>
+}
+
+// BrandName is the product name shown in every shell.
+templ BrandName() {
+	<span class="font-brand text-[17px] leading-[1.1] font-bold tracking-[-0.02em]">{ DefaultBrandName }</span>
+}
+
+// SidebarOpenButton shows the navigation: it opens the sheet below md and
+// brings the hidden sidebar back on wider screens.
+templ SidebarOpenButton() {
+	@button.Button(button.Props{Variant: button.VariantGhost, Class: iconButton + " md:group-has-[[data-slot=sidebar][data-state=expanded]]/sidebar-wrapper:hidden", Attributes: templ.Attributes{"aria-label": "Afficher la navigation", "title": "Afficher la navigation", "data-templ-sidebar-trigger": SidebarID}}) {
+		@icon.PanelLeft(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
+	}
+}
+
+templ organizationSwitcher(shell Shell) {
+	<div class="relative px-2.5 pb-2.5">
+		@dropdownmenu.DropdownMenu(dropdownmenu.Props{ID: "organization-menu"}) {
+			<button
+				{ dropdownmenu.Trigger(ctx)... }
+				data-organization-switcher
+				class={ "flex min-h-12 w-full cursor-pointer items-center gap-2.5 rounded-[8px] border border-border bg-card px-2.5 py-1.5 text-left hover:border-input " + focusOutline }
+			>
+				<span aria-hidden="true" class="grid size-[30px] flex-none place-items-center rounded-[7px] bg-accent text-[12px] font-bold text-link">{ Initials(shell.OrganizationName) }</span>
+				<span class="flex min-w-0 flex-1 flex-col">
+					<span class="text-[11px] text-muted-foreground">Organisation</span>
+					<span class="truncate font-semibold">{ shell.OrganizationName }</span>
+				</span>
+				@icon.ChevronsUpDown(icon.Props{Class: "text-muted-foreground", Attributes: templ.Attributes{"aria-hidden": "true"}})
+			</button>
+			@dropdownmenu.Content(dropdownmenu.ContentProps{SideOffset: 6, Class: menuContent, Attributes: templ.Attributes{"aria-label": "Changer d'organisation"}}) {
+				@dropdownmenu.RadioGroup(dropdownmenu.RadioGroupProps{DefaultValue: shell.OrganizationSlug}) {
+					for _, organization := range shell.Organizations {
+						@dropdownmenu.RadioItem(dropdownmenu.RadioItemProps{
+							Value:      organization.Slug,
+							Class:      menuItem + " min-h-11 py-1 pr-2.5 pl-2.5 [&>[data-slot=dropdown-menu-radio-item-indicator]]:static [&>[data-slot=dropdown-menu-radio-item-indicator]]:order-last [&>[data-slot=dropdown-menu-radio-item-indicator]]:text-link",
+							Attributes: templ.Attributes{"data-href": "/o/" + organization.Slug + "/"},
+						}) {
+							<span aria-hidden="true" class="grid size-[26px] flex-none place-items-center rounded-[6px] bg-accent text-[11px] font-bold text-link">{ Initials(organization.Name) }</span>
+							<span class="flex min-w-0 flex-1 flex-col">
+								<span class="font-semibold" data-organization-name>{ organization.Name }</span>
+								<span class="text-[12px] text-muted-foreground">Rôle : { organization.Role }</span>
+							</span>
+						}
+					}
+				}
+			}
+		}
+	</div>
+}
+
+// organizationLinks are the pages of the current organization the member
+// may open.
+templ organizationLinks(shell Shell) {
+	@sidebar.Menu(sidebar.MenuProps{Class: "gap-px"}) {
+		@organizationLink("/o/"+shell.OrganizationSlug+"/", "Accueil")
+		if shell.User.MembersHref != "" {
+			@organizationLink(shell.User.MembersHref, "Membres")
+		}
+		if shell.User.TeamsHref != "" {
+			@organizationLink(shell.User.TeamsHref, "Équipes")
+		}
+	}
+}
+
+templ organizationLink(href, label string) {
+	@sidebar.MenuItem() {
+		@sidebar.MenuButton(sidebar.MenuButtonProps{
+			Href:  href,
+			Class: "h-auto min-h-[38px] gap-2 rounded-[8px] px-2.5 py-0 text-[14px] leading-[1.45] font-normal text-foreground hover:bg-accent hover:text-foreground active:bg-accent active:text-foreground ring-0 " + focusOutline,
+		}) {
+			<span class="min-w-0 flex-1 truncate">{ label }</span>
+		}
+	}
+}
+
+templ accountMenu(shell Shell) {
+	@dropdownmenu.DropdownMenu(dropdownmenu.Props{ID: "account-menu"}) {
+		<button
+			{ dropdownmenu.Trigger(ctx)... }
+			class={ "flex min-h-12 w-full cursor-pointer items-center gap-2.5 rounded-[8px] px-2 py-1 text-left hover:bg-accent " + focusOutline }
+		>
+			<span aria-hidden="true" class="grid size-8 flex-none place-items-center rounded-full bg-accent text-[12px] font-bold text-muted-foreground">{ Initials(shell.User.Name) }</span>
+			<span class="flex min-w-0 flex-1 flex-col">
+				<span class="truncate font-semibold">{ shell.User.Name }</span>
+				<span class="text-[12px] text-muted-foreground">Compte</span>
+			</span>
+			@icon.Ellipsis(icon.Props{Class: "text-muted-foreground", Attributes: templ.Attributes{"aria-hidden": "true"}})
+		</button>
+		@dropdownmenu.Content(dropdownmenu.ContentProps{Side: dropdownmenu.SideTop, SideOffset: 4, Class: menuContent, Attributes: templ.Attributes{"aria-label": "Compte"}}) {
+			<div class="mb-1 border-b border-border px-2.5 pt-2 pb-2.5">
+				<div class="font-semibold">{ shell.User.Email }</div>
+			</div>
+			@dropdownmenu.Item(dropdownmenu.ItemProps{Class: menuItem, Attributes: templ.Attributes{"data-toggle-theme": true}}) {
+				<span class="contents dark:hidden">
+					@icon.Moon(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
+					Passer en thème sombre
+				</span>
+				<span class="hidden dark:contents">
+					@icon.Sun(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
+					Passer en thème clair
+				</span>
+			}
+			@dropdownmenu.Separator(dropdownmenu.SeparatorProps{Class: menuSeparator})
+			@dropdownmenu.Item(dropdownmenu.ItemProps{Href: "/organizations", Class: menuItem}) {
+				@icon.ArrowLeftRight(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
+				Changer d'organisation
+			}
+			if shell.User.TenantConsole {
+				@dropdownmenu.Item(dropdownmenu.ItemProps{Href: "/admin", Class: menuItem}) {
+					@icon.Layers(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
+					Console du tenant
+				}
+			}
+			@dropdownmenu.Separator(dropdownmenu.SeparatorProps{Class: menuSeparator})
+			// A menu item is not a submit button, so signing out submits the
+			// hidden form below.
+			@dropdownmenu.Item(dropdownmenu.ItemProps{Class: menuItem, Attributes: templ.Attributes{"data-sign-out": true}}) {
+				@icon.LogOut(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
+				Se déconnecter
+			}
+		}
+	}
+	<form id="sign-out-form" method="post" action="/sign-out" hx-boost="false" hidden></form>
+	<noscript>
+		@accountFallback(shell)
+	</noscript>
+}
+
+// accountFallback keeps every destination reachable without JavaScript, when
+// the account menu cannot open.
+templ accountFallback(shell Shell) {
+	<ul class="grid gap-1 px-4 py-2 text-sm">
+		if shell.User.MembersHref != "" {
+			<li><a href={ templ.SafeURL(shell.User.MembersHref) }>Membres</a></li>
+		}
+		if shell.User.TeamsHref != "" {
+			<li><a href={ templ.SafeURL(shell.User.TeamsHref) }>Équipes</a></li>
+		}
+		<li><a href="/organizations">Changer d'organisation</a></li>
+		if shell.User.TenantConsole {
+			<li><a href="/admin">Console du tenant</a></li>
+		}
+		<li>
+			<form method="post" action="/sign-out" hx-boost="false">
+				<button type="submit" class="cursor-pointer text-link underline">Se déconnecter</button>
+			</form>
+		</li>
+	</ul>
+}
+
+// CenteredShell frames the pages shown outside the application navigation:
+// sign-in, tenant choice, notices and errors.
+templ CenteredShell() {
+	<main id="contenu" class="flex h-svh overflow-y-auto p-6">
+		<div class="m-auto grid w-full max-w-sm gap-4 rounded-[14px] border border-border bg-card p-5 shadow-xl">
+			<div class="flex items-center gap-2.5">
+				@BrandName()
+			</div>
+			{ children... }
+		</div>
+	</main>
+	@LiveRegions()
+}
+
+// ConsoleShell frames the platform console, served by the base origin outside
+// any tenant.
+templ ConsoleShell() {
+	<div class="flex h-svh flex-col bg-background">
+		<header class="flex-none border-b border-border bg-card">
+			<div class="mx-auto flex min-h-14 max-w-4xl items-center justify-between gap-3 px-6">
+				<div class="flex items-center gap-2.5">
+					@BrandName()
+				</div>
+				<form method="post" action="/sign-out" hx-boost="false">
+					@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantGhost, Class: textActionButton}) {
+						@icon.LogOut(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
+						Se déconnecter
+					}
+				</form>
+			</div>
+		</header>
+		<div class="min-h-0 flex-1 overflow-y-auto">
+			<main id="contenu" class="mx-auto grid max-w-4xl gap-5 px-6 pt-3 pb-14">
+				{ children... }
+			</main>
+		</div>
+	</div>
+	@LiveRegions()
+}

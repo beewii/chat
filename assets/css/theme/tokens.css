@@ -1,0 +1,177 @@
+/* Layer 2: semantic tokens, consumed by the shadcn-templ primitives through
+   @theme inline in globals.css. Every value points at a palette variable, so
+   a brand changes palette.css values, never these roles. */
+@import "./palette.css";
+
+:root {
+  --radius: 0.625rem;
+
+  --background: var(--palette-neutral-50);
+  --foreground: var(--palette-neutral-900);
+  --card: var(--palette-white);
+  --card-foreground: var(--palette-neutral-900);
+  --popover: var(--palette-white);
+  --popover-foreground: var(--palette-neutral-900);
+
+  --primary: var(--palette-primary-600);
+  --primary-hover: var(--palette-primary-700);
+  --primary-active: var(--palette-primary-800);
+  --primary-foreground: var(--palette-white);
+
+  --secondary: var(--palette-neutral-100);
+  --secondary-hover: var(--palette-neutral-200);
+  --secondary-foreground: var(--palette-neutral-800);
+
+  --muted: var(--palette-neutral-100);
+  --muted-foreground: var(--palette-neutral-600);
+
+  --accent: var(--palette-primary-50);
+  --accent-foreground: var(--palette-primary-700);
+
+  --destructive: var(--palette-danger-600);
+  --destructive-hover: var(--palette-danger-700);
+  --destructive-foreground: var(--palette-white);
+  --destructive-text: var(--palette-danger-600);
+  --link: var(--palette-primary-600);
+
+  --success: var(--palette-success-600);
+  --success-foreground: var(--palette-white);
+  --success-soft: var(--palette-success-50);
+  --warning: var(--palette-warning-700);
+  --warning-foreground: var(--palette-white);
+  --warning-soft: var(--palette-warning-50);
+  --info: var(--palette-primary-600);
+  --info-foreground: var(--palette-white);
+  --info-soft: var(--palette-primary-50);
+
+  --border: var(--palette-neutral-200);
+  --border-strong: var(--palette-neutral-300);
+  /* Form controls need 3:1 against their surface. */
+  --input: var(--palette-neutral-500);
+  --ring: var(--palette-primary-500);
+
+  --sidebar: var(--palette-white);
+  --sidebar-foreground: var(--palette-neutral-900);
+  --sidebar-primary: var(--palette-primary-600);
+  --sidebar-primary-foreground: var(--palette-white);
+  --sidebar-accent: var(--palette-primary-50);
+  --sidebar-accent-foreground: var(--palette-primary-700);
+  --sidebar-border: var(--palette-neutral-200);
+  --sidebar-ring: var(--palette-primary-500);
+
+  --chart-1: var(--palette-primary-600);
+  --chart-2: var(--palette-primary-400);
+  --chart-3: var(--palette-primary-300);
+  --chart-4: var(--palette-neutral-500);
+  --chart-5: var(--palette-primary-900);
+
+  --font-sans: var(--palette-font-sans);
+  --font-mono: var(--palette-font-mono);
+  --font-brand: var(--palette-font-brand);
+
+  --shadow-color: 240 10% 10%;
+  --shadow-xs: 0 1px 2px 0 hsl(var(--shadow-color) / 0.06);
+  --shadow-sm: 0 1px 2px 0 hsl(var(--shadow-color) / 0.06), 0 1px 3px 0 hsl(var(--shadow-color) / 0.08);
+  --shadow-md: 0 2px 4px -1px hsl(var(--shadow-color) / 0.07), 0 4px 10px -2px hsl(var(--shadow-color) / 0.1);
+  --shadow-lg: 0 8px 16px -4px hsl(var(--shadow-color) / 0.1), 0 16px 32px -8px hsl(var(--shadow-color) / 0.12);
+  --shadow-xl: 0 12px 24px -6px hsl(var(--shadow-color) / 0.12), 0 28px 56px -12px hsl(var(--shadow-color) / 0.16);
+
+  /* Opaque 2 px ring with a 2 px offset. */
+  --focus-ring: 0 0 0 2px var(--background), 0 0 0 4px var(--ring);
+
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --duration-fast: 120ms;
+  --duration-base: 180ms;
+  --duration-slow: 260ms;
+
+  --z-sticky: 10;
+  --z-overlay: 40;
+  --z-popover: 50;
+  --z-toast: 60;
+}
+
+.dark {
+  --background: var(--palette-surface-950);
+  --foreground: var(--palette-neutral-100);
+  --card: var(--palette-surface-850);
+  --card-foreground: var(--palette-neutral-100);
+  --popover: var(--palette-surface-850);
+  --popover-foreground: var(--palette-neutral-100);
+
+  /* White text keeps 4.5:1 on primary-600; hover goes darker. */
+  --primary: var(--palette-primary-600);
+  --primary-hover: var(--palette-primary-700);
+  --primary-active: var(--palette-primary-800);
+  --primary-foreground: var(--palette-white);
+
+  --secondary: var(--palette-surface-750);
+  --secondary-hover: var(--palette-surface-600);
+  --secondary-foreground: var(--palette-neutral-200);
+
+  --muted: var(--palette-surface-800);
+  --muted-foreground: var(--palette-neutral-400);
+
+  --accent: var(--palette-surface-accent);
+  --accent-foreground: var(--palette-primary-300);
+
+  --destructive: var(--palette-danger-500);
+  --destructive-hover: var(--palette-danger-600);
+  --destructive-foreground: var(--palette-white);
+  --destructive-text: var(--palette-danger-400);
+  --link: var(--palette-primary-400);
+
+  --success: var(--palette-success-500);
+  --success-foreground: var(--palette-neutral-950);
+  --success-soft: color-mix(in srgb, var(--palette-success-500) 18%, var(--palette-surface-850));
+  --warning: var(--palette-warning-500);
+  --warning-foreground: var(--palette-neutral-950);
+  --warning-soft: color-mix(in srgb, var(--palette-warning-500) 18%, var(--palette-surface-850));
+  --info: var(--palette-primary-400);
+  --info-foreground: var(--palette-neutral-950);
+  --info-soft: var(--palette-surface-accent);
+
+  --border: var(--palette-surface-700);
+  --border-strong: var(--palette-surface-600);
+  --input: var(--palette-neutral-500);
+  --ring: var(--palette-primary-400);
+
+  --sidebar: var(--palette-surface-900);
+  --sidebar-foreground: var(--palette-neutral-100);
+  --sidebar-primary: var(--palette-primary-600);
+  --sidebar-primary-foreground: var(--palette-white);
+  --sidebar-accent: var(--palette-surface-accent);
+  --sidebar-accent-foreground: var(--palette-primary-300);
+  --sidebar-border: var(--palette-surface-700);
+  --sidebar-ring: var(--palette-primary-400);
+
+  --chart-1: var(--palette-primary-400);
+  --chart-2: var(--palette-primary-300);
+  --chart-3: var(--palette-primary-200);
+  --chart-4: var(--palette-neutral-400);
+  --chart-5: var(--palette-primary-700);
+
+  --shadow-color: 240 10% 2%;
+  --shadow-xs: 0 1px 2px 0 hsl(var(--shadow-color) / 0.5);
+  --shadow-sm: 0 1px 3px 0 hsl(var(--shadow-color) / 0.5);
+  --shadow-md: 0 2px 6px -1px hsl(var(--shadow-color) / 0.55), 0 6px 14px -3px hsl(var(--shadow-color) / 0.5);
+  --shadow-lg: 0 10px 22px -6px hsl(var(--shadow-color) / 0.6), 0 20px 44px -10px hsl(var(--shadow-color) / 0.55);
+  --shadow-xl: 0 16px 32px -8px hsl(var(--shadow-color) / 0.65), 0 36px 70px -16px hsl(var(--shadow-color) / 0.6);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --duration-fast: 0ms;
+    --duration-base: 0ms;
+    --duration-slow: 0ms;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

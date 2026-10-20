@@ -150,7 +150,10 @@ func (f *fakeTenancy) ResolveActiveTenantByHostname(_ context.Context, hostname 
 	}
 	return tenant, nil
 }
-func (f *fakeTenancy) ListAccessibleOrganizations(_ context.Context, tenantID, userID string) ([]tenantdomain.Organization, error) {
+
+// ListAccessibleOrganizations grants the user membershipRole in every
+// organization of the fake.
+func (f *fakeTenancy) ListAccessibleOrganizations(_ context.Context, tenantID, userID string) ([]tenantdomain.OrganizationAccess, error) {
 	f.gotTenant, f.gotUser = tenantID, userID
 	if f.listErr != nil {
 		return nil, f.listErr
@@ -158,7 +161,11 @@ func (f *fakeTenancy) ListAccessibleOrganizations(_ context.Context, tenantID, u
 	if !f.scopeMatches(tenantID, userID) {
 		return nil, nil
 	}
-	return f.organizations, nil
+	accessible := make([]tenantdomain.OrganizationAccess, 0, len(f.organizations))
+	for _, organization := range f.organizations {
+		accessible = append(accessible, tenantdomain.OrganizationAccess{Organization: organization, Role: f.membershipRole})
+	}
+	return accessible, nil
 }
 func (f *fakeTenancy) ResolveAccessibleOrganization(_ context.Context, tenantID, userID, slug string) (tenantdomain.OrganizationAccess, error) {
 	f.gotTenant, f.gotUser, f.gotSlug = tenantID, userID, slug
@@ -298,6 +305,18 @@ func TestGlobalHealthAndAssetsIgnoreHostRouting(t *testing.T) {
 	}
 }
 
+func TestAssetsServeSelfHostedFonts(t *testing.T) {
+	auth, tenancy := defaultFakes()
+	handler := newTestHandler(auth, tenancy, false)
+	rec := request(t, handler, http.MethodGet, "http://unknown.localhost/assets/vendor/fonts/geist-latin-wght-normal.woff2", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("font status=%d", rec.Code)
+	}
+	if got := rec.Header().Get("Content-Type"); got != "font/woff2" {
+		t.Fatalf("font Content-Type=%q", got)
+	}
+}
+
 func TestBaseOriginSharesApplicationRoutesAndPlatformIsModeBound(t *testing.T) {
 	auth, tenancy := defaultFakes()
 	managed := newTestHandler(auth, tenancy, true)
@@ -331,7 +350,7 @@ func TestPlatformFormDocumentsAndNoJavaScriptFallback(t *testing.T) {
 	for _, content := range []string{
 		`id="initial-organization-help"`,
 		`aria-describedby="initial-organization-help"`,
-		`Every tenant starts with a Home organization. The first owner receives owner access to it.`,
+		`Chaque tenant démarre avec une organisation Home. Le premier propriétaire y reçoit un accès propriétaire.`,
 	} {
 		if !strings.Contains(full.Body.String(), content) {
 			t.Fatalf("full document missing %q", content)
@@ -596,7 +615,7 @@ func TestTenantHandoffCreatesLocalSessionAndRejectsInvalidAttempts(t *testing.T)
 	}
 	auth.handoffToken = ""
 	rec = request(t, handler, http.MethodGet, "http://demo.localhost/auth/complete?code=replayed", nil, binding)
-	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "invalid or expired") {
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "pas valide ou a expiré") {
 		t.Fatalf("invalid status=%d body=%s", rec.Code, rec.Body)
 	}
 }
@@ -688,7 +707,7 @@ func TestFullDocumentsHTMXFragmentsAndProductionCookies(t *testing.T) {
 	handler := newTestHandler(auth, tenancy, true)
 	session := &http.Cookie{Name: developmentSessionCookieName, Value: "valid"}
 	full := request(t, handler, http.MethodGet, "http://demo.localhost/o/main/", nil, session)
-	if !strings.Contains(full.Body.String(), "<!doctype html>") || !strings.Contains(full.Body.String(), "Skip to content") {
+	if !strings.Contains(full.Body.String(), "<!doctype html>") || !strings.Contains(full.Body.String(), "Aller au contenu") {
 		t.Fatal("full document missing layout")
 	}
 	req := httptest.NewRequest(http.MethodGet, "http://demo.localhost/o/main/", nil)
@@ -696,7 +715,7 @@ func TestFullDocumentsHTMXFragmentsAndProductionCookies(t *testing.T) {
 	req.AddCookie(session)
 	fragment := httptest.NewRecorder()
 	handler.ServeHTTP(fragment, req)
-	if strings.Contains(fragment.Body.String(), "<!doctype html>") || !strings.Contains(fragment.Body.String(), "main-content") {
+	if strings.Contains(fragment.Body.String(), "<!doctype html>") || !strings.Contains(fragment.Body.String(), `id="contenu"`) {
 		t.Fatal("invalid HTMX fragment")
 	}
 	production := newTestHandler(auth, tenancy, false)
