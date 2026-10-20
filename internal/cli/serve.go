@@ -17,12 +17,14 @@ import (
 	githubadapter "github.com/beewii/chat/internal/adapter/driven/github"
 	"github.com/beewii/chat/internal/adapter/driven/oidc"
 	"github.com/beewii/chat/internal/adapter/driven/persistence"
+	"github.com/beewii/chat/internal/adapter/driven/xolo"
 	httpadapter "github.com/beewii/chat/internal/adapter/driving/http"
 	"github.com/beewii/chat/internal/adapter/driving/http/brand"
 	provisioningadapter "github.com/beewii/chat/internal/adapter/driving/provisioning"
 	"github.com/beewii/chat/internal/config"
 	"github.com/beewii/chat/internal/core/auth/port/driven"
 	authservice "github.com/beewii/chat/internal/core/auth/service"
+	chatservice "github.com/beewii/chat/internal/core/chat/service"
 	platformservice "github.com/beewii/chat/internal/core/platform/service"
 	tenantservice "github.com/beewii/chat/internal/core/tenancy/service"
 	webhookcore "github.com/beewii/chat/internal/core/webhook"
@@ -96,7 +98,18 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger, build Bu
 		return err
 	}
 	logger.InfoContext(ctx, "deployment mode configured", "mode", cfg.DeploymentMode, "ownership", cfg.Ownership())
-	publicServer := &http.Server{Addr: cfg.HTTPAddress, Handler: httpadapter.NewHandler(httpadapter.Options{Ownership: cfg.Ownership(), Logger: logger, Readiness: publicPool, Auth: auth, Tenancy: tenancy, Teams: tenantservice.NewTeams(persistence.NewTeamStore(publicPool)), Platform: platform, BaseURL: cfg.BaseURL, FormActionOrigins: auth.FormActionOrigins(), SessionTTL: cfg.SessionTTL, AuthRequestTTL: cfg.AuthRequestTTL, AuthHandoffTTL: cfg.AuthHandoffTTL, AuthRateLimitPerClient: cfg.AuthRateLimitPerClient, AuthRateLimitGlobal: cfg.AuthRateLimitGlobal, TrustedProxies: trustedProxies, TenantCacheTTL: cfg.TenantCacheTTL, Standalone: cfg.LocalAdministration(), Development: cfg.Environment == config.Development, Brand: brandPack}), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
+	// Replies outlive the request that asked for them; shutdown stops them.
+	replies, stopReplies := context.WithCancel(context.Background())
+	defer stopReplies()
+	handlerOptions := httpadapter.Options{Replies: replies, Ownership: cfg.Ownership(), Logger: logger, Readiness: publicPool, Auth: auth, Tenancy: tenancy, Teams: tenantservice.NewTeams(persistence.NewTeamStore(publicPool)), Platform: platform, BaseURL: cfg.BaseURL, FormActionOrigins: auth.FormActionOrigins(), SessionTTL: cfg.SessionTTL, AuthRequestTTL: cfg.AuthRequestTTL, AuthHandoffTTL: cfg.AuthHandoffTTL, AuthRateLimitPerClient: cfg.AuthRateLimitPerClient, AuthRateLimitGlobal: cfg.AuthRateLimitGlobal, TrustedProxies: trustedProxies, TenantCacheTTL: cfg.TenantCacheTTL, Standalone: cfg.LocalAdministration(), Development: cfg.Environment == config.Development, Brand: brandPack}
+	if cfg.ChatEnabled() {
+		gateway := xolo.New(cfg.XoloBaseURL, cfg.XoloAPIToken, newGatewayHTTPClient(cfg.XoloResponseHeaderTimeout))
+		handlerOptions.Chat = chatservice.New(gateway, gateway, persistence.NewChatStore(publicPool), chatservice.Options{DefaultModel: cfg.XoloDefaultModel, MaxMessageBytes: cfg.MaxMessageBytes, Logger: logger})
+	} else {
+		logger.WarnContext(ctx, "chat disabled: CHAT_XOLO_API_TOKEN is empty")
+	}
+	publicServer := &http.Server{Addr: cfg.HTTPAddress, Handler: httpadapter.NewHandler(handlerOptions), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
+	publicServer.RegisterOnShutdown(stopReplies)
 	publicListener, err := net.Listen("tcp", publicServer.Addr)
 	if err != nil {
 		return fmt.Errorf("listen on public address %s: %w", publicServer.Addr, err)

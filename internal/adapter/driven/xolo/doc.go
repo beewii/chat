@@ -1,0 +1,26 @@
+// Package xolo is the driven adapter for the Xolo LLM gateway and its
+// OpenAI-compatible API: GET /models and POST /chat/completions.
+//
+// Completions are always streamed: Stream reads server-sent events until
+// [DONE] and treats a stream that ends earlier as a gateway failure.
+//
+// Every request sends the configured bearer token to the configured base URL.
+// Tokens must never be logged or included in errors. The composition root
+// supplies the HTTP client: it refuses redirects and bounds the wait for
+// response headers. Response bodies are read through explicit size limits.
+// Transport failures, timeouts, server errors and malformed bodies map to
+// domain.ErrGatewayUnavailable; 401 and 403 map to domain.ErrGatewayRejected,
+// 429 to domain.ErrGatewayRateLimited, and a 404 on completions to
+// domain.ErrModelUnavailable. Errors keep a 512-byte excerpt of the gateway's
+// error body, which explains upstream refusals; request bodies and message
+// content never enter errors.
+//
+// The model list keeps only chat models: entries whose output modalities
+// include embeddings are dropped, and so are identifiers longer than a
+// conversation stores. Xolo repeats a model under each name that grants it
+// (organization-wide, then per team), so the list keeps the first entry per
+// organization and model name. It reads each model's description, context
+// length, image input, tools and reasoning parameters and price, and Xolo's
+// declarations: capabilities only when Xolo says they are declared, a price
+// only with its currency.
+package xolo

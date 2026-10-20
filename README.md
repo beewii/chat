@@ -128,10 +128,12 @@ internal/core/auth/                           tenant accounts, provider flows, h
 internal/core/platform/                       standalone tenant lifecycle
 internal/core/accessmail/                     bounded access-email delivery
 internal/core/tenancy/                        tenants, domains, organizations, memberships, teams
+internal/core/chat/                           conversations, replies, gateway failure kinds
 internal/adapter/driven/persistence/          pgx stores, tenant transactions, embedded migrations
 internal/adapter/driven/github/               direct GitHub OAuth adapter
 internal/adapter/driven/oidc/                 Google and generic OIDC adapter
 internal/adapter/driven/smtp/                 informational access email
+internal/adapter/driven/xolo/                 Xolo model list and streamed completions
 internal/adapter/driving/http/                public host routing and server-rendered pages
 internal/adapter/driving/http/components/     application shell and page building blocks
 internal/adapter/driving/http/ui/             shadcn-templ primitives copied by its CLI
@@ -151,7 +153,8 @@ Every tenant-scoped store operation begins a pgx transaction, calls
 `set_config('app.tenant_id', tenantID, true)`, performs its reads or writes,
 then commits or rolls back. The value is transaction-local and cannot leak to
 a reused pooled connection. PostgreSQL enables and forces RLS on accounts,
-organizations, memberships, teams, team memberships, and tenant audit events. Missing context denies
+organizations, memberships, teams, team memberships, chat conversations and
+messages, and tenant audit events. Missing context denies
 access. Global identity tables are reached through narrow principal-scoped
 functions and never expose organization data.
 
@@ -179,7 +182,10 @@ Tenant routes:
 | `GET /auth/complete` | consume a one-minute browser-bound handoff |
 | `POST /sign-out` | delete the tenant session and optionally end the provider session |
 | `GET /organizations` | choose from active accessible organizations |
-| `GET /o/{organizationSlug}/` | authenticated organization landing page |
+| `GET /o/{organizationSlug}/` | organization landing page; redirects to the chat when a gateway is configured |
+| `GET` and `POST /o/{organizationSlug}/chat` | new conversation: model choice and first message, for `use_chat` |
+| `GET /o/{organizationSlug}/chat/{conversationID}`, `POST .../messages` | a member's own conversation and its next message, for `use_chat` |
+| `POST /o/{organizationSlug}/chat/{conversationID}/replies/{replyID}/generate` | resume a pending reply whose generation vanished |
 | `GET` and `POST /o/{organizationSlug}/members` | organization member list and changes, for `org:owner` and `org:admin` |
 | `GET` and `POST /o/{organizationSlug}/teams`, `/teams/{teamSlug}`, plus `POST .../status`, `.../delete`, `.../members` and `.../members/{userID}/delete` | flat teams of organization members, for `org:owner` and `org:admin` |
 | `GET /admin` | tenant console: organizations, for `tenant:owner` |
@@ -250,6 +256,28 @@ application rules. Geist and Geist Mono (SIL Open Font License) are vendored
 under `assets/vendor/fonts`, since the CSP allows same-origin fonts only. Edit
 `.templ` and the CSS sources, then use repository generation targets; do not
 edit generated templ, the bundle or compiled CSS.
+
+## Chat
+
+Every organization role holds the `use_chat` permission. A member opens
+`/o/{slug}/chat`, picks one of the chat models Xolo lists (with its declared
+description, capabilities, context and price; `CHAT_XOLO_DEFAULT_MODEL` is
+preselected when listed), and sends a message. Conversations are private to
+one member of one organization and are kept across reloads; the sidebar lists
+the 50 most recent.
+
+The server stores the message with a pending reply, then asks Xolo
+(`POST /chat/completions`, streamed) with the full history, and redirects to
+the conversation once the reply is stored. A reply ends complete, failed with
+its kind (gateway unavailable, credentials rejected, quota or rate limit,
+model no longer served) or stopped at shutdown with its partial text; the
+member message is never lost, and the next message can be sent. One reply runs
+per conversation, claimed for a lease, so a pending reply whose generation
+vanished in a restart can be resumed from the conversation. When Xolo cannot
+list models, conversations stay readable and the composer explains why it is
+disabled. Without `CHAT_XOLO_API_TOKEN`, the chat pages say that no gateway is
+configured. Prompts and replies are never logged; logs carry conversation IDs,
+model names and gateway errors only.
 
 ## Branding
 
@@ -329,6 +357,12 @@ Important variables:
 | `CHAT_BRAND_STYLESHEET_FILE` | empty; CSS, at most 64 KiB |
 | `CHAT_BRAND_ASSETS_DIR` | empty; flat directory of fonts and images |
 | `CHAT_SOURCE_URL` | `https://github.com/beewii/chat`; `https` only |
+| `CHAT_XOLO_API_TOKEN` | empty (chat disabled); no whitespace |
+| `CHAT_XOLO_BASE_URL` | empty; required with a token, `https` in production |
+| `CHAT_XOLO_AUTH` | `api_token` (the only mode yet) |
+| `CHAT_XOLO_DEFAULT_MODEL` | empty; at most 200 bytes |
+| `CHAT_XOLO_RESPONSE_HEADER_TIMEOUT` | `30s`; one second to five minutes |
+| `CHAT_MAX_MESSAGE_BYTES` | `16384`; 1024 to 65536 |
 
 Provider variables are listed in `.env.dist`. Empty complete credential sets
 disable providers; partial sets fail startup. Production requires HTTPS for
@@ -744,6 +778,9 @@ to tenants created after deployment. It requires no migration and does not
 backfill existing tenants. During a multi-replica rollout, briefly suspend
 standalone tenant creation until every replica runs the new binary, so an older
 replica cannot create a tenant without `Home`.
+
+Migration `000018` adds the chat tables. Its rollback refuses while any
+conversation exists: export and delete them first, or prefer a forward fix.
 
 Rolling back 000006 discards new sessions, platform audit, and outbox history
 and expands global identity links back onto tenant accounts. Treat rollback as

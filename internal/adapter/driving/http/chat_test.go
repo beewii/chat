@@ -1,0 +1,414 @@
+package httpadapter
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/beewii/chat/internal/adapter/driven/xolo"
+	chatdomain "github.com/beewii/chat/internal/core/chat/domain"
+	chatservice "github.com/beewii/chat/internal/core/chat/service"
+)
+
+// memoryChatStore keeps the conversation store contract in memory.
+type memoryChatStore struct {
+	mu            sync.Mutex
+	conversations []*memoryConversation
+	nextID        int64
+}
+
+type memoryConversation struct {
+	conversation chatdomain.Conversation
+	owner        chatdomain.Owner
+	messages     []chatdomain.Message
+	claimed      map[int64]bool
+}
+
+func (s *memoryChatStore) find(owner chatdomain.Owner, id string) (*memoryConversation, error) {
+	for _, stored := range s.conversations {
+		if stored.conversation.ID == id && stored.owner == owner {
+			return stored, nil
+		}
+	}
+	return nil, chatdomain.ErrNotFound
+}
+
+func (s *memoryChatStore) turn(stored *memoryConversation, content string) chatdomain.Message {
+	s.nextID += 2
+	stored.messages = append(stored.messages,
+		chatdomain.Message{ID: s.nextID - 1, Role: chatdomain.RoleUser, Status: chatdomain.StatusComplete, Content: content},
+		chatdomain.Message{ID: s.nextID, Role: chatdomain.RoleAssistant, Status: chatdomain.StatusPending})
+	stored.conversation.UpdatedAt = time.Now()
+	return stored.messages[len(stored.messages)-1]
+}
+
+func (s *memoryChatStore) CreateConversation(_ context.Context, owner chatdomain.Owner, conversation chatdomain.NewConversation, content string) (chatdomain.Conversation, chatdomain.Message, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	stored := &memoryConversation{conversation: chatdomain.Conversation{ID: fmt.Sprintf("00000000-0000-0000-0000-%012d", len(s.conversations)+1), Title: conversation.Title, Model: conversation.Model}, owner: owner, claimed: map[int64]bool{}}
+	s.conversations = append([]*memoryConversation{stored}, s.conversations...)
+	reply := s.turn(stored, content)
+	return stored.conversation, reply, nil
+}
+
+func (s *memoryChatStore) SubmitMessage(_ context.Context, owner chatdomain.Owner, conversationID, content string) (chatdomain.Message, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	stored, err := s.find(owner, conversationID)
+	if err != nil {
+		return chatdomain.Message{}, err
+	}
+	if last := stored.messages[len(stored.messages)-1]; last.Status == chatdomain.StatusPending {
+		return chatdomain.Message{}, chatdomain.ErrReplyInProgress
+	}
+	return s.turn(stored, content), nil
+}
+
+func (s *memoryChatStore) ClaimReply(_ context.Context, owner chatdomain.Owner, conversationID string, replyID int64, _ time.Duration) (chatdomain.Conversation, []chatdomain.Message, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	stored, err := s.find(owner, conversationID)
+	if err != nil {
+		return chatdomain.Conversation{}, nil, false, err
+	}
+	for _, message := range stored.messages {
+		if message.ID == replyID && message.Role == chatdomain.RoleAssistant {
+			claimed := message.Status == chatdomain.StatusPending && !stored.claimed[replyID]
+			stored.claimed[replyID] = true
+			return stored.conversation, append([]chatdomain.Message(nil), stored.messages...), claimed, nil
+		}
+	}
+	return chatdomain.Conversation{}, nil, false, chatdomain.ErrNotFound
+}
+
+func (s *memoryChatStore) FinishReply(_ context.Context, owner chatdomain.Owner, conversationID string, replyID int64, reply chatdomain.Reply) (chatdomain.Message, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	stored, err := s.find(owner, conversationID)
+	if err != nil {
+		return chatdomain.Message{}, err
+	}
+	for i, message := range stored.messages {
+		if message.ID == replyID {
+			if message.Status == chatdomain.StatusPending {
+				message.Status, message.Failure, message.Content = reply.Status, reply.Failure, reply.Content
+				stored.messages[i] = message
+			}
+			return message, nil
+		}
+	}
+	return chatdomain.Message{}, chatdomain.ErrNotFound
+}
+
+func (s *memoryChatStore) Conversation(_ context.Context, owner chatdomain.Owner, conversationID string) (chatdomain.Conversation, []chatdomain.Message, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	stored, err := s.find(owner, conversationID)
+	if err != nil {
+		return chatdomain.Conversation{}, nil, err
+	}
+	return stored.conversation, append([]chatdomain.Message(nil), stored.messages...), nil
+}
+
+func (s *memoryChatStore) ListConversations(_ context.Context, owner chatdomain.Owner, limit int) ([]chatdomain.Conversation, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var conversations []chatdomain.Conversation
+	for _, stored := range s.conversations {
+		if stored.owner == owner && len(conversations) < limit {
+			conversations = append(conversations, stored.conversation)
+		}
+	}
+	return conversations, nil
+}
+
+// fakeXolo serves a model list and streamed completions. A non-zero
+// completionStatus answers completions with that error status instead.
+type fakeXolo struct {
+	mu               sync.Mutex
+	models           string
+	modelsStatus     int
+	completionStatus int
+	reply            string
+	requests         []string
+}
+
+func (x *fakeXolo) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	switch r.URL.Path {
+	case "/api/v1/models":
+		if x.modelsStatus != 0 {
+			w.WriteHeader(x.modelsStatus)
+			return
+		}
+		_, _ = io.WriteString(w, x.models)
+	case "/api/v1/chat/completions":
+		body, _ := io.ReadAll(r.Body)
+		x.requests = append(x.requests, string(body))
+		if x.completionStatus != 0 {
+			w.WriteHeader(x.completionStatus)
+			_, _ = io.WriteString(w, `{"error":{"message":"refused"}}`)
+			return
+		}
+		chunk, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"delta": map[string]string{"content": x.reply}}}})
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = fmt.Fprintf(w, "data: %s\n\ndata: [DONE]\n\n", chunk)
+	default:
+		http.NotFound(w, r)
+	}
+}
+
+const chatModels = `{"data":[
+	{"id":"acme/small","name":"Small","description":"Rapide et économe","context_length":32000,
+	 "architecture":{"input_modalities":["text"],"output_modalities":["text"]},"supported_parameters":["tools"],
+	 "pricing":{"prompt":0.0001,"completion":0.0003},"xolo":{"capabilities_declared":true,"currency":"EUR"}},
+	{"id":"acme/large","name":"Large","architecture":{"output_modalities":["text"]}}
+]}`
+
+type chatFixture struct {
+	handler http.Handler
+	xolo    *fakeXolo
+	store   *memoryChatStore
+	logs    *bytes.Buffer
+}
+
+func newChatFixture(t *testing.T) chatFixture {
+	t.Helper()
+	gateway := &fakeXolo{models: chatModels, reply: "Bonjour, que puis-je faire ?"}
+	server := httptest.NewServer(gateway)
+	t.Cleanup(server.Close)
+	logs := &bytes.Buffer{}
+	logger := slog.New(slog.NewTextHandler(logs, nil))
+	client := xolo.New(server.URL+"/api/v1", "token", server.Client())
+	store := &memoryChatStore{}
+	auth, tenancy := defaultFakes()
+	handler := NewHandler(Options{
+		Logger: logger, Readiness: fakeReadiness{}, Auth: auth, Tenancy: tenancy, BaseURL: "http://app.localhost:8080",
+		SessionTTL: time.Hour, AuthRequestTTL: 10 * time.Minute, AuthHandoffTTL: time.Minute, AuthRateLimitPerClient: 30, AuthRateLimitGlobal: 100, Development: true,
+		Chat: chatservice.New(client, client, store, chatservice.Options{DefaultModel: "acme/large", MaxMessageBytes: 1024, Logger: logger}),
+	})
+	return chatFixture{handler: handler, xolo: gateway, store: store, logs: logs}
+}
+
+func (f chatFixture) post(t *testing.T, path string, form url.Values) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPost, "http://demo.localhost"+path, strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.AddCookie(session())
+	rec := httptest.NewRecorder()
+	f.handler.ServeHTTP(rec, req)
+	return rec
+}
+
+// start begins a conversation and returns its path.
+func (f chatFixture) start(t *testing.T, message string) string {
+	t.Helper()
+	rec := f.post(t, "/o/main/chat", url.Values{"model": {"acme/small"}, "message": {message}})
+	location := rec.Header().Get("Location")
+	if rec.Code != http.StatusSeeOther || !strings.HasPrefix(location, "/o/main/chat/") {
+		t.Fatalf("start status=%d location=%q body=%s", rec.Code, location, rec.Body.String())
+	}
+	return location
+}
+
+func TestOrganizationHomeLeadsToTheChat(t *testing.T) {
+	f := newChatFixture(t)
+	rec := pageRequest(t, f.handler, "/o/main/", false)
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/o/main/chat" {
+		t.Fatalf("home status=%d location=%q", rec.Code, rec.Header().Get("Location"))
+	}
+	if rec := request(t, f.handler, http.MethodGet, "http://demo.localhost/o/main/chat", nil); rec.Code != http.StatusSeeOther || !strings.HasPrefix(rec.Header().Get("Location"), "/sign-in") {
+		t.Fatalf("anonymous chat status=%d location=%q", rec.Code, rec.Header().Get("Location"))
+	}
+}
+
+func TestNewChatOffersTheGatewayModels(t *testing.T) {
+	f := newChatFixture(t)
+	full, fragment := pageBodies(t, f.handler, "/o/main/chat")
+	for _, body := range []string{full, fragment} {
+		assertContains(t, body,
+			"<title>Nouvelle conversation - Main - Chat</title>", "<h1", "Nouvelle conversation", "Bonjour ada.",
+			`action="/o/main/chat"`, `name="message"`, `name="model"`, `value="acme/small">Small</option>`, `value="acme/large" selected>Large</option>`,
+			"Comparer les modèles disponibles", "Rapide et économe", "Utilise des outils", "32 000 tokens", "0,10 € / 0,30 € par million de tokens (entrée / sortie)", "Non communiqué par la passerelle",
+			`href="/o/main/chat"`, ">Nouvelle conversation<",
+		)
+		refuteContains(t, body, ` href="/o/main/"`, "Conversations récentes")
+	}
+}
+
+func TestConversationGetsItsReplyAndKeepsItsHistory(t *testing.T) {
+	f := newChatFixture(t)
+	path := f.start(t, "Bonjour <b>le</b> monde")
+	full, fragment := pageBodies(t, f.handler, path)
+	for _, body := range []string{full, fragment} {
+		assertContains(t, body,
+			"<title>Bonjour &lt;b&gt;le&lt;/b&gt; monde - Main - Chat</title>", `aria-label="Votre message"`, "Bonjour &lt;b&gt;le&lt;/b&gt; monde",
+			`aria-label="Réponse de Small"`, "Bonjour, que puis-je faire ?", `action="`+path+`/messages"`,
+			"Conversations récentes", `href="`+path+`"`, `aria-current="page"`,
+		)
+		refuteContains(t, body, "<b>le</b>", `name="model"`, "Relancer la réponse")
+	}
+
+	f.xolo.reply = "Second"
+	if rec := f.post(t, path+"/messages", url.Values{"message": {"Et ensuite ?"}}); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != path {
+		t.Fatalf("send status=%d location=%q", rec.Code, rec.Header().Get("Location"))
+	}
+	body := pageRequest(t, f.handler, path, false).Body.String()
+	assertContains(t, body, "Et ensuite ?", "Second")
+	last := f.xolo.requests[len(f.xolo.requests)-1]
+	for _, want := range []string{`"model":"acme/small"`, `"content":"Bonjour \u003cb\u003ele\u003c/b\u003e monde"`, `"role":"assistant","content":"Bonjour, que puis-je faire ?"`, `"content":"Et ensuite ?"`} {
+		if !strings.Contains(last, want) {
+			t.Errorf("history sent to the gateway misses %s: %s", want, last)
+		}
+	}
+	if strings.Contains(f.logs.String(), "Bonjour") || strings.Contains(f.logs.String(), "ensuite") {
+		t.Fatalf("logs carry message content: %s", f.logs.String())
+	}
+}
+
+func TestComposerRefusalsKeepTheDraft(t *testing.T) {
+	f := newChatFixture(t)
+	for name, tt := range map[string]struct {
+		form   url.Values
+		status int
+		want   string
+	}{
+		"empty":         {url.Values{"model": {"acme/small"}, "message": {"   "}}, http.StatusUnprocessableEntity, "Saisissez un message."},
+		"too long":      {url.Values{"model": {"acme/small"}, "message": {strings.Repeat("a", 1025)}}, http.StatusUnprocessableEntity, "Le message est trop long."},
+		"unknown model": {url.Values{"model": {"acme/other"}, "message": {"Brouillon gardé"}}, http.StatusUnprocessableEntity, "Choisissez un modèle proposé par la passerelle."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rec := f.post(t, "/o/main/chat", tt.form)
+			if rec.Code != tt.status {
+				t.Fatalf("status=%d", rec.Code)
+			}
+			assertContains(t, rec.Body.String(), tt.want, `role="alert"`, `aria-invalid="true"`)
+			if name == "unknown model" {
+				assertContains(t, rec.Body.String(), ">Brouillon gardé</textarea>", `value="acme/large" selected>`)
+			}
+		})
+	}
+	small := f.post(t, "/o/main/chat", url.Values{"model": {"acme/small"}, "message": {""}})
+	assertContains(t, small.Body.String(), `value="acme/small" selected>`)
+	if len(f.store.conversations) != 0 {
+		t.Fatalf("refused messages created %d conversations", len(f.store.conversations))
+	}
+}
+
+func TestFailedRepliesExplainTheirKind(t *testing.T) {
+	for status, want := range map[int]string{
+		http.StatusUnauthorized:       "Demande refusée par la passerelle",
+		http.StatusTooManyRequests:    "Quota ou limite de débit atteint",
+		http.StatusNotFound:           "Modèle indisponible",
+		http.StatusBadGateway:         "Réponse impossible",
+		http.StatusServiceUnavailable: "Réponse impossible",
+	} {
+		t.Run(want, func(t *testing.T) {
+			f := newChatFixture(t)
+			f.xolo.completionStatus = status
+			path := f.start(t, "Question confidentielle")
+			body := pageRequest(t, f.handler, path, false).Body.String()
+			assertContains(t, body, "Question confidentielle", want, `role="alert"`)
+			if rec := f.post(t, path+"/messages", url.Values{"message": {"Encore"}}); rec.Code != http.StatusSeeOther {
+				t.Fatalf("a failed reply blocks the next message: status=%d", rec.Code)
+			}
+			if strings.Contains(f.logs.String(), "confidentielle") {
+				t.Fatalf("logs carry message content: %s", f.logs.String())
+			}
+		})
+	}
+}
+
+func TestGatewayTroubleKeepsTheChatReadable(t *testing.T) {
+	f := newChatFixture(t)
+	path := f.start(t, "Bonjour")
+
+	f.xolo.modelsStatus = http.StatusBadGateway
+	body := pageRequest(t, f.handler, "/o/main/chat", false).Body.String()
+	assertContains(t, body, "Aucun modèle ne peut répondre", "La passerelle de modèles est injoignable.", "Aucun modèle disponible : la saisie est désactivée.", `href="`+path+`"`)
+	if !strings.Contains(body, `<textarea id="composer"`) || !strings.Contains(body, "disabled") {
+		t.Fatal("composer is not disabled")
+	}
+	assertContains(t, pageRequest(t, f.handler, path, false).Body.String(), "Bonjour, que puis-je faire ?")
+	if rec := f.post(t, "/o/main/chat", url.Values{"model": {"acme/small"}, "message": {"Gardé"}}); rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), ">Gardé</textarea>") {
+		t.Fatalf("start during an outage status=%d", rec.Code)
+	}
+
+	f.xolo.modelsStatus = http.StatusUnauthorized
+	assertContains(t, pageRequest(t, f.handler, "/o/main/chat", false).Body.String(), "a refusé les identifiants")
+	f.xolo.modelsStatus, f.xolo.models = 0, `{"data":[]}`
+	assertContains(t, pageRequest(t, f.handler, "/o/main/chat", false).Body.String(), "ne propose aucun modèle")
+	body = pageRequest(t, f.handler, path, false).Body.String()
+	assertContains(t, body, "Le modèle de cette conversation n'est plus disponible.</strong>", "Le modèle de cette conversation n&#39;est plus disponible : la saisie est désactivée.")
+}
+
+func TestPendingReplyCanBeResumed(t *testing.T) {
+	f := newChatFixture(t)
+	path := f.start(t, "Bonjour")
+	conversationID := strings.TrimPrefix(path, "/o/main/chat/")
+	owner := f.store.conversations[0].owner
+	reply, err := f.store.SubmitMessage(context.Background(), owner, conversationID, "Resté sans réponse")
+	if err != nil {
+		t.Fatal(err)
+	}
+	full, fragment := pageBodies(t, f.handler, path)
+	resume := fmt.Sprintf(`action="%s/replies/%d/generate"`, path, reply.ID)
+	for _, body := range []string{full, fragment} {
+		assertContains(t, body, "Relancer la réponse", resume, "Une réponse est en cours : vous pourrez écrire")
+	}
+	if rec := f.post(t, path+"/messages", url.Values{"message": {"Trop tôt"}}); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), ">Trop tôt</textarea>") {
+		t.Fatalf("send during a pending reply status=%d", rec.Code)
+	}
+	if rec := f.post(t, fmt.Sprintf("%s/replies/%d/generate", path, reply.ID), nil); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != path {
+		t.Fatalf("resume status=%d location=%q", rec.Code, rec.Header().Get("Location"))
+	}
+	body := pageRequest(t, f.handler, path, false).Body.String()
+	refuteContains(t, body, "Relancer la réponse")
+	for _, invalid := range []string{"/replies/0/generate", "/replies/abc/generate", "/replies/999/generate"} {
+		if rec := f.post(t, path+invalid, nil); rec.Code != http.StatusNotFound {
+			t.Errorf("POST %s status=%d", invalid, rec.Code)
+		}
+	}
+}
+
+func TestConversationsArePrivate(t *testing.T) {
+	f := newChatFixture(t)
+	path := f.start(t, "Bonjour")
+	f.store.conversations[0].owner.UserID = "someone-else"
+	for _, rec := range []*httptest.ResponseRecorder{
+		pageRequest(t, f.handler, path, false),
+		f.post(t, path+"/messages", url.Values{"message": {"x"}}),
+		pageRequest(t, f.handler, "/o/main/chat/not-a-conversation", false),
+	} {
+		if rec.Code != http.StatusNotFound {
+			t.Errorf("status=%d", rec.Code)
+		}
+	}
+	refuteContains(t, pageRequest(t, f.handler, "/o/main/chat", false).Body.String(), path)
+}
+
+func TestChatWithoutGatewaySaysSo(t *testing.T) {
+	auth, tenancy := defaultFakes()
+	handler := newTestHandler(auth, tenancy, true)
+	full, fragment := pageBodies(t, handler, "/o/main/chat")
+	for _, body := range []string{full, fragment} {
+		assertContains(t, body, "Aucune passerelle de modèles n&#39;est configurée", ` href="/o/main/"`, "Accueil")
+	}
+	if rec := request(t, handler, http.MethodPost, "http://demo.localhost/o/main/chat", strings.NewReader("model=a&message=b"), session()); rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("start without gateway status=%d", rec.Code)
+	}
+	if rec := pageRequest(t, handler, "/o/main/", false); rec.Code != http.StatusOK {
+		t.Fatalf("home without gateway status=%d", rec.Code)
+	}
+}

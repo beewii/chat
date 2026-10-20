@@ -1,6 +1,6 @@
 # Roadmap: the production chat by functional slice
 
-Status: plan, 2026-10-20. Slices 0 to 2 are implemented.
+Status: plan, 2026-10-20. Slices 0 to 3 are implemented.
 
 This plan brings the chat capabilities of [Vision](vision.md) into this
 repository. `../demo/chat-demo` (`internal/core/chat/doc.go`,
@@ -187,6 +187,23 @@ gateway lists, sends a message and gets a reply, kept across reloads.
   extended to members and organizations.
 - Check: store integration tests, HTTP tests against an `httptest` Xolo for
   each failure kind; logs carry no prompt or reply.
+- Differences from the plan: the failure kinds keep the demo's names,
+  `rate_limited` (a 429 is a quota or a rate limit) and `model_unavailable`.
+  Xolo is called streamed, as slice 4 needs, but this slice generates the
+  reply inside the request that sends the message and redirects once it is
+  stored, so the composer posts without htmx; the generation is detached from
+  the request and stops at shutdown. A pending reply whose generation vanished
+  is resumed by `POST .../replies/{rid}/generate`, which also serves browsers
+  without JavaScript later. The ports take no gateway access yet: slice 9 adds
+  the tenant gateway. A conversation references its organization membership
+  instead of the user and organization, so removing the membership or any
+  purge removes it by cascade and `purge_product_resources` stays unchanged; a
+  pending deletion freezes it like teams. The organization home redirects to
+  the chat once a gateway is configured; the sidebar lists the 50 most recent
+  conversations until slice 5 groups and searches them. Replies render as
+  plain text until slice 4. The model selector is a native select with a
+  details list of the models' declarations. The privacy checklist names the
+  conversation data now; its retention and export stay in slice 10.
 
 ## Slice 4: streaming replies (1.5 days)
 

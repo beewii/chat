@@ -17,3 +17,11 @@ func linkProps(props button.Props) button.Props {
 	props.Attributes = attributes
 	return props
 }
+
+// currentPage marks the link to the page being shown.
+func currentPage(current bool) templ.Attributes {
+	if current {
+		return templ.Attributes{"aria-current": "page"}
+	}
+	return nil
+}

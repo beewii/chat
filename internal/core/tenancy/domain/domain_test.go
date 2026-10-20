@@ -87,6 +87,7 @@ func TestPermissionTablesSeparateTheTwoScopes(t *testing.T) {
 		PermissionManageOrganizationMembers,
 		PermissionManageOrganizationOwners,
 		PermissionManageTeams,
+		PermissionUseChat,
 	}
 	tenantGrants := map[TenantRole]map[Permission]bool{
 		TenantRoleOwner: {
@@ -108,9 +109,10 @@ func TestPermissionTablesSeparateTheTwoScopes(t *testing.T) {
 			PermissionManageOrganizationMembers: true,
 			PermissionManageOrganizationOwners:  true,
 			PermissionManageTeams:               true,
+			PermissionUseChat:                   true,
 		},
-		OrganizationRoleAdmin:  {PermissionManageOrganizationMembers: true, PermissionManageTeams: true},
-		OrganizationRoleMember: {},
+		OrganizationRoleAdmin:  {PermissionManageOrganizationMembers: true, PermissionManageTeams: true, PermissionUseChat: true},
+		OrganizationRoleMember: {PermissionUseChat: true},
 	}
 	for role, granted := range organizationGrants {
 		for _, permission := range every {

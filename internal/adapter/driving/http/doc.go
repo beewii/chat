@@ -65,6 +65,19 @@
 // so the shells and page titles read one value; its files are served under
 // /brand/ on every host, behind the same middleware as the assets.
 //
+// Every /o/{organizationSlug}/chat route requires the use_chat organization
+// permission. With Options.Chat nil, no gateway is configured: the chat pages
+// say so and the organization home stays in place; otherwise the home
+// redirects to the chat and the sidebar lists the member's recent
+// conversations. Sending a message stores it with a pending reply, then
+// generates the reply before redirecting to the conversation, on a context
+// detached from the request and cancelled by Options.Replies at shutdown, so
+// the composer form posts without htmx. The response deadline is extended past
+// the reply timeout. A pending reply whose generation vanished can be resumed
+// from the conversation. Gateway trouble degrades the pages without failing
+// them: a member keeps reading conversations and drafts are given back.
+// Message content is rendered as escaped text and never logged.
+//
 // Presentation-only validation stays in this adapter. Product rules and use
 // case orchestration belong to their core context and are reached through
 // narrow driving contracts only when a shared contract is useful.

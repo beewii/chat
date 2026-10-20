@@ -511,3 +511,55 @@ func TestBrandDefaultsAndBounds(t *testing.T) {
 		}
 	}
 }
+
+func TestChatDefaultsAndBounds(t *testing.T) {
+	clearAuthEnvironment(t)
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.ChatEnabled() || cfg.XoloAuth != XoloAuthAPIToken || cfg.XoloResponseHeaderTimeout != 30*time.Second || cfg.MaxMessageBytes != 16384 {
+		t.Fatalf("chat defaults = %+v", cfg)
+	}
+
+	t.Setenv(Prefix+"XOLO_API_TOKEN", "token")
+	t.Setenv(Prefix+"XOLO_BASE_URL", "http://localhost:3002/api/v1")
+	t.Setenv(Prefix+"XOLO_DEFAULT_MODEL", "acme/"+strings.Repeat("m", 195))
+	t.Setenv(Prefix+"XOLO_RESPONSE_HEADER_TIMEOUT", "5m")
+	t.Setenv(Prefix+"MAX_MESSAGE_BYTES", "65536")
+	if cfg, err := Load(); err != nil || !cfg.ChatEnabled() {
+		t.Fatalf("boundary chat settings rejected: %v", err)
+	}
+
+	for name, values := range map[string]map[string]string{
+		"missing base URL":       {"XOLO_BASE_URL": ""},
+		"relative base URL":      {"XOLO_BASE_URL": "/api/v1"},
+		"base URL scheme":        {"XOLO_BASE_URL": "ftp://xolo.example/api/v1"},
+		"base URL credentials":   {"XOLO_BASE_URL": "https://user:pass@xolo.example/api/v1"},
+		"base URL query":         {"XOLO_BASE_URL": "https://xolo.example/api/v1?debug=1"},
+		"token with space":       {"XOLO_API_TOKEN": "to ken"},
+		"auth mode":              {"XOLO_AUTH": "id_token"},
+		"default model too long": {"XOLO_DEFAULT_MODEL": strings.Repeat("m", 201)},
+		"default model space":    {"XOLO_DEFAULT_MODEL": "acme/a b"},
+		"header timeout short":   {"XOLO_RESPONSE_HEADER_TIMEOUT": "999ms"},
+		"header timeout long":    {"XOLO_RESPONSE_HEADER_TIMEOUT": "301s"},
+		"message bytes small":    {"MAX_MESSAGE_BYTES": "1023"},
+		"message bytes large":    {"MAX_MESSAGE_BYTES": "65537"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			for key, value := range values {
+				t.Setenv(Prefix+key, value)
+			}
+			if _, err := Load(); err == nil {
+				t.Fatal("invalid chat setting accepted")
+			}
+		})
+	}
+
+	production := cfg
+	production.Environment = Production
+	production.XoloAPIToken, production.XoloBaseURL = "token", "http://xolo.example/api/v1"
+	if err := production.Validate(); err == nil || !strings.Contains(err.Error(), "production chat gateway base URL must use https") {
+		t.Fatalf("production http gateway error = %v", err)
+	}
+}

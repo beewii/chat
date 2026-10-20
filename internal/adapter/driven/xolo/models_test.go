@@ -1,0 +1,83 @@
+package xolo
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"testing"
+
+	"github.com/beewii/chat/internal/core/chat/domain"
+)
+
+func TestListModelsReadsDeclarations(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"data":[
+			{"id":"acme/gpt","name":"gpt","description":" Rédaction et synthèse ","context_length":128000,
+			 "architecture":{"input_modalities":["text","image"],"output_modalities":["text"]},
+			 "supported_parameters":["temperature","tools","tool_choice"],
+			 "pricing":{"prompt":0.00015,"completion":0.0006},
+			 "xolo":{"capabilities_declared":true,"currency":"EUR"}},
+			{"id":"acme/assistant","name":"assistant",
+			 "architecture":{"input_modalities":["text"],"output_modalities":["text"]},
+			 "supported_parameters":["temperature"],"pricing":{"prompt":0,"completion":0},
+			 "xolo":{"capabilities_declared":false}},
+			{"id":"acme/older","name":"older","context_length":8000,
+			 "architecture":{"input_modalities":["text","image"],"output_modalities":["text"]},
+			 "supported_parameters":["reasoning"],"pricing":{"prompt":0.001,"completion":0.002}}
+		]}`))
+	}))
+	defer server.Close()
+
+	models, err := New(server.URL, testToken, server.Client()).ListModels(context.Background())
+	if err != nil {
+		t.Fatalf("ListModels() error = %v", err)
+	}
+	if len(models) != 3 {
+		t.Fatalf("ListModels() = %+v", models)
+	}
+
+	declared := models[0]
+	if declared.Description != "Rédaction et synthèse" || declared.ContextLength != 128_000 {
+		t.Errorf("declared model = %+v", declared)
+	}
+	if declared.Capabilities == nil || *declared.Capabilities != (domain.ModelCapabilities{Vision: true, Tools: true}) {
+		t.Errorf("declared capabilities = %+v", declared.Capabilities)
+	}
+	if declared.Price == nil || *declared.Price != (domain.ModelPrice{Prompt: 0.00015, Completion: 0.0006, Currency: "EUR"}) {
+		t.Errorf("declared price = %+v", declared.Price)
+	}
+
+	for _, undeclared := range models[1:] {
+		if undeclared.Capabilities != nil || undeclared.Price != nil {
+			t.Errorf("%s: capabilities %+v, price %+v, want neither", undeclared.ID, undeclared.Capabilities, undeclared.Price)
+		}
+	}
+	if models[2].ContextLength != 8_000 {
+		t.Errorf("an older gateway keeps its context length, got %d", models[2].ContextLength)
+	}
+}
+
+func TestListModelsKeepsOneNamePerModel(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"data":[
+			{"id":"acme/default","name":"default"},
+			{"id":"acme/team/default","name":"default"},
+			{"id":"~/default","name":"default"},
+			{"id":"acme/team/small","name":"small"}
+		]}`))
+	}))
+	defer server.Close()
+
+	models, err := New(server.URL, testToken, server.Client()).ListModels(context.Background())
+	if err != nil {
+		t.Fatalf("ListModels() error = %v", err)
+	}
+	var ids []string
+	for _, model := range models {
+		ids = append(ids, model.ID)
+	}
+	if want := []string{"acme/default", "~/default", "acme/team/small"}; !slices.Equal(ids, want) {
+		t.Errorf("ListModels() IDs = %v, want %v", ids, want)
+	}
+}

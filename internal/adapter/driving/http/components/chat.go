@@ -1,0 +1,65 @@
+package components
+
+import (
+	"github.com/a-h/templ"
+
+	"github.com/beewii/chat/internal/adapter/driving/http/ui/textarea"
+	chatdomain "github.com/beewii/chat/internal/core/chat/domain"
+)
+
+// failureNotice explains a failed reply and what the member can do.
+type failureNotice struct {
+	Title, Body string
+}
+
+func failureNoticeOf(failure chatdomain.Failure) failureNotice {
+	switch failure {
+	case chatdomain.FailureRejected:
+		return failureNotice{"Demande refusée par la passerelle", "La passerelle de modèles a refusé les identifiants de l'application. Contactez l'administrateur du déploiement."}
+	case chatdomain.FailureRateLimited:
+		return failureNotice{"Quota ou limite de débit atteint", "La passerelle refuse temporairement les demandes. Votre message est conservé : renvoyez-le plus tard."}
+	case chatdomain.FailureModelUnavailable:
+		return failureNotice{"Modèle indisponible", "La passerelle ne sert plus le modèle de cette conversation. Démarrez une nouvelle conversation avec un autre modèle."}
+	default:
+		return failureNotice{"Réponse impossible", "La passerelle de modèles n'a pas pu répondre. Votre message est conservé : renvoyez-le dans un instant."}
+	}
+}
+
+// Composer is the message form of a new or open conversation.
+type Composer struct {
+	Action string
+	Draft  string
+	// FieldError explains why the server refused the message.
+	FieldError string
+	// ModelLabel names the model the message goes to.
+	ModelLabel string
+	// Models and Selected offer the model choice of a new conversation; an
+	// open conversation keeps its model and sets neither.
+	Models   []chatdomain.Model
+	Selected string
+	// Disabled refuses input; Help then says why.
+	Disabled bool
+	Help     string
+}
+
+func (c Composer) textarea() textarea.Props {
+	attributes := templ.Attributes{"aria-describedby": "composer-help"}
+	if c.FieldError != "" {
+		attributes["aria-describedby"] = "composer-error composer-help"
+		attributes["aria-invalid"] = "true"
+	}
+	placeholder := "Écrivez votre message"
+	if c.Disabled {
+		placeholder = ""
+	}
+	return textarea.Props{
+		ID:          "composer",
+		Name:        "message",
+		Value:       c.Draft,
+		Rows:        3,
+		Placeholder: placeholder,
+		Disabled:    c.Disabled,
+		Class:       "max-h-60 min-h-[76px] resize-y border-0 bg-transparent text-[15px] shadow-none focus-visible:ring-0 dark:bg-transparent",
+		Attributes:  attributes,
+	}
+}

@@ -124,6 +124,20 @@ it is not an authenticity signature. See [adoption](provisioning-adoption.md).
       operators, and privileged database roles have documented owners and
       auditable access paths.
 
+## Chat conversations
+
+- [ ] Prompts and replies are personal data, possibly sensitive: members may
+      type anything. They live only in `chat_conversations` and
+      `chat_messages`, under forced tenant RLS, private to one member of one
+      organization, and never enter logs, audit, publication or webhooks.
+- [ ] Every prompt and the conversation history go to the Xolo gateway, and
+      through it to the model providers it routes to. Record both in the
+      processor inventory, with where they process and retain data.
+- [ ] Conversations are removed with their organization membership, and when
+      the member, organization or tenant is purged. They have no retention
+      period and no member export yet: define both before production (see the
+      retention and export slice of the [Roadmap](roadmap.md)).
+
 ## Retention and deletion
 
 - [ ] A retention period or criterion is defined for each category and purpose;
