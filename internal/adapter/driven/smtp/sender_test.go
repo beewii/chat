@@ -32,6 +32,37 @@ func TestSenderRejectsHeaderInjectionBeforeConnecting(t *testing.T) {
 	}
 }
 
+// The longest valid names, in a script that needs three UTF-8 bytes per
+// character, would make a 1190-character subject line if it were not folded.
+// Each encoded word then sits on its own line, which keeps every line far
+// below the 998-character limit of RFC 5322.
+func TestLongSubjectIsFoldedUnderTheLineLimit(t *testing.T) {
+	tenant, brand := strings.Repeat("漢", 66), strings.Repeat("字", 40)
+	sender := New(Config{From: "no-reply@example.com", BaseURL: "https://app.example.com", BrandName: brand})
+	body, err := sender.compose(domain.Message{ID: "m1", Recipient: "owner@example.com", TenantName: tenant})
+	if err != nil {
+		t.Fatal(err)
+	}
+	header, _, _ := strings.Cut(body, "\r\n\r\n")
+	for _, line := range strings.Split(header, "\r\n") {
+		if len(line) > 90 {
+			t.Errorf("header line of %d characters: %q", len(line), line)
+		}
+	}
+	msg, err := mail.ReadMessage(strings.NewReader(body))
+	if err != nil {
+		t.Fatalf("parse message: %v", err)
+	}
+	subject, err := new(mime.WordDecoder).DecodeHeader(msg.Header.Get("Subject"))
+	if err != nil || subject != "Votre accès à "+tenant+" sur "+brand {
+		t.Fatalf("subject = %q, %v", subject, err)
+	}
+	from, err := msg.Header.AddressList("From")
+	if err != nil || from[0].Name != brand || from[0].Address != "no-reply@example.com" {
+		t.Fatalf("from = %v, %v", from, err)
+	}
+}
+
 func TestAccessMessageIsFrenchBrandedAndEncoded(t *testing.T) {
 	sender := New(Config{From: "no-reply@example.com", BaseURL: "https://app.example.com/", BrandName: "Aparté"})
 	body, err := sender.compose(domain.Message{ID: "m1", Recipient: "owner@example.com", TenantName: "Équipe Nord"})

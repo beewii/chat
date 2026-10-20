@@ -120,8 +120,8 @@ func (s *Sender) compose(message domain.Message) (string, error) {
 	if messageIDHost == "" {
 		messageIDHost = "localhost"
 	}
-	from := (&mail.Address{Name: s.config.BrandName, Address: s.config.From}).String()
-	subject := mime.QEncoding.Encode("utf-8", "Votre accès à "+message.TenantName+" sur "+s.config.BrandName)
+	from := foldEncodedWords((&mail.Address{Name: s.config.BrandName, Address: s.config.From}).String())
+	subject := foldEncodedWords(mime.QEncoding.Encode("utf-8", "Votre accès à "+message.TenantName+" sur "+s.config.BrandName))
 	text := "Bonjour,\r\n\r\nVotre accès à " + message.TenantName + " sur " + s.config.BrandName + " est prêt. " +
 		"Connectez-vous avec l'adresse e-mail vérifiée de votre fournisseur d'identité :\r\n" + link + "\r\n"
 	var body strings.Builder
@@ -134,4 +134,13 @@ func (s *Sender) compose(message domain.Message) (string, error) {
 		return "", fmt.Errorf("encode SMTP body: %w", err)
 	}
 	return body.String(), nil
+}
+
+// foldEncodedWords puts each RFC 2047 encoded word of a header value on its
+// own line. The encoder splits long text into words of at most 75 characters
+// but keeps them on one line, which a long multibyte tenant name pushes past
+// the 998 characters RFC 5322 allows. Encoded words hold no space, so the
+// space between two of them is a safe folding point.
+func foldEncodedWords(value string) string {
+	return strings.ReplaceAll(value, "?= =?", "?=\r\n =?")
 }
