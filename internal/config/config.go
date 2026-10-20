@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/mail"
 	"net/netip"
 	"net/url"
 	"slices"
@@ -373,8 +374,10 @@ func (c Config) Validate() error {
 	if strings.TrimSpace(c.SMTPAddress) == "" {
 		errs = append(errs, errors.New("SMTP address must not be empty"))
 	}
-	if from := strings.TrimSpace(c.SMTPFrom); from == "" || !strings.Contains(from, "@") || strings.ContainsAny(from, "\r\n") {
-		errs = append(errs, errors.New("SMTP from must be an email address"))
+	// The value is both the SMTP envelope sender and the From address the
+	// brand name is attached to, so it must be a bare address.
+	if from, err := mail.ParseAddress(c.SMTPFrom); err != nil || from.Name != "" || from.Address != c.SMTPFrom {
+		errs = append(errs, errors.New("SMTP from must be a bare email address, such as no-reply@example.com"))
 	}
 	errs = append(errs, validateCredentialPair("SMTP", c.SMTPUsername, c.SMTPPassword)...)
 	// net/smtp refuses PLAIN authentication over an unencrypted connection to
@@ -431,14 +434,14 @@ func (c Config) validateBrand() []error {
 	if !validBrandText(c.BrandTagline, 0, 60) {
 		errs = append(errs, errors.New("brand tagline must be at most 60 characters without surrounding spaces or control characters"))
 	}
-	for name, value := range map[string]string{
-		"brand logo file":        c.BrandLogoFile,
-		"brand favicon file":     c.BrandFaviconFile,
-		"brand stylesheet file":  c.BrandStylesheetFile,
-		"brand assets directory": c.BrandAssetsDir,
+	for _, path := range []struct{ name, value string }{
+		{"brand logo file", c.BrandLogoFile},
+		{"brand favicon file", c.BrandFaviconFile},
+		{"brand stylesheet file", c.BrandStylesheetFile},
+		{"brand assets directory", c.BrandAssetsDir},
 	} {
-		if strings.TrimSpace(value) != value || strings.ContainsAny(value, "\r\n\x00") {
-			errs = append(errs, fmt.Errorf("%s must be empty or a valid path", name))
+		if strings.TrimSpace(path.value) != path.value || strings.ContainsAny(path.value, "\r\n\x00") {
+			errs = append(errs, fmt.Errorf("%s must be empty or a valid path", path.name))
 		}
 	}
 	source, err := url.Parse(c.SourceURL)

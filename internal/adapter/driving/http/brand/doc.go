@@ -2,7 +2,8 @@
 //
 // Load reads the configured logo, favicon, stylesheet and assets directory
 // once at startup and validates them: type by extension and content, size
-// limits, and a stylesheet without @import or absolute URL. A bad file is a
+// limits, and a stylesheet without @import or absolute URL. It also requires
+// an https source URL, which every page links to. A bad file or URL is a
 // startup error.
 //
 // The stylesheet check is best effort: it gives the operator a clear error,

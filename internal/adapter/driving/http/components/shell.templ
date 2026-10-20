@@ -98,7 +98,7 @@ templ SourceNotice(class string) {
 		Logiciel libre sous licence AGPL-3.0
 		if brand.SourceURL != "" {
 			{ " - " }
-			<a href={ templ.SafeURL(brand.SourceURL) } rel="noopener" class="text-muted-foreground underline underline-offset-2 hover:text-foreground">code source</a>
+			<a href={ templ.URL(brand.SourceURL) } rel="noopener" class="text-muted-foreground underline underline-offset-2 hover:text-foreground">code source</a>
 		}
 	</p>
 }

@@ -231,9 +231,9 @@ the organization's pages the member may open and the account menu (theme,
 organization choice, tenant console, sign-out), which becomes a sheet below
 768 px. Sign-in, tenant choice and notices use a centered card; the platform
 console has its own header. Every shell names the configured brand and links
-to the source code, as the AGPL requires. Every action works without JavaScript: form choices are native
-selects, and the account menu falls back to plain links, repeated in the main
-region on narrow screens.
+to the source code, as the AGPL requires. Every action works without
+JavaScript: form choices are native selects, and the account menu falls back
+to plain links, repeated in the main region on narrow screens.
 
 The UI composes shadcn-templ v2 primitives, copied into
 `internal/adapter/driving/http/ui/` by its CLI (`components.json`, `go tool
@@ -319,6 +319,7 @@ Important variables:
 | `CHAT_TRUSTED_PROXIES` | empty (direct exposure, forwarding headers ignored) |
 | `CHAT_PROVISIONING_HTTP_ADDRESS` | empty (listener disabled) |
 | `CHAT_SMTP_ADDRESS` | `localhost:1025` |
+| `CHAT_SMTP_FROM` | `no-reply@localhost`; a bare address, the brand name is added |
 | `CHAT_WORKER_MAX_ATTEMPTS` | `5` |
 | `CHAT_ACCESS_EMAIL_RETENTION` | `720h` |
 | `CHAT_ORPHAN_PRINCIPAL_RETENTION` | `720h` |

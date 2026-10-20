@@ -9,6 +9,7 @@ import (
 	"io"
 	"io/fs"
 	"net/http"
+	"net/url"
 	"os"
 	"path"
 	"path/filepath"
@@ -94,20 +95,26 @@ func Load(config Config) (Pack, error) {
 		files: map[string]file{},
 	}
 	var errs []error
+	// Every page links to the source, so only an https URL is accepted.
+	if config.SourceURL != "" {
+		if source, err := url.Parse(config.SourceURL); err != nil || source.Scheme != "https" || source.Host == "" {
+			errs = append(errs, fmt.Errorf("source URL %q must be an absolute https URL", config.SourceURL))
+		}
+	}
 	if config.LogoFile != "" {
-		url, err := pack.addHashed("logo", config.LogoFile, maxImageBytes, imageTypes, validateImage)
+		href, err := pack.addHashed("logo", config.LogoFile, maxImageBytes, imageTypes, validateImage)
 		errs = append(errs, err)
-		pack.brand.LogoURL = url
+		pack.brand.LogoURL = href
 	}
 	if config.FaviconFile != "" {
-		url, err := pack.addHashed("favicon", config.FaviconFile, maxImageBytes, imageTypes, validateImage)
+		href, err := pack.addHashed("favicon", config.FaviconFile, maxImageBytes, imageTypes, validateImage)
 		errs = append(errs, err)
-		pack.brand.FaviconURL = url
+		pack.brand.FaviconURL = href
 	}
 	if config.StylesheetFile != "" {
-		url, err := pack.addHashed("theme", config.StylesheetFile, maxStylesheetBytes, map[string]string{".css": "text/css; charset=utf-8"}, validateStylesheet)
+		href, err := pack.addHashed("theme", config.StylesheetFile, maxStylesheetBytes, map[string]string{".css": "text/css; charset=utf-8"}, validateStylesheet)
 		errs = append(errs, err)
-		pack.brand.StylesheetURL = url
+		pack.brand.StylesheetURL = href
 	}
 	if config.AssetsDir != "" {
 		errs = append(errs, pack.addAssets(config.AssetsDir))

@@ -282,6 +282,10 @@ func TestLoadRejectsInvalidValues(t *testing.T) {
 		{name: "provisioning rate invalid window", values: map[string]string{"PROVISIONING_RATE_LIMIT_WINDOW": "oops"}},
 		{name: "trusted proxy hostname", values: map[string]string{"TRUSTED_PROXIES": "proxy.internal"}},
 		{name: "trusted proxy prefix", values: map[string]string{"TRUSTED_PROXIES": "10.0.0.0/33"}},
+		{name: "SMTP from without domain", values: map[string]string{"SMTP_FROM": "no-reply"}},
+		{name: "SMTP from with display name", values: map[string]string{"SMTP_FROM": "Chat <no-reply@example.com>"}},
+		{name: "SMTP from with two addresses", values: map[string]string{"SMTP_FROM": "a@example.com, b@example.com"}},
+		{name: "SMTP from with surrounding spaces", values: map[string]string{"SMTP_FROM": " no-reply@example.com"}},
 	}
 
 	for _, tt := range tests {

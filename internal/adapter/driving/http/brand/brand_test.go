@@ -119,10 +119,12 @@ func TestZeroPackIsTheDefaultBrandWithoutFiles(t *testing.T) {
 	}
 }
 
-func TestLoadRefusesInvalidFiles(t *testing.T) {
+func TestLoadRefusesInvalidBrands(t *testing.T) {
 	for name, mutate := range map[string]func(t *testing.T, config *Config){
-		"missing logo": func(t *testing.T, config *Config) { config.LogoFile = filepath.Join(t.TempDir(), "logo.svg") },
-		"logo type":    func(t *testing.T, config *Config) { config.LogoFile = writeFile(t, t.TempDir(), "logo.gif", "GIF89a") },
+		"script source URL": func(t *testing.T, config *Config) { config.SourceURL = "javascript:alert(1)" },
+		"http source URL":   func(t *testing.T, config *Config) { config.SourceURL = "http://git.example.org/chat" },
+		"missing logo":      func(t *testing.T, config *Config) { config.LogoFile = filepath.Join(t.TempDir(), "logo.svg") },
+		"logo type":         func(t *testing.T, config *Config) { config.LogoFile = writeFile(t, t.TempDir(), "logo.gif", "GIF89a") },
 		"fake png": func(t *testing.T, config *Config) {
 			config.FaviconFile = writeFile(t, t.TempDir(), "icon.png", svgImage)
 		},
