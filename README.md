@@ -130,7 +130,7 @@ internal/core/accessmail/                     bounded access-email delivery
 internal/core/tenancy/                        tenants, domains, organizations, memberships, teams
 internal/core/chat/                           conversations, replies, gateway failure kinds
 internal/adapter/driven/persistence/          pgx stores, tenant transactions, embedded migrations
-internal/adapter/driven/documents/            text of attached TXT, Markdown and CSV documents
+internal/adapter/driven/documents/            text of attached text, Markdown, CSV, Word, OpenDocument and PDF documents
 internal/adapter/driven/github/               direct GitHub OAuth adapter
 internal/adapter/driven/oidc/                 Google and generic OIDC adapter
 internal/adapter/driven/smtp/                 informational access email
@@ -314,13 +314,19 @@ configured. Prompts and replies are never logged; logs carry conversation IDs,
 model names and gateway errors only.
 
 A message carries up to five documents: plain text (`.txt`), Markdown (`.md`,
-`.markdown`) or CSV (`.csv`), UTF-8, together at most
-`CHAT_MAX_ATTACHMENT_BYTES`, each read to at most `CHAT_MAX_DOCUMENT_TEXT_BYTES`
-of text. The model reads each document after its message as
+`.markdown`) or CSV (`.csv`) in UTF-8, Word (`.docx`), OpenDocument text
+(`.odt`) or PDF, together at most `CHAT_MAX_ATTACHMENT_BYTES`, each read to at
+most `CHAT_MAX_DOCUMENT_TEXT_BYTES` of text. Office documents are recognized by
+their signature, whatever their name; a scanned PDF is refused, since no
+optical character recognition runs, as are protected or damaged documents. The model reads each document after its message as
 `<document index="1" format="csv">...</document>`, numbered in order, without
 its file name. The text read is kept with the message, and its name, format and
-size are shown on it; the file itself is never stored, nor written to disk: the
-composer routes read it in memory. A refused document is named, the message is
+size are shown on it; the file itself is never stored: the composer routes
+read it in memory, and an office document is written for the time of its
+reading to a temporary file only the server can read, removed at once. The
+server therefore needs a writable temporary directory (`TMPDIR`, `/tmp` by
+default; mount a `tmpfs` there with a read-only root file system). The go-anon
+readers (GPL-3.0) read office documents, which the AGPL license allows. A refused document is named, the message is
 given back and the files chosen are listed to attach again. Only the multipart
 posts of the two composer routes may send more than 1 MiB, and only once
 authorized do they get two minutes to send it.
@@ -830,7 +836,8 @@ replica cannot create a tenant without `Home`.
 Migration `000018` adds the chat tables. Its rollback refuses while any
 conversation exists: export and delete them first, or prefer a forward fix.
 Migration `000019` adds the documents of chat messages; its rollback refuses
-while any document is stored.
+while any document is stored. Migration `000020` accepts Word, OpenDocument and
+PDF documents; its rollback refuses while any of them is stored.
 
 Rolling back 000006 discards new sessions, platform audit, and outbox history
 and expands global identity links back onto tenant accounts. Treat rollback as

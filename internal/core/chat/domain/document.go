@@ -16,11 +16,12 @@ const maxDocumentNameRunes = 255
 
 var (
 	ErrTooManyDocuments = fmt.Errorf("a chat message takes at most %d documents", MaxDocuments)
-	// ErrUnsupportedDocument and ErrUnreadableDocument come from the text
-	// extractor; ErrEmptyDocument and ErrDocumentTooLarge from the text it
-	// read. Each reaches callers wrapped in a DocumentError.
+	// ErrUnsupportedDocument, ErrUnreadableDocument and ErrScannedDocument
+	// come from the text extractor; ErrEmptyDocument and ErrDocumentTooLarge
+	// from the text it read. Each reaches callers wrapped in a DocumentError.
 	ErrUnsupportedDocument = errors.New("document format is not supported")
 	ErrUnreadableDocument  = errors.New("document text cannot be read")
+	ErrScannedDocument     = errors.New("document is a scan without text")
 	ErrEmptyDocument       = errors.New("document has no text")
 	ErrDocumentTooLarge    = errors.New("document text is too large")
 )
@@ -42,6 +43,9 @@ const (
 	DocumentText     DocumentFormat = "txt"
 	DocumentMarkdown DocumentFormat = "markdown"
 	DocumentCSV      DocumentFormat = "csv"
+	DocumentDOCX     DocumentFormat = "docx"
+	DocumentODT      DocumentFormat = "odt"
+	DocumentPDF      DocumentFormat = "pdf"
 )
 
 // Upload is a document as the member attached it. It is read once and never

@@ -22,8 +22,9 @@ type Completer interface {
 
 // TextExtractor reads the text of an attached document and tells its
 // format. It fails with domain.ErrUnsupportedDocument for a format it does
-// not read and domain.ErrUnreadableDocument for one it cannot; any other
-// error is an infrastructure failure. Empty text is no error.
+// not read, domain.ErrUnreadableDocument for one it cannot and
+// domain.ErrScannedDocument for a scan without text; any other error is an
+// infrastructure failure. Empty text is no error.
 type TextExtractor interface {
 	ExtractText(ctx context.Context, upload domain.Upload) (domain.DocumentFormat, string, error)
 }

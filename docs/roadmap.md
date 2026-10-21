@@ -296,6 +296,12 @@ Outcome: DOCX, ODT and PDF documents are accepted.
 - Migration `000020_chat_attachment_formats` widens the format constraint.
 - Check: fixtures in `documents/testdata` (DOCX, ODT, PDF, mixed, protected,
   scanned).
+- Differences from the plan: the go-anon readers (GPL-3.0) come in this slice
+  rather than slice 8, since they read the office documents; they need a
+  temporary file, mode 0600 and removed at once, so the server needs a
+  writable temporary directory. A PDF image page among text pages is marked
+  "[Page N : image non lue]". DOCX tables are not read. The rollback of
+  migration `000020` refuses while office documents are stored.
 
 ## Slice 8: pseudonymization preview (2.5 days)
 

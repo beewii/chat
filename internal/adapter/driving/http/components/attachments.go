@@ -8,7 +8,8 @@ import (
 )
 
 // documentAccept lists the files the composer offers to attach.
-const documentAccept = ".txt,.md,.markdown,.csv,text/plain,text/markdown,text/csv"
+const documentAccept = ".txt,.md,.markdown,.csv,.docx,.odt,.pdf,text/plain,text/markdown,text/csv," +
+	"application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.oasis.opendocument.text,application/pdf"
 
 // FileSize names a size as the member reads it: "820 o", "12 Ko" rounded up,
 // "1,5 Mo".
@@ -30,6 +31,12 @@ func DocumentFormatLabel(format chatdomain.DocumentFormat) string {
 		return "Markdown"
 	case chatdomain.DocumentCSV:
 		return "CSV"
+	case chatdomain.DocumentDOCX:
+		return "Word"
+	case chatdomain.DocumentODT:
+		return "OpenDocument"
+	case chatdomain.DocumentPDF:
+		return "PDF"
 	default:
 		return "Texte"
 	}
