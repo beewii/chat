@@ -315,12 +315,15 @@ func (h *handler) replyAction(w http.ResponseWriter, r *http.Request, operation 
 		h.notFound(w, r)
 		return
 	}
-	if err := r.ParseForm(); err != nil {
+	// Stop posts the composer's fields without its files (formenctype); a
+	// multipart post, as from a page served before, still gives its draft.
+	form, err := h.readComposerForm(w, r)
+	if err != nil && !isAttachmentRefusal(err) {
 		h.renderConversation(w, r, http.StatusBadRequest, composerState{FieldError: formUnreadable})
 		return
 	}
 	conversationID := r.PathValue("conversationID")
-	draft := r.PostFormValue("message")
+	draft := form.Message
 	switch err := action(chatOwner(r), conversationID, replyID); {
 	case errors.Is(err, chatdomain.ErrTooManyReplies):
 		h.renderConversation(w, r, http.StatusTooManyRequests, composerState{Draft: draft, FieldError: tooManyReplies})

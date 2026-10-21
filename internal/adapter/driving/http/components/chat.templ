@@ -184,7 +184,7 @@ templ ChatComposer(c Composer) {
 					}
 					<span class="flex-1"></span>
 					if c.StopPath != "" {
-						@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Attributes: templ.Attributes{"formaction": c.StopPath + "/stop", "formnovalidate": true}}) {
+						@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Attributes: templ.Attributes{"formaction": c.StopPath + "/stop", "formenctype": "application/x-www-form-urlencoded", "formnovalidate": true}}) {
 							@icon.Square(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
 							Arrêter
 						}

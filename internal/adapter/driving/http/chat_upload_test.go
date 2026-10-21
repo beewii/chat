@@ -153,3 +153,18 @@ func TestComposerOffersToAttachDocuments(t *testing.T) {
 		t.Fatal("the file input of a disabled composer takes files")
 	}
 }
+
+// A multipart Stop, as from a page served before Stop sent its fields
+// alone, still gives back its draft.
+func TestMultipartStopKeepsTheDraft(t *testing.T) {
+	f := newChatFixture(t)
+	path := f.start(t, "Bonjour")
+	f.store.mu.Lock()
+	replyID := f.store.conversations[0].messages[1].ID
+	f.store.mu.Unlock()
+	rec := f.postMultipart(t, fmt.Sprintf("%s/replies/%d/stop", path, replyID), map[string]string{"message": "Brouillon gardé"}, testFile{name: "a.txt", data: "x"})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("stop status=%d location=%q", rec.Code, rec.Header().Get("Location"))
+	}
+	assertContains(t, rec.Body.String(), ">Brouillon gardé</textarea>")
+}

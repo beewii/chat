@@ -888,7 +888,9 @@ func TestStopAfterARefusedSendKeepsTheDraft(t *testing.T) {
 	if body := rec.Body.String(); !readOnly.MatchString(body) || disabled.MatchString(body) {
 		t.Fatalf("pending composer textarea = %s", regexp.MustCompile(`<textarea[^>]*>`).FindString(body))
 	}
-	assertContains(t, rec.Body.String(), ">Brouillon gardé</textarea>", fmt.Sprintf(`formaction="%s/replies/%d/stop"`, path, replyID))
+	// The composer posts multipart; Stop sends its fields alone, as the
+	// request below does.
+	assertContains(t, rec.Body.String(), ">Brouillon gardé</textarea>", fmt.Sprintf(`formaction="%s/replies/%d/stop" formenctype="application/x-www-form-urlencoded"`, path, replyID))
 
 	rec = f.post(t, fmt.Sprintf("%s/replies/%d/stop", path, replyID), url.Values{"message": {"Brouillon gardé"}})
 	if rec.Code != http.StatusOK {
