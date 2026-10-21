@@ -186,20 +186,27 @@ func (s *Service) RenameConversation(ctx context.Context, owner domain.Owner, co
 	return nil
 }
 
-// DeleteConversation stops the replies this process generates for the
-// conversation, then deletes it with its messages.
+// DeleteConversation deletes a conversation with its messages and stops the
+// replies this process generates for it, before and after the deletion, so
+// one that started meanwhile stops too. Their final state then finds the
+// conversation gone.
 func (s *Service) DeleteConversation(ctx context.Context, owner domain.Owner, conversationID string) error {
+	s.stopConversation(owner, conversationID)
+	if err := s.store.DeleteConversation(ctx, owner, conversationID); err != nil {
+		return fmt.Errorf("delete conversation: %w", err)
+	}
+	s.stopConversation(owner, conversationID)
+	return nil
+}
+
+func (s *Service) stopConversation(owner domain.Owner, conversationID string) {
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	for key, active := range s.active {
 		if key.owner == owner && key.conversationID == conversationID {
 			active.stop(errStopped)
 		}
 	}
-	s.mu.Unlock()
-	if err := s.store.DeleteConversation(ctx, owner, conversationID); err != nil {
-		return fmt.Errorf("delete conversation: %w", err)
-	}
-	return nil
 }
 
 func (s *Service) Conversation(ctx context.Context, owner domain.Owner, conversationID string) (domain.Conversation, []domain.Message, error) {

@@ -190,7 +190,7 @@ func (h *handler) startChat(w http.ResponseWriter, r *http.Request) {
 	var validation *chatdomain.ValidationError
 	switch {
 	case err == nil:
-		h.redirectToConversation(w, r, conversation.ID)
+		h.redirectToSentMessage(w, r, conversation.ID)
 	case errors.As(err, &validation):
 		refused(http.StatusUnprocessableEntity, messageError(validation), chatProblemNone)
 	case errors.Is(err, chatdomain.ErrUnknownModel):
@@ -252,7 +252,7 @@ func (h *handler) sendChatMessage(w http.ResponseWriter, r *http.Request) {
 	var validation *chatdomain.ValidationError
 	switch {
 	case err == nil:
-		h.redirectToConversation(w, r, conversationID)
+		h.redirectToSentMessage(w, r, conversationID)
 	case errors.As(err, &validation):
 		h.renderConversation(w, r, http.StatusUnprocessableEntity, composerState{Draft: message, FieldError: messageError(validation)})
 	case errors.Is(err, chatdomain.ErrReplyInProgress):
@@ -318,6 +318,12 @@ func (h *handler) replyAction(w http.ResponseWriter, r *http.Request, operation 
 	default:
 		h.redirectToConversation(w, r, conversationID)
 	}
+}
+
+// redirectToSentMessage shows the conversation of an accepted message. The
+// #sent fragment tells chat.js that the server stored the posted draft.
+func (h *handler) redirectToSentMessage(w http.ResponseWriter, r *http.Request, conversationID string) {
+	http.Redirect(w, r, conversationPath(organizationAccessFromRequest(r).Organization.Slug, conversationID)+"#sent", http.StatusSeeOther)
 }
 
 func (h *handler) redirectToConversation(w http.ResponseWriter, r *http.Request, conversationID string) {

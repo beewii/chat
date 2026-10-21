@@ -109,8 +109,9 @@ func (h *handler) deleteConversationForm(w http.ResponseWriter, r *http.Request)
 }
 
 // deleteConversation deletes at once. chat.js defers the post, so the member
-// can undo for a few seconds; without JavaScript the confirmation is the
-// last step.
+// can undo for a few seconds, and asks for a 204 (HX-Request) to tell a
+// deletion from a redirect to sign in; without JavaScript the confirmation
+// is the last step.
 func (h *handler) deleteConversation(w http.ResponseWriter, r *http.Request) {
 	if h.chat == nil {
 		h.notFound(w, r)
@@ -118,6 +119,10 @@ func (h *handler) deleteConversation(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := h.chat.DeleteConversation(r.Context(), chatOwner(r), r.PathValue("conversationID")); err != nil {
 		h.chatFailure(w, r, "delete conversation", err)
+		return
+	}
+	if isHTMX(r) {
+		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 	http.Redirect(w, r, chatPath(organizationAccessFromRequest(r).Organization.Slug), http.StatusSeeOther)

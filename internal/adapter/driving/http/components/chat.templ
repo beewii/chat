@@ -30,7 +30,7 @@ templ Thread(messages []chatdomain.Message, modelLabel string, replyPath func(in
 // follows its stream with JavaScript; without it, the page refreshes.
 templ ChatMessage(m chatdomain.Message, view MessageView) {
 	if m.Role == chatdomain.RoleUser {
-		<article id={ messageID(m) } aria-label="Votre message" data-user-message>
+		<article id={ messageID(m) } aria-label="Votre message">
 			@message.Message(message.Props{Align: message.AlignEnd, Class: "gap-0 text-[14px]"}) {
 				@message.Content(message.ContentProps{Class: "items-end gap-1"}) {
 					@bubble.Bubble(bubble.Props{Variant: bubble.VariantSecondary, Align: bubble.AlignEnd, Class: "max-w-[min(85%,620px)]"}) {

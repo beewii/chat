@@ -101,14 +101,16 @@
 // (HX-Target search-results) as the member types, and the page works as a
 // plain GET form. Rename and delete are modes of the conversation page
 // (GET .../rename, GET .../delete) with forms that post without htmx, so a
-// refused title renders with its 422. chat.js defers a confirmed deletion by
-// eight seconds behind an Annuler toast, and posts it when the page is left.
+// refused title renders with its 422. chat.js defers a confirmed deletion
+// behind an Annuler toast and posts it when the toast closes, or when the
+// page is left, with HX-Request: the server then answers 204, so a redirect
+// to sign in is never taken for a deletion.
 // GET .../export downloads the conversation as Markdown with a file name
 // reduced to letters, digits, spaces, hyphens and underscores. chat.js keeps
 // unsent drafts in localStorage by account (data-account on the shell) and
-// composer action, removes one only when the page after its post ends with
-// it as the member's last message, clears them all at sign-out, and opens the
-// search on Ctrl K.
+// composer action, removes one only when its post redirects with the #sent
+// fragment, which the server adds once it stored the message, clears them all
+// at sign-out, and opens the search on Ctrl K.
 //
 // Replies render as Markdown converted by goldmark, which shows raw HTML as
 // text, then sanitized by an allowlist (components.RenderMarkdown): no

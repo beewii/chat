@@ -102,37 +102,35 @@
     });
   }
 
-  // The composer posts without htmx. The server shows a message in the thread
-  // only once it stored it, so the posted draft is forgotten only when the
-  // next page ends with it; an error, a lost connection or a new sign-in
-  // keeps it.
+  // The composer posts without htmx. The server redirects an accepted
+  // message to its conversation with the #sent fragment, which is the only
+  // sign that the posted draft was stored; an error, a lost connection or a
+  // new sign-in keeps the draft.
   function settleSentDraft() {
     var sent = takeSent();
-    var draft = sent ? readDrafts()[sent] : undefined;
-    if (draft === undefined) {
+    if (window.location.hash !== "#sent") {
       return;
     }
-    var messages = document.querySelectorAll("[data-thread] [data-user-message] [data-message-text]");
-    var last = messages.length > 0 ? messages[messages.length - 1].textContent : null;
-    if (last !== null && normalizeText(last) === normalizeText(draft)) {
-      forgetDraft(sent);
-    }
+    window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+    forgetDraft(sent);
   }
 
-  function normalizeText(text) {
-    return text.replace(/\r\n?/g, "\n").trim();
-  }
-
+  // toast shows a notice. One with an action stays UNDO_DELAY, paused while
+  // hovered or focused, and calls action.close when it closes for any reason;
+  // it returns false when no toast can be shown.
   function toast(text, action) {
     if (!window.templ || !window.templ.toast) {
-      return;
+      return false;
     }
     var options = { title: text, timeout: 4500 };
     if (action) {
       options.timeout = UNDO_DELAY;
       options.actionProps = { children: action.label, onClick: action.run };
+      options.onClose = action.close;
     }
-    window.templ.toast.add(options);
+    action = action || {};
+    action.id = window.templ.toast.add(options);
+    return true;
   }
 
   // A boosted link keeps this script's state, which a pending deletion needs;
@@ -312,18 +310,26 @@
     }
   });
 
-  // A confirmed deletion waits UNDO_DELAY with the conversation hidden, then
-  // is posted; leaving the page posts it at once.
+  // A confirmed deletion hides the conversation behind an undo notice and is
+  // posted when the notice closes, so it is never sent while Annuler is still
+  // shown; leaving the page posts it at once.
   var pendingDelete = null;
+
+  function deletionItems(deletion) {
+    return document.querySelectorAll('[data-conversation-item="' + deletion.id + '"]');
+  }
 
   function hidePendingDelete() {
     if (pendingDelete) {
-      document.querySelectorAll('[data-conversation-item="' + pendingDelete.id + '"]').forEach(function (item) {
+      deletionItems(pendingDelete).forEach(function (item) {
         item.hidden = true;
       });
     }
   }
 
+  // sendDelete posts the pending deletion. The server answers 204 to this
+  // request; a redirect, such as to sign in again, is no deletion. A 404
+  // means the conversation is already gone.
   function sendDelete(keepalive) {
     if (!pendingDelete) {
       return;
@@ -331,18 +337,24 @@
     var deletion = pendingDelete;
     pendingDelete = null;
     window.clearTimeout(deletion.timer);
-    fetch(deletion.action, { method: "POST", credentials: "same-origin", keepalive: keepalive === true, redirect: "manual" }).then(
+    fetch(deletion.action, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "HX-Request": "true" },
+      keepalive: keepalive === true,
+      redirect: "manual"
+    }).then(
       function (response) {
-        if (response.type !== "opaqueredirect" && !response.ok) {
+        if (response.status !== 204 && response.status !== 404) {
           throw new Error(String(response.status));
         }
         forgetDraft(deletion.draftKey);
-        document.querySelectorAll('[data-conversation-item="' + deletion.id + '"]').forEach(function (item) {
+        deletionItems(deletion).forEach(function (item) {
           item.remove();
         });
       }
     ).catch(function () {
-      document.querySelectorAll('[data-conversation-item="' + deletion.id + '"]').forEach(function (item) {
+      deletionItems(deletion).forEach(function (item) {
         item.hidden = false;
       });
       toast("La conversation n'a pas pu être supprimée. Réessayez.");
@@ -359,30 +371,43 @@
     sendDelete();
     var action = form.getAttribute("action");
     var conversation = action.replace(/\/delete$/, "");
-    pendingDelete = {
+    var deletion = {
       action: action,
       draftKey: accountKey(conversation + "/messages"),
-      conversation: conversation,
-      id: conversation.split("/").pop(),
-      timer: window.setTimeout(sendDelete, UNDO_DELAY)
+      id: conversation.split("/").pop()
     };
+    pendingDelete = deletion;
     hidePendingDelete();
     navigate(conversation.replace(/\/[^/]+$/, ""));
-    toast("Conversation supprimée", {
+    var undo = {
       label: "Annuler",
       run: function () {
-        if (!pendingDelete || pendingDelete.conversation !== conversation) {
+        if (pendingDelete !== deletion) {
           return;
         }
-        window.clearTimeout(pendingDelete.timer);
-        var id = pendingDelete.id;
         pendingDelete = null;
-        document.querySelectorAll('[data-conversation-item="' + id + '"]').forEach(function (item) {
+        window.clearTimeout(deletion.timer);
+        window.templ.toast.close(undo.id);
+        deletionItems(deletion).forEach(function (item) {
           item.hidden = false;
         });
         navigate(conversation);
+      },
+      close: function () {
+        if (pendingDelete === deletion) {
+          sendDelete();
+        }
       }
-    });
+    };
+    var shown = toast("Conversation supprimée", undo);
+    // Without a notice to undo from, the deletion waits UNDO_DELAY alone.
+    if (!shown) {
+      deletion.timer = window.setTimeout(function () {
+        if (pendingDelete === deletion) {
+          sendDelete();
+        }
+      }, UNDO_DELAY);
+    }
   });
 
   window.addEventListener("pagehide", function () {

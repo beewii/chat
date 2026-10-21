@@ -162,6 +162,32 @@ func TestDeleteConversation(t *testing.T) {
 	if f.store.title(conversationIDOf(path)) == "" {
 		t.Fatal("the confirmation deleted the conversation")
 	}
+	// chat.js posts the deferred deletion with HX-Request and needs a 204: a
+	// redirect, as to sign in again, is no deletion.
+	deferred := func(path string, cookies ...*http.Cookie) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "http://demo.localhost"+path+"/delete", nil)
+		req.Header.Set("HX-Request", "true")
+		for _, cookie := range cookies {
+			req.AddCookie(cookie)
+		}
+		rec := httptest.NewRecorder()
+		f.handler.ServeHTTP(rec, req)
+		return rec
+	}
+	if rec := deferred(path); rec.Code != http.StatusSeeOther {
+		t.Fatalf("deferred delete without a session status=%d", rec.Code)
+	}
+	if f.store.title(conversationIDOf(path)) == "" {
+		t.Fatal("a deletion without a session deleted the conversation")
+	}
+	other := f.start(t, "Autre")
+	if rec := deferred(other, session()); rec.Code != http.StatusNoContent || f.store.title(conversationIDOf(other)) != "" {
+		t.Fatalf("deferred delete status=%d", rec.Code)
+	}
+	if rec := deferred(other, session()); rec.Code != http.StatusNotFound {
+		t.Fatalf("deferred delete of a deleted conversation status=%d", rec.Code)
+	}
+
 	if rec := f.post(t, path+"/delete", nil); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/o/main/chat" {
 		t.Fatalf("delete status=%d location=%q", rec.Code, rec.Header().Get("Location"))
 	}

@@ -85,6 +85,8 @@ type fakeStore struct {
 	mu        sync.Mutex
 	claimErr  error
 	finishErr error
+	// beforeDelete runs once, at the start of the next DeleteConversation.
+	beforeDelete func()
 	// searched records the queries that reached the store.
 	searched      []string
 	beforeClaim   func()
@@ -243,6 +245,13 @@ func (s *fakeStore) RenameConversation(_ context.Context, owner domain.Owner, co
 }
 
 func (s *fakeStore) DeleteConversation(_ context.Context, owner domain.Owner, conversationID string) error {
+	s.mu.Lock()
+	beforeDelete := s.beforeDelete
+	s.beforeDelete = nil
+	s.mu.Unlock()
+	if beforeDelete != nil {
+		beforeDelete()
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, err := s.owned(owner, conversationID); err != nil {
@@ -1013,4 +1022,31 @@ func TestDeleteConversationStopsItsReply(t *testing.T) {
 	if _, _, err := store.Conversation(context.Background(), owner, conversation.ID); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("deleted conversation read error = %v", err)
 	}
+}
+
+// A reply that starts generating while its conversation is being deleted is
+// stopped too.
+func TestDeleteConversationStopsAReplyStartedMeanwhile(t *testing.T) {
+	store := newFakeStore()
+	completer := &fakeCompleter{deltas: []string{"Bonjour"}}
+	service := newService(t, completer, store, nil)
+	conversation, reply, _ := service.StartConversation(context.Background(), owner, "acme/small", "Salut")
+	follow(t, service, conversation.ID, reply.ID)
+	pending, err := store.SubmitMessage(context.Background(), owner, conversation.ID, "Encore")
+	if err != nil {
+		t.Fatal(err)
+	}
+	completer.mu.Lock()
+	completer.deltas, completer.hold = []string{"Début"}, make(chan struct{})
+	completer.mu.Unlock()
+	store.beforeDelete = func() {
+		go func() {
+			_, _ = service.FollowReply(context.Background(), owner, conversation.ID, pending.ID, func(string) error { return nil })
+		}()
+		waitFor(t, func() bool { return service.activeContent(conversation.ID, pending.ID) == "Début" })
+	}
+	if err := service.DeleteConversation(context.Background(), owner, conversation.ID); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool { return service.activeContent(conversation.ID, pending.ID) == "" })
 }
