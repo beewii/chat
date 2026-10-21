@@ -181,20 +181,27 @@ func (s *Service) FollowReply(ctx context.Context, owner domain.Owner, conversat
 }
 
 // Stop ends a reply this process generates as stopped, with its partial
-// text, and returns once it is stored, or marks an unclaimed pending reply as
+// text, and returns once it is stored. A pending reply no generation holds,
+// unclaimed or claimed by an instance that vanished, is claimed and stored as
 // stopped. A reply another instance generates is left to finish there.
 func (s *Service) Stop(ctx context.Context, owner domain.Owner, conversationID string, replyID int64) error {
 	key := replyKey{owner: owner, conversationID: conversationID, replyID: replyID}
 	if active, ok := s.stopActive(key); ok {
 		return s.awaitStopped(ctx, active)
 	}
-	reply, err := s.store.FinishReply(ctx, owner, conversationID, replyID, "", domain.Reply{Status: domain.StatusStopped})
+	_, messages, token, err := s.store.ClaimReply(ctx, owner, conversationID, replyID, replyLease)
 	if err != nil {
 		return fmt.Errorf("stop reply: %w", err)
 	}
+	if token != "" {
+		if _, err := s.store.FinishReply(ctx, owner, conversationID, replyID, token, domain.Reply{Status: domain.StatusStopped}); err != nil {
+			return fmt.Errorf("stop reply: %w", err)
+		}
+		return nil
+	}
 	// Still pending, the reply was claimed after the lookup: a generation of
 	// this process registers before it claims, so it is found now.
-	if reply.Status == domain.StatusPending {
+	if reply, _ := find(messages, replyID); reply.Status == domain.StatusPending {
 		if active, ok := s.stopActive(key); ok {
 			return s.awaitStopped(ctx, active)
 		}

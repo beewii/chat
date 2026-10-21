@@ -72,17 +72,20 @@ type storedConversation struct {
 	owner        domain.Owner
 	messages     []domain.Message
 	claimed      map[int64]string
+	// stale marks claims whose lease expired, as an instance that vanished
+	// leaves them: they can be claimed again.
+	stale map[int64]bool
 }
 
 // fakeStore keeps the store contract in memory. claimGate, when set, holds
-// ClaimReply until it is closed; claimErr fails it. beforeFinish runs once,
-// at the start of the next FinishReply; finishErr fails it.
+// ClaimReply until it is closed; claimErr fails it. beforeClaim runs once,
+// at the start of the next ClaimReply. finishErr fails FinishReply.
 type fakeStore struct {
 	claimGate     chan struct{}
 	mu            sync.Mutex
 	claimErr      error
 	finishErr     error
-	beforeFinish  func()
+	beforeClaim   func()
 	conversations map[string]*storedConversation
 	nextID        int64
 }
@@ -131,6 +134,13 @@ func (s *fakeStore) SubmitMessage(_ context.Context, owner domain.Owner, convers
 }
 
 func (s *fakeStore) ClaimReply(ctx context.Context, owner domain.Owner, conversationID string, replyID int64, _ time.Duration) (domain.Conversation, []domain.Message, string, error) {
+	s.mu.Lock()
+	beforeClaim := s.beforeClaim
+	s.beforeClaim = nil
+	s.mu.Unlock()
+	if beforeClaim != nil {
+		beforeClaim()
+	}
 	if s.claimGate != nil {
 		select {
 		case <-s.claimGate:
@@ -150,9 +160,10 @@ func (s *fakeStore) ClaimReply(ctx context.Context, owner domain.Owner, conversa
 	for _, message := range stored.messages {
 		if message.ID == replyID && message.Role == domain.RoleAssistant {
 			token := ""
-			if message.Status == domain.StatusPending && stored.claimed[replyID] == "" {
+			if message.Status == domain.StatusPending && (stored.claimed[replyID] == "" || stored.stale[replyID]) {
 				token = fmt.Sprintf("claim-%d", replyID)
 				stored.claimed[replyID] = token
+				delete(stored.stale, replyID)
 			}
 			return stored.conversation, append([]domain.Message(nil), stored.messages...), token, nil
 		}
@@ -161,13 +172,6 @@ func (s *fakeStore) ClaimReply(ctx context.Context, owner domain.Owner, conversa
 }
 
 func (s *fakeStore) FinishReply(_ context.Context, owner domain.Owner, conversationID string, replyID int64, token string, reply domain.Reply) (domain.Message, error) {
-	s.mu.Lock()
-	beforeFinish := s.beforeFinish
-	s.beforeFinish = nil
-	s.mu.Unlock()
-	if beforeFinish != nil {
-		beforeFinish()
-	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.finishErr != nil {
@@ -396,7 +400,8 @@ func TestFollowersJoinARunningReply(t *testing.T) {
 
 func TestStopKeepsThePartialReply(t *testing.T) {
 	store := newFakeStore()
-	service := newService(t, &fakeCompleter{deltas: []string{"Une partie"}, hold: make(chan struct{})}, store, nil)
+	completer := &fakeCompleter{deltas: []string{"Une partie"}, hold: make(chan struct{})}
+	service := newService(t, completer, store, nil)
 	conversation, reply, _ := service.StartConversation(context.Background(), owner, "acme/small", "Salut")
 	waitFor(t, func() bool { return service.activeContent(conversation.ID, reply.ID) == "Une partie" })
 	if err := service.Stop(context.Background(), owner, conversation.ID, reply.ID); err != nil {
@@ -411,16 +416,28 @@ func TestStopKeepsThePartialReply(t *testing.T) {
 		t.Fatalf("stopped reply = %+v", final)
 	}
 
-	// A pending reply nobody generates is stopped in the store.
-	pending, err := store.SubmitMessage(context.Background(), owner, conversation.ID, "Orphelin")
-	if err != nil {
-		t.Fatal(err)
+	// A pending reply nobody generates is stopped in the store, unclaimed or
+	// claimed by an instance that vanished.
+	for _, claim := range []string{"", "vanished"} {
+		pending, err := store.SubmitMessage(context.Background(), owner, conversation.ID, "Orphelin")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if claim != "" {
+			store.mu.Lock()
+			stored := store.conversations[conversation.ID]
+			stored.claimed[pending.ID], stored.stale = claim, map[int64]bool{pending.ID: true}
+			store.mu.Unlock()
+		}
+		if err := service.Stop(context.Background(), owner, conversation.ID, pending.ID); err != nil {
+			t.Fatal(err)
+		}
+		if _, messages, _ := store.Conversation(context.Background(), owner, conversation.ID); messages[len(messages)-1].Status != domain.StatusStopped {
+			t.Fatalf("orphan reply claimed by %q = %+v", claim, messages[len(messages)-1])
+		}
 	}
-	if err := service.Stop(context.Background(), owner, conversation.ID, pending.ID); err != nil {
-		t.Fatal(err)
-	}
-	if _, messages, _ := store.Conversation(context.Background(), owner, conversation.ID); messages[len(messages)-1].Status != domain.StatusStopped {
-		t.Fatalf("orphan reply = %+v", messages[len(messages)-1])
+	if _, _, calls := completer.sent(); calls != 1 {
+		t.Fatalf("the gateway was asked %d times", calls)
 	}
 }
 
@@ -840,8 +857,8 @@ func TestConcurrentRepliesBeyondTheBoundAreRefused(t *testing.T) {
 	})
 }
 
-// A generation of this process that claims the reply while Stop marks it in
-// the store is stopped as well.
+// A generation of this process that claims the reply just before Stop tries
+// to is stopped as well.
 func TestStopReachesAGenerationThatClaimedTheReplyMeanwhile(t *testing.T) {
 	hold := make(chan struct{})
 	t.Cleanup(func() { close(hold) })
@@ -859,7 +876,7 @@ func TestStopReachesAGenerationThatClaimedTheReplyMeanwhile(t *testing.T) {
 	completer.mu.Unlock()
 
 	followed := make(chan domain.Message, 1)
-	store.beforeFinish = func() {
+	store.beforeClaim = func() {
 		go func() {
 			final, _ := service.FollowReply(context.Background(), owner, conversation.ID, pending.ID, func(string) error { return nil })
 			followed <- final

@@ -37,9 +37,10 @@
 // wait that Stop or Close ends returns domain.ErrReplyInProgress, since the
 // reply is still pending. A reply whose generation vanished, for instance in a crash,
 // is claimed again once its lease expires. Stop reaches the replies this
-// process generates and unclaimed pending ones, including one this process
-// claims while Stop marks it; a Stop that lands while the reply is being
-// claimed stops it before it reaches the gateway. Regenerate
+// process generates, including one it claims just before Stop does, and
+// claims and stops pending ones no generation holds, unclaimed or left by an
+// instance that vanished; a Stop that lands while the reply is being claimed
+// stops it before it reaches the gateway. Regenerate
 // replaces the latest finished reply with a new one, with its own ID. Failed replies record why: the gateway
 // was unavailable, rejected the credentials, reached a quota or rate limit, no
 // longer serves the model, or refused a conversation longer than the model
