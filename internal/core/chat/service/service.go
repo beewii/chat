@@ -186,12 +186,11 @@ func (s *Service) RenameConversation(ctx context.Context, owner domain.Owner, co
 	return nil
 }
 
-// DeleteConversation deletes a conversation with its messages and stops the
-// replies this process generates for it, before and after the deletion, so
-// one that started meanwhile stops too. Their final state then finds the
-// conversation gone.
+// DeleteConversation deletes a conversation with its messages, then stops
+// the replies this process generates for it, including one that started
+// during the deletion; their final state finds the conversation gone. A
+// failed deletion leaves them running.
 func (s *Service) DeleteConversation(ctx context.Context, owner domain.Owner, conversationID string) error {
-	s.stopConversation(owner, conversationID)
 	if err := s.store.DeleteConversation(ctx, owner, conversationID); err != nil {
 		return fmt.Errorf("delete conversation: %w", err)
 	}

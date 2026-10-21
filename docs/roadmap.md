@@ -260,7 +260,8 @@ search, rename, delete and Markdown export.
   Drafts are kept in `localStorage` by account and composer action, removed
   once the server accepts the message and at sign-out. The export writes stopped and failed replies with their notice.
   No migration: the slice 3 index on `updated_at` serves the list and the
-  search.
+  order of the search results; the title filter scans the member's
+  conversations.
 
 ## Slice 6: text documents (1.5 days)
 

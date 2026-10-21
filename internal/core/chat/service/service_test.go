@@ -85,8 +85,10 @@ type fakeStore struct {
 	mu        sync.Mutex
 	claimErr  error
 	finishErr error
-	// beforeDelete runs once, at the start of the next DeleteConversation.
+	// beforeDelete runs once, at the start of the next DeleteConversation;
+	// deleteErr fails it.
 	beforeDelete func()
+	deleteErr    error
 	// searched records the queries that reached the store.
 	searched      []string
 	beforeClaim   func()
@@ -254,6 +256,9 @@ func (s *fakeStore) DeleteConversation(_ context.Context, owner domain.Owner, co
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.deleteErr != nil {
+		return s.deleteErr
+	}
 	if _, err := s.owned(owner, conversationID); err != nil {
 		return err
 	}
@@ -1015,6 +1020,20 @@ func TestDeleteConversationStopsItsReply(t *testing.T) {
 	if service.activeStopped(conversation.ID, reply.ID) {
 		t.Fatal("a stranger's delete stopped the reply")
 	}
+	// A deletion the store refuses leaves the reply generating.
+	unavailable := errors.New("database unavailable")
+	store.mu.Lock()
+	store.deleteErr = unavailable
+	store.mu.Unlock()
+	if err := service.DeleteConversation(context.Background(), owner, conversation.ID); !errors.Is(err, unavailable) {
+		t.Fatalf("failed delete error = %v", err)
+	}
+	if service.activeStopped(conversation.ID, reply.ID) {
+		t.Fatal("a failed delete stopped the reply")
+	}
+	store.mu.Lock()
+	store.deleteErr = nil
+	store.mu.Unlock()
 	if err := service.DeleteConversation(context.Background(), owner, conversation.ID); err != nil {
 		t.Fatal(err)
 	}

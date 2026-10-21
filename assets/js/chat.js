@@ -46,9 +46,11 @@
     return textarea.form ? accountKey(textarea.form.getAttribute("action")) : null;
   }
 
-  function markSent(key) {
+  // The marker keeps the text posted, so a newer draft typed meanwhile, in
+  // another tab, is not taken for it.
+  function markSent(key, text) {
     try {
-      window.sessionStorage.setItem(SENT_KEY, key);
+      window.sessionStorage.setItem(SENT_KEY, JSON.stringify({ key: key, text: text }));
     } catch (error) {
       // The draft is then kept until the member clears the field.
     }
@@ -56,9 +58,9 @@
 
   function takeSent() {
     try {
-      var key = window.sessionStorage.getItem(SENT_KEY);
+      var sent = JSON.parse(window.sessionStorage.getItem(SENT_KEY) || "null");
       window.sessionStorage.removeItem(SENT_KEY);
-      return key;
+      return sent;
     } catch (error) {
       return null;
     }
@@ -112,7 +114,9 @@
       return;
     }
     window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
-    forgetDraft(sent);
+    if (sent && readDrafts()[sent.key] === sent.text) {
+      forgetDraft(sent.key);
+    }
   }
 
   // toast shows a notice. One with an action stays UNDO_DELAY, paused while
@@ -283,8 +287,9 @@
     if (form.matches("[data-composer]")) {
       var submitter = event.submitter;
       var key = accountKey(form.getAttribute("action"));
-      if (key && (!submitter || !submitter.hasAttribute("formaction"))) {
-        markSent(key);
+      var textarea = form.querySelector("textarea");
+      if (key && textarea && (!submitter || !submitter.hasAttribute("formaction"))) {
+        markSent(key, textarea.value);
       }
     } else if (form.getAttribute("action") === "/sign-out") {
       writeDrafts({});
