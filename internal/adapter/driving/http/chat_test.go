@@ -25,10 +25,11 @@ import (
 
 // memoryChatStore keeps the conversation store contract in memory.
 type memoryChatStore struct {
-	// claimErr and finishErr fail ClaimReply and FinishReply, as a database
-	// outage would.
+	// claimErr, finishErr and readErr fail ClaimReply, FinishReply and
+	// Conversation, as a database outage would.
 	claimErr      error
 	finishErr     error
+	readErr       error
 	mu            sync.Mutex
 	conversations []*memoryConversation
 	nextID        int64
@@ -161,6 +162,9 @@ func (s *memoryChatStore) FinishReply(_ context.Context, owner chatdomain.Owner,
 func (s *memoryChatStore) Conversation(_ context.Context, owner chatdomain.Owner, conversationID string) (chatdomain.Conversation, []chatdomain.Message, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.readErr != nil {
+		return chatdomain.Conversation{}, nil, s.readErr
+	}
 	stored, err := s.find(owner, conversationID)
 	if err != nil {
 		return chatdomain.Conversation{}, nil, err
@@ -530,7 +534,6 @@ func TestConversationsArePrivate(t *testing.T) {
 	for _, rec := range []*httptest.ResponseRecorder{
 		pageRequest(t, f.handler, path, false),
 		f.post(t, path+"/messages", url.Values{"message": {"x"}}),
-		pageRequest(t, f.handler, path+"/replies/2/stream", false),
 		f.post(t, path+"/replies/2/regenerate", nil),
 		f.post(t, path+"/replies/2/stop", nil),
 		pageRequest(t, f.handler, "/o/main/chat/not-a-conversation", false),
@@ -540,6 +543,11 @@ func TestConversationsArePrivate(t *testing.T) {
 		}
 	}
 	refuteContains(t, pageRequest(t, f.handler, "/o/main/chat", false).Body.String(), path)
+	// A stream ends with a notice instead, which tells nothing of the
+	// conversation.
+	events := f.streamEvents(t, path+"/replies/2/stream", "done")
+	assertContains(t, events[len(events)-1], "La réponse n'a pas pu être suivie.")
+	refuteContains(t, events[len(events)-1], "Bonjour", `id="composer-form"`)
 }
 
 func TestChatWithoutGatewaySaysSo(t *testing.T) {
@@ -694,11 +702,33 @@ func TestReplyStreamsItsFragmentsThenTheFinishedMessage(t *testing.T) {
 	if again := f.streamEvents(t, stream, "done"); len(again) != 1 {
 		t.Fatalf("finished reply events = %q", again)
 	}
-	for _, invalid := range []string{"/o/main/chat/" + conversationID + "/replies/0/stream", fmt.Sprintf("/o/main/chat/missing/replies/%d/stream", replyID)} {
-		if rec := pageRequest(t, f.handler, invalid, false); rec.Code != http.StatusNotFound {
-			t.Errorf("GET %s status=%d", invalid, rec.Code)
-		}
+}
+
+// A stream that cannot start, for a conversation that is gone or unreadable,
+// still ends with "done": an HTTP error would make the browser reconnect to
+// it in a loop.
+func TestStreamThatCannotStartEndsWithANotice(t *testing.T) {
+	f := newChatFixture(t)
+	path := f.start(t, "Bonjour")
+	conversationID := strings.TrimPrefix(path, "/o/main/chat/")
+	f.store.mu.Lock()
+	replyID := f.store.conversations[0].messages[1].ID
+	f.store.mu.Unlock()
+	for _, stream := range []string{"/o/main/chat/" + conversationID + "/replies/0/stream", fmt.Sprintf("/o/main/chat/missing/replies/%d/stream", replyID)} {
+		events := f.streamEvents(t, stream, "done")
+		assertContains(t, events[len(events)-1], "La réponse n'a pas pu être suivie.")
+		refuteContains(t, events[len(events)-1], `id="composer-form"`)
 	}
+	if strings.Contains(f.logs.String(), "level=ERROR") {
+		t.Fatalf("logs = %s", f.logs.String())
+	}
+
+	f.store.mu.Lock()
+	f.store.readErr = errors.New("database unavailable")
+	f.store.mu.Unlock()
+	events := f.streamEvents(t, fmt.Sprintf("%s/replies/%d/stream", path, replyID), "done")
+	assertContains(t, events[len(events)-1], fmt.Sprintf(`id="message-%d"`, replyID), "La réponse n'a pas pu être suivie.", `href="`+path+`"`)
+	assertContains(t, f.logs.String(), "level=ERROR", "read streamed conversation")
 }
 
 // A reply that is gone before its stream connects, such as one regenerated

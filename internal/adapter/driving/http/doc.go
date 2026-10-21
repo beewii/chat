@@ -82,9 +82,10 @@
 // idle proxies open, and Options.Replies ends the streams at shutdown. A
 // reconnection follows the reply from its start, and chat.js clears the text
 // shown when the stream opens again, and keeps the draft of the composer
-// swapped in by "done". A stream that fails, even before its first event,
-// ends with "done" carrying a notice instead of the message, and the
-// composer when the conversation can be read, so the browser does not
+// swapped in by "done". A stream that fails, even before its first event or
+// for a conversation that is gone, ends with "done" carrying a notice instead
+// of the message, and the composer when the conversation can be read, never
+// with an HTTP error status, so the browser does not
 // reconnect to the same failure; one the member leaves, or too slow to
 // read it, ends quietly. A stream for a reply already finished sends it as
 // stored. Without JavaScript the page refreshes while a reply is pending,

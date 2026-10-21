@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"slices"
@@ -66,16 +67,7 @@ func (s *eventStream) send(event, data string) error {
 // start.
 func (h *handler) streamReply(w http.ResponseWriter, r *http.Request) {
 	replyID, ok := replyIDFrom(r)
-	if !ok || h.chat == nil {
-		h.notFound(w, r)
-		return
-	}
 	owner, conversationID := chatOwner(r), r.PathValue("conversationID")
-	conversation, messages, err := h.chat.Conversation(r.Context(), owner, conversationID)
-	if err != nil {
-		h.chatFailure(w, r, "read streamed conversation", err)
-		return
-	}
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
 	// Shutdown waits for open requests: streams end at its start.
@@ -103,9 +95,20 @@ func (h *handler) streamReply(w http.ResponseWriter, r *http.Request) {
 	}()
 
 	access := organizationAccessFromRequest(r)
-	state := conversationState{Organization: access.Organization, Conversation: conversation, Messages: messages}
+	state := conversationState{Organization: access.Organization}
+	// Failures answer with "done" as well: an HTTP error would make the
+	// client reconnect.
+	var err error
+	if !ok || h.chat == nil {
+		err = chatdomain.ErrNotFound
+	} else if state.Conversation, state.Messages, err = h.chat.Conversation(r.Context(), owner, conversationID); err != nil {
+		err = fmt.Errorf("read streamed conversation: %w", err)
+	}
+	loaded := err == nil
 	// A finished reply is sent as stored, without claiming it again.
+	messages := state.Messages
 	switch i := slices.IndexFunc(messages, func(m chatdomain.Message) bool { return m.ID == replyID && m.Role == chatdomain.RoleAssistant }); {
+	case err != nil:
 	case i < 0:
 		err = chatdomain.ErrNotFound
 	case messages[i].Status != chatdomain.StatusPending:
@@ -148,10 +151,12 @@ func (h *handler) streamReply(w http.ResponseWriter, r *http.Request) {
 		}
 		// The composer of the page still offers to stop the reply: it is
 		// swapped too when the conversation can be read.
-		if state.Conversation, state.Messages, err = h.chat.Conversation(r.Context(), owner, conversationID); err == nil {
-			state.Models = h.servedModels(r.Context())
-			if err := h.renderStreamComposer(ctxWithBrand, state, &done); err != nil {
-				return
+		if loaded {
+			if state.Conversation, state.Messages, err = h.chat.Conversation(r.Context(), owner, conversationID); err == nil {
+				state.Models = h.servedModels(r.Context())
+				if err := h.renderStreamComposer(ctxWithBrand, state, &done); err != nil {
+					return
+				}
 			}
 		}
 		_ = stream.send("done", done.String())
