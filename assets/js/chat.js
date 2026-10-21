@@ -7,8 +7,10 @@
 
   // How close to the end the transcript must be to follow new text.
   var FOLLOW_MARGIN = 80;
-  // Drafts stay in this browser only, by composer action, until sent.
+  // Drafts stay in this browser only, by account and composer action, until
+  // the server accepts them. SENT_KEY names the draft a composer just posted.
   var DRAFTS_KEY = "chat-drafts";
+  var SENT_KEY = "chat-draft-sent";
   // How long a deletion can be undone before it is sent.
   var UNDO_DELAY = 8000;
 
@@ -33,8 +35,33 @@
     }
   }
 
+  // A draft belongs to the signed-in account, so another account of this
+  // browser never finds it.
+  function accountKey(action) {
+    var account = document.querySelector("[data-account]");
+    return account && action ? account.getAttribute("data-account") + " " + action : null;
+  }
+
   function draftKey(textarea) {
-    return textarea.form ? textarea.form.getAttribute("action") : null;
+    return textarea.form ? accountKey(textarea.form.getAttribute("action")) : null;
+  }
+
+  function markSent(key) {
+    try {
+      window.sessionStorage.setItem(SENT_KEY, key);
+    } catch (error) {
+      // The draft is then kept until the member clears the field.
+    }
+  }
+
+  function takeSent() {
+    try {
+      var key = window.sessionStorage.getItem(SENT_KEY);
+      window.sessionStorage.removeItem(SENT_KEY);
+      return key;
+    } catch (error) {
+      return null;
+    }
   }
 
   function saveDraft(textarea) {
@@ -52,19 +79,43 @@
   }
 
   function forgetDraft(key) {
+    if (!key) {
+      return;
+    }
     var drafts = readDrafts();
     delete drafts[key];
     writeDrafts(drafts);
   }
 
-  // A draft the server gave back, after a refusal, wins over the stored one.
+  // A draft the server gave back, after a refusal, wins over the stored one
+  // and is stored in its place.
   function restoreDraft(root) {
     root.querySelectorAll("[data-composer] textarea").forEach(function (textarea) {
+      if (textarea.value !== "") {
+        saveDraft(textarea);
+        return;
+      }
       var draft = readDrafts()[draftKey(textarea)];
-      if (draft && textarea.value === "" && !textarea.disabled) {
+      if (draft && !textarea.disabled) {
         textarea.value = draft;
       }
     });
+  }
+
+  // The composer posts without htmx, so the page after a post tells whether
+  // the server accepted it: a refusal gives the draft back in its composer.
+  function settleSentDraft() {
+    var sent = takeSent();
+    if (!sent) {
+      return;
+    }
+    var refused = false;
+    document.querySelectorAll("[data-composer] textarea").forEach(function (textarea) {
+      refused = refused || (draftKey(textarea) === sent && textarea.value !== "");
+    });
+    if (!refused) {
+      forgetDraft(sent);
+    }
   }
 
   function toast(text, action) {
@@ -80,14 +131,17 @@
   }
 
   // A boosted link keeps this script's state, which a pending deletion needs;
-  // without one, the page loads in full.
+  // without one, the page loads in full. Below md the sidebar links live in
+  // its sheet, so the link is looked up in the whole page.
   function navigate(href) {
-    var link = document.querySelector('[data-slot="sidebar"] a[href="' + href + '"]');
-    if (link) {
-      link.click();
-    } else {
-      window.location.assign(href);
+    var links = document.querySelectorAll('a[href="' + href + '"]');
+    for (var i = 0; i < links.length; i++) {
+      if (!links[i].closest('[hx-boost="false"]')) {
+        links[i].click();
+        return;
+      }
     }
+    window.location.assign(href);
   }
 
   function announce(text) {
@@ -219,19 +273,23 @@
     }
   });
 
-  // A sent message is no draft anymore; Stop keeps it.
+  // A sent message stays a draft until the next page shows the server
+  // accepted it; Stop keeps it.
   document.addEventListener("submit", function (event) {
     var form = event.target;
-    if (!form.matches("[data-composer]")) {
-      return;
-    }
-    var submitter = event.submitter;
-    if (!submitter || !submitter.hasAttribute("formaction")) {
-      forgetDraft(form.getAttribute("action"));
+    if (form.matches("[data-composer]")) {
+      var submitter = event.submitter;
+      var key = accountKey(form.getAttribute("action"));
+      if (key && (!submitter || !submitter.hasAttribute("formaction"))) {
+        markSent(key);
+      }
+    } else if (form.getAttribute("action") === "/sign-out") {
+      writeDrafts({});
     }
   });
 
-  // Signing out leaves no draft in this browser.
+  // Signing out leaves no draft in this browser; the account menu submits
+  // its form from a script, which raises no submit event.
   document.addEventListener("click", function (event) {
     if (event.target instanceof Element && event.target.closest("[data-sign-out]")) {
       writeDrafts({});
@@ -273,7 +331,7 @@
         if (response.type !== "opaqueredirect" && !response.ok) {
           throw new Error(String(response.status));
         }
-        forgetDraft(deletion.conversation + "/messages");
+        forgetDraft(deletion.draftKey);
         document.querySelectorAll('[data-conversation-item="' + deletion.id + '"]').forEach(function (item) {
           item.remove();
         });
@@ -292,11 +350,13 @@
       return;
     }
     event.preventDefault();
+    // A deletion still pending is posted before this one replaces it.
     sendDelete();
     var action = form.getAttribute("action");
     var conversation = action.replace(/\/delete$/, "");
     pendingDelete = {
       action: action,
+      draftKey: accountKey(conversation + "/messages"),
       conversation: conversation,
       id: conversation.split("/").pop(),
       timer: window.setTimeout(sendDelete, UNDO_DELAY)
@@ -337,6 +397,7 @@
 
   function start() {
     showCopyButtons(document);
+    settleSentDraft();
     restoreDraft(document);
     scrollToEnd();
   }

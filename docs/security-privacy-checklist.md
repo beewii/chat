@@ -134,8 +134,9 @@ it is not an authenticity signature. See [adoption](provisioning-adoption.md).
       through it to the model providers it routes to. Record both in the
       processor inventory, with where they process and retain data.
 - [ ] Unsent drafts stay in the member's browser (`localStorage`, key
-      `chat-drafts`), never on the server; they are removed once sent and at
-      sign-out from this browser. A member exports a conversation as Markdown
+      `chat-drafts`), never on the server, keyed by account so another account of
+      the browser never sees them; they are removed once the server accepts
+      the message and at any sign-out from this browser. A member exports a conversation as Markdown
       and deletes it, with its messages, at once; the undo only delays the
       request in the browser.
 - [ ] Conversations are removed with their organization membership, and when

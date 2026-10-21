@@ -280,8 +280,8 @@ case, and follows the typing with htmx. A conversation can be renamed, which
 keeps its place in the list, exported as Markdown, or deleted with its
 messages after a confirmation; with JavaScript, the deletion waits eight
 seconds and can be undone from a notification. The composer keeps an unsent
-draft per conversation in the browser's `localStorage`, removed once sent and
-at sign-out.
+draft per account and conversation in the browser's `localStorage`, removed
+once the server accepts the message and at sign-out.
 
 The server stores the message with a pending reply, redirects to the
 conversation and generates the reply in the background: it asks Xolo

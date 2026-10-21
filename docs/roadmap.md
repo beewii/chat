@@ -257,8 +257,8 @@ search, rename, delete and Markdown export.
   undo stays in the browser, which posts the deletion after eight seconds or
   when the page is left, and the server deletes at once. Groups are today,
   the previous seven days and older, in the server's time zone (`TZ`).
-  Drafts are kept in `localStorage` by composer action and removed at
-  sign-out. The export writes stopped and failed replies with their notice.
+  Drafts are kept in `localStorage` by account and composer action, removed
+  once the server accepts the message and at sign-out. The export writes stopped and failed replies with their notice.
   No migration: the slice 3 index on `updated_at` serves the list and the
   search.
 

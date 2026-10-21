@@ -28,6 +28,7 @@ func (h *handler) shell(r *http.Request, access tenantdomain.OrganizationAccess)
 	shell := appcomponents.Shell{
 		Collapsed: collapsed,
 		User: appcomponents.UserMenu{
+			ID:            identity.ID,
 			Name:          displayName(identity.DisplayName, identity.Email),
 			Email:         identity.Email,
 			TenantConsole: actorFromRequest(r).TenantRole.Permits(tenantdomain.PermissionManageOrganizations),

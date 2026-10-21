@@ -12,7 +12,8 @@ import (
 // Below md the sidebar becomes a sheet opened from the page header
 // (SidebarOpenButton).
 templ AppShell(shell Shell) {
-	@sidebar.Provider(sidebar.ProviderProps{DisableDefaultOpen: shell.Collapsed, Class: "h-svh min-h-0 overflow-hidden bg-background"}) {
+	// data-account scopes the drafts chat.js keeps in this browser.
+	@sidebar.Provider(sidebar.ProviderProps{DisableDefaultOpen: shell.Collapsed, Class: "h-svh min-h-0 overflow-hidden bg-background", Attributes: templ.Attributes{"data-account": shell.User.ID}}) {
 		@sidebar.Sidebar(sidebar.Props{
 			ID:          SidebarID,
 			Collapsible: sidebar.CollapsibleOffcanvas,

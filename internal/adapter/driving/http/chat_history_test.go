@@ -58,7 +58,8 @@ func TestSidebarGroupsConversationsByRecency(t *testing.T) {
 			}
 			last = at
 		}
-		assertContains(t, body, fmt.Sprintf(`data-conversation-item="%s"`, conversationIDOf(today)), `aria-labelledby="conversations-week"`)
+		// Drafts kept in the browser are scoped to the signed-in account.
+		assertContains(t, body, fmt.Sprintf(`data-conversation-item="%s"`, conversationIDOf(today)), `aria-labelledby="conversations-week"`, `data-account="`+httpUserID+`"`)
 	}
 }
 
