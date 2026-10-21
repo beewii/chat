@@ -183,12 +183,14 @@ func documentError(err *chatdomain.DocumentError) string {
 	name := "« " + err.Name + " »"
 	switch {
 	case errors.Is(err, chatdomain.ErrUnsupportedDocument):
-		return "Le document " + name + " n'est pas pris en charge : joignez un fichier texte, Markdown ou CSV."
+		return "Le document " + name + " n'est pas pris en charge : joignez un fichier texte, Markdown, CSV, Word, OpenDocument ou PDF."
+	case errors.Is(err, chatdomain.ErrScannedDocument):
+		return "Le document " + name + " est un document numérisé : la reconnaissance de caractères n'est pas disponible."
 	case errors.Is(err, chatdomain.ErrEmptyDocument):
 		return "Le document " + name + " est vide."
 	case errors.Is(err, chatdomain.ErrDocumentTooLarge):
 		return "Le texte du document " + name + " est trop long. Raccourcissez-le ou découpez-le, puis réessayez."
 	default:
-		return "Le document " + name + " n'a pas pu être lu : enregistrez-le en texte UTF-8, puis réessayez."
+		return "Le document " + name + " n'a pas pu être lu : il est peut-être endommagé, protégé par un mot de passe ou enregistré dans un autre encodage que UTF-8."
 	}
 }

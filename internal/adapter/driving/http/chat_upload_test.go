@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -91,8 +93,8 @@ func TestComposerRefusesDocumentsAndKeepsTheDraft(t *testing.T) {
 	}{
 		"over the total": {[]testFile{{name: "a.txt", data: strings.Repeat("a", 40<<10)}, {name: "b.txt", data: strings.Repeat("b", 40<<10)}}, http.StatusRequestEntityTooLarge, "Les documents joints dépassent 64 Ko au total."},
 		"too many":       {six, http.StatusUnprocessableEntity, "Vous pouvez joindre 5 documents au plus."},
-		"unsupported":    {[]testFile{{name: "photo.jpg", data: "x"}}, http.StatusUnprocessableEntity, "Le document « photo.jpg » n&#39;est pas pris en charge : joignez un fichier texte, Markdown ou CSV."},
-		"unreadable":     {[]testFile{{name: "latin.txt", data: "caf\xe9"}}, http.StatusUnprocessableEntity, "Le document « latin.txt » n&#39;a pas pu être lu : enregistrez-le en texte UTF-8, puis réessayez."},
+		"unsupported":    {[]testFile{{name: "photo.jpg", data: "x"}}, http.StatusUnprocessableEntity, "Le document « photo.jpg » n&#39;est pas pris en charge : joignez un fichier texte, Markdown, CSV, Word, OpenDocument ou PDF."},
+		"unreadable":     {[]testFile{{name: "latin.txt", data: "caf\xe9"}}, http.StatusUnprocessableEntity, "Le document « latin.txt » n&#39;a pas pu être lu : il est peut-être endommagé, protégé par un mot de passe ou enregistré dans un autre encodage que UTF-8."},
 		"empty":          {[]testFile{{name: "vide.txt", data: " \n "}}, http.StatusUnprocessableEntity, "Le document « vide.txt » est vide."},
 		"text too long":  {[]testFile{{name: "long.txt", data: strings.Repeat("a", 4097)}}, http.StatusUnprocessableEntity, "Le texte du document « long.txt » est trop long."},
 	} {
@@ -142,8 +144,8 @@ func TestComposerOffersToAttachDocuments(t *testing.T) {
 	for _, page := range []string{"/o/main/chat", path} {
 		full, fragment := pageBodies(t, f.handler, page)
 		for _, body := range []string{full, fragment} {
-			assertContains(t, body, `enctype="multipart/form-data"`, `for="composer-documents"`, `name="documents" multiple accept=".txt,.md,.markdown,.csv,text/plain,text/markdown,text/csv"`,
-				"Joindre des documents", "Texte, Markdown ou CSV, 64 Ko au total, 5 documents au plus.", "<template data-attachment-chip>", `aria-label="Documents à joindre"`)
+			assertContains(t, body, `enctype="multipart/form-data"`, `for="composer-documents"`, `name="documents" multiple accept=".txt,.md,.markdown,.csv,.docx,.odt,.pdf,text/plain,text/markdown,text/csv,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.oasis.opendocument.text,application/pdf"`,
+				"Joindre des documents", "Texte, Markdown, CSV, Word, OpenDocument et PDF, 64 Ko au total, 5 documents au plus.", "<template data-attachment-chip>", `aria-label="Documents à joindre"`)
 			refuteContains(t, body, "data-reattach")
 		}
 	}
@@ -167,4 +169,34 @@ func TestMultipartStopKeepsTheDraft(t *testing.T) {
 		t.Fatalf("stop status=%d location=%q", rec.Code, rec.Header().Get("Location"))
 	}
 	assertContains(t, rec.Body.String(), ">Brouillon gardé</textarea>")
+}
+
+func officeFixture(t *testing.T, name string) testFile {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join("..", "..", "driven", "documents", "testdata", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return testFile{name: name, data: string(data)}
+}
+
+func TestComposerReadsOfficeDocumentsAndRefusesScans(t *testing.T) {
+	f := newChatFixture(t)
+	rec := f.postMultipart(t, "/o/main/chat", map[string]string{"model": "acme/small", "message": "Résume"},
+		officeFixture(t, "lettre.docx"), officeFixture(t, "lettre.odt"), officeFixture(t, "lettre.pdf"))
+	path := sentLocation(t, rec)
+	f.settle(t, path)
+	request := f.xolo.lastRequest()
+	for _, want := range []string{`format=\"docx\"`, `format=\"odt\"`, `format=\"pdf\"`, "Jean Dupont a rencontré Marie Curie à Lyon."} {
+		if !strings.Contains(request, want) {
+			t.Errorf("gateway request misses %s: %s", want, request)
+		}
+	}
+	assertContains(t, pageRequest(t, f.handler, path, false).Body.String(), "Word · 5 Ko", "OpenDocument · 10 Ko", "PDF · 15 Ko")
+
+	rec = f.postMultipart(t, path+"/messages", map[string]string{"message": "Et celui-ci ?"}, officeFixture(t, "scan.pdf"))
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("scanned PDF status=%d", rec.Code)
+	}
+	assertContains(t, rec.Body.String(), "Le document « scan.pdf » est un document numérisé : la reconnaissance de caractères n&#39;est pas disponible.")
 }

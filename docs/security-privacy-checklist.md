@@ -137,6 +137,10 @@ it is not an authenticity signature. See [adoption](provisioning-adoption.md).
       goes with its message when it is deleted or purged. Xolo receives the
       text without the file name: names may themselves be personal data, so
       they are shown to the member only.
+- [ ] An office document is written, for the time of its reading only, to a
+      temporary file with mode 0600, removed before the reading returns. An
+      archive over 10,000 entries or 64 MiB once expanded is refused before it
+      is read, and a parser panic only refuses the document.
 - [ ] Every prompt and the conversation history go to the Xolo gateway, and
       through it to the model providers it routes to. Record both in the
       processor inventory, with where they process and retain data.

@@ -134,5 +134,6 @@
 // documents of a member message, with their name, format and size, stored
 // in the transaction of their message and read back with the conversation
 // in one query. They go with their message by cascade. Rollback refuses
-// while documents exist.
+// while documents exist. Migration 000020 widens their formats to DOCX, ODT
+// and PDF; its rollback refuses while such documents exist.
 package persistence

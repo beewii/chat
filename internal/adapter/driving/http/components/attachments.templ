@@ -35,8 +35,8 @@ templ DocumentChips(documents []chatdomain.Document) {
 
 // attachHelp says which documents the composer takes.
 func attachHelp(limit int64) string {
-	return "Texte, Markdown ou CSV, " + FileSize(limit) + " au total, " + strconv.Itoa(chatdomain.MaxDocuments) +
-		" documents au plus. Le texte des documents est envoyé au modèle ; les fichiers ne sont pas conservés."
+	return "Texte, Markdown, CSV, Word, OpenDocument et PDF, " + FileSize(limit) + " au total, " + strconv.Itoa(chatdomain.MaxDocuments) +
+		" documents au plus. Le texte des documents est envoyé au modèle ; les fichiers ne sont pas conservés. Les PDF numérisés ne sont pas lus."
 }
 
 // attachButton opens the file input: a label works without JavaScript.

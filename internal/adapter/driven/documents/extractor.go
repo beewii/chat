@@ -13,8 +13,12 @@ import (
 
 var _ driven.TextExtractor = Extractor{}
 
-// Extractor reads the text formats of the package documentation.
+// Extractor reads the formats of the package documentation.
 type Extractor struct{}
+
+// signedExtensions name the formats told apart by their signature: a file
+// that claims one without it is damaged.
+var signedExtensions = map[string]bool{".docx": true, ".odt": true, ".pdf": true}
 
 var textFormats = map[string]domain.DocumentFormat{
 	".txt":      domain.DocumentText,
@@ -32,7 +36,22 @@ func (Extractor) ExtractText(ctx context.Context, upload domain.Upload) (domain.
 	if err := ctx.Err(); err != nil {
 		return "", "", err
 	}
+	switch {
+	case bytes.HasPrefix(upload.Data, []byte("%PDF-")):
+		text, err := readDocument(upload.Data, domain.DocumentPDF)
+		return domain.DocumentPDF, text, err
+	case bytes.HasPrefix(upload.Data, []byte("PK\x03\x04")):
+		format, err := archiveFormat(upload.Data)
+		if err != nil {
+			return "", "", err
+		}
+		text, err := readDocument(upload.Data, format)
+		return format, text, err
+	}
 	extension := strings.ToLower(path.Ext(strings.ReplaceAll(upload.Name, `\`, "/")))
+	if signedExtensions[extension] {
+		return "", "", domain.ErrUnreadableDocument
+	}
 	format, ok := textFormats[extension]
 	if !ok {
 		return "", "", domain.ErrUnsupportedDocument

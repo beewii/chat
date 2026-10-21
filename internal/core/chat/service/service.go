@@ -265,7 +265,7 @@ func (s *Service) extract(ctx context.Context, uploads []domain.Upload) ([]domai
 		}
 		format, text, err := s.options.TextExtractor.ExtractText(ctx, upload)
 		switch {
-		case errors.Is(err, domain.ErrUnsupportedDocument), errors.Is(err, domain.ErrUnreadableDocument):
+		case errors.Is(err, domain.ErrUnsupportedDocument), errors.Is(err, domain.ErrUnreadableDocument), errors.Is(err, domain.ErrScannedDocument):
 			return nil, &domain.DocumentError{Name: name, Err: err}
 		case err != nil:
 			return nil, fmt.Errorf("read attached document: %w", err)

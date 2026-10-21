@@ -419,6 +419,9 @@ func TestChatStoreKeepsDocumentsWithTheirMessage(t *testing.T) {
 	documents := []chat.Document{
 		{Name: "notes.txt", Format: chat.DocumentText, SizeBytes: 12, Text: "Bonjour Jean"},
 		{Name: "clients.csv", Format: chat.DocumentCSV, SizeBytes: 9, Text: "nom\nJean"},
+		{Name: "lettre.docx", Format: chat.DocumentDOCX, SizeBytes: 5086, Text: "Compte rendu"},
+		{Name: "lettre.odt", Format: chat.DocumentODT, SizeBytes: 9531, Text: "Compte rendu"},
+		{Name: "lettre.pdf", Format: chat.DocumentPDF, SizeBytes: 14805, Text: "Compte rendu"},
 	}
 	conversation, reply, err := store.CreateConversation(ctx, alice, chat.NewConversation{Title: "Docs", Model: "acme/a"}, "Résume", documents)
 	if err != nil {

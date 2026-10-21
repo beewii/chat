@@ -1077,7 +1077,7 @@ func TestDeleteConversationStopsAReplyStartedMeanwhile(t *testing.T) {
 }
 
 // fakeExtractor reads every upload as text, except .jpg (unsupported), .bin
-// (unreadable) and .tmp (an infrastructure failure).
+// (unreadable), .pdf (scanned) and .tmp (an infrastructure failure).
 type fakeExtractor struct{}
 
 func (fakeExtractor) ExtractText(_ context.Context, upload domain.Upload) (domain.DocumentFormat, string, error) {
@@ -1086,6 +1086,8 @@ func (fakeExtractor) ExtractText(_ context.Context, upload domain.Upload) (domai
 		return "", "", domain.ErrUnsupportedDocument
 	case strings.HasSuffix(upload.Name, ".bin"):
 		return "", "", domain.ErrUnreadableDocument
+	case strings.HasSuffix(upload.Name, ".pdf"):
+		return "", "", domain.ErrScannedDocument
 	case strings.HasSuffix(upload.Name, ".tmp"):
 		return "", "", errors.New("no temporary storage")
 	case strings.HasSuffix(upload.Name, ".csv"):
@@ -1144,6 +1146,7 @@ func TestDocumentRefusalsStoreNothing(t *testing.T) {
 		"unsupported": {uploads: []domain.Upload{{Name: "a.txt", Data: []byte("ok")}, {Name: "photo.jpg", Data: []byte("x")}}, want: domain.ErrUnsupportedDocument, document: "photo.jpg"},
 		"unreadable":  {uploads: []domain.Upload{{Name: "dir/data.bin", Data: []byte("x")}}, want: domain.ErrUnreadableDocument, document: "data.bin"},
 		"empty":       {uploads: []domain.Upload{{Name: "vide.txt", Data: []byte(" \n\t ")}}, want: domain.ErrEmptyDocument, document: "vide.txt"},
+		"scanned":     {uploads: []domain.Upload{{Name: "scan.pdf", Data: []byte("%PDF-")}}, want: domain.ErrScannedDocument, document: "scan.pdf"},
 		"too long":    {uploads: []domain.Upload{{Name: "long.txt", Data: []byte(strings.Repeat("a", 65))}}, want: domain.ErrDocumentTooLarge, document: "long.txt"},
 	} {
 		t.Run(name, func(t *testing.T) {
