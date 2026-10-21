@@ -2,7 +2,7 @@
 
 ## Project and source routing
 
-This repository is Beewii Chat, a self-hostable, brandable, server-first chat client for the language models served by the Xolo gateway. It uses Go 1.27.1, PostgreSQL, Cobra, templ, HTMX, and Tailwind CSS.
+This repository is Beewii Chat, a self-hostable, brandable, server-first chat client for the language models served by the Xolo gateway. It uses Go 1.27.3, PostgreSQL, Cobra, templ, HTMX, and Tailwind CSS.
 
 - Read `docs/vision.md` before any feature work: it states the intent, invariants, and non-goals every change must respect. `docs/roadmap.md` holds the planned slices. `../demo/chat-demo` is the reference implementation; port its product code, never its demo stack.
 - Read `README.md` for setup, commands, structure, and runtime behavior.

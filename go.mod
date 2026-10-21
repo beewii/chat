@@ -1,6 +1,6 @@
 module github.com/beewii/chat
 
-go 1.27.1
+go 1.27.3
 
 require (
 	github.com/Oudwins/tailwind-merge-go v0.2.2
@@ -13,7 +13,7 @@ require (
 	github.com/microcosm-cc/bluemonday v1.0.27
 	github.com/spf13/cobra v1.10.2
 	github.com/yuin/goldmark v1.8.6
-	golang.org/x/net v0.59.0
+	golang.org/x/net v0.60.0
 	golang.org/x/oauth2 v0.37.0
 )
 
