@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -68,7 +69,8 @@ func (h *handler) streamReply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	owner, conversationID := chatOwner(r), r.PathValue("conversationID")
-	if _, _, err := h.chat.Conversation(r.Context(), owner, conversationID); err != nil {
+	conversation, messages, err := h.chat.Conversation(r.Context(), owner, conversationID)
+	if err != nil {
 		h.chatFailure(w, r, "read streamed conversation", err)
 		return
 	}
@@ -98,15 +100,25 @@ func (h *handler) streamReply(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 
-	reply, err := h.chat.FollowReply(ctx, owner, conversationID, replyID, func(delta string) error {
-		return stream.send("delta", "<span>"+templ.EscapeString(delta)+"</span>")
-	})
 	access := organizationAccessFromRequest(r)
-	state := conversationState{Organization: access.Organization}
-	if err == nil {
-		// The final rendering follows the conversation as it now stands, as a
-		// reload would: another reply may be pending, or the model gone.
-		state.Conversation, state.Messages, err = h.chat.Conversation(r.Context(), owner, conversationID)
+	state := conversationState{Organization: access.Organization, Conversation: conversation, Messages: messages}
+	// A finished reply is sent as stored, without claiming it again.
+	var reply chatdomain.Message
+	switch i := slices.IndexFunc(messages, func(m chatdomain.Message) bool { return m.ID == replyID && m.Role == chatdomain.RoleAssistant }); {
+	case i < 0:
+		err = chatdomain.ErrNotFound
+	case messages[i].Status != chatdomain.StatusPending:
+		reply = messages[i]
+	default:
+		reply, err = h.chat.FollowReply(ctx, owner, conversationID, replyID, func(delta string) error {
+			return stream.send("delta", "<span>"+templ.EscapeString(delta)+"</span>")
+		})
+		if err == nil {
+			// The final rendering follows the conversation as it now stands,
+			// as a reload would: another reply may be pending, or the model
+			// gone.
+			state.Conversation, state.Messages, err = h.chat.Conversation(r.Context(), owner, conversationID)
+		}
 	}
 	if err != nil {
 		if ctx.Err() != nil {

@@ -25,10 +25,11 @@
 // complete, failed (with its kind and partial text) or stopped (with its
 // partial text). Stop, Close at shutdown or reaching MaxReplyBytes ends it as
 // stopped; the final state is stored on a detached context, which Close
-// awaits until its own context ends. A member generates at most
-// MaxConcurrentReplies replies at once in one instance: beyond it, a new
-// message, conversation, regeneration or resumption is refused with
-// domain.ErrTooManyReplies before anything is stored. FollowReply
+// awaits until its own context ends, then cancels. A member generates at most
+// MaxConcurrentReplies replies at once in one instance: each one reserves its
+// place before anything is stored, and beyond them a new message,
+// conversation, regeneration or resumption is refused with
+// domain.ErrTooManyReplies. FollowReply
 // delivers the text generated so far, then each fragment, to the followers of
 // the same member, and the final state; leaving detaches the follower only. A
 // member follows at most 16 replies at once (domain.ErrTooManyFollows). A
@@ -36,8 +37,9 @@
 // wait that Stop or Close ends returns domain.ErrReplyInProgress, since the
 // reply is still pending. A reply whose generation vanished, for instance in a crash,
 // is claimed again once its lease expires. Stop reaches the replies this
-// process generates and unclaimed pending ones; a Stop that lands while the
-// reply is being claimed stops it before it reaches the gateway. Regenerate
+// process generates and unclaimed pending ones, including one this process
+// claims while Stop marks it; a Stop that lands while the reply is being
+// claimed stops it before it reaches the gateway. Regenerate
 // replaces the latest finished reply with a new one, with its own ID. Failed replies record why: the gateway
 // was unavailable, rejected the credentials, reached a quota or rate limit, no
 // longer serves the model, or refused a conversation longer than the model

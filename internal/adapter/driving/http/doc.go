@@ -82,8 +82,9 @@
 // stream that fails, even before its first event, ends with "done" carrying
 // a notice instead of the message, so the browser does not reconnect to the
 // same failure; one the member leaves ends quietly. Without
-// JavaScript the page refreshes while a reply is pending, and offers to
-// resume one whose generation vanished. Stop and Regenerate are form posts.
+// JavaScript the page refreshes while a reply is pending, except when it
+// gives back a refused draft, and offers to resume one whose generation
+// vanished. A stream for a reply already finished sends it as stored. Stop and Regenerate are form posts.
 // Replies render as Markdown converted by goldmark, which shows raw HTML as
 // text, then sanitized by an allowlist (components.RenderMarkdown): no
 // images, no styles, links nofollow and noreferrer. Gateway trouble degrades the pages without failing

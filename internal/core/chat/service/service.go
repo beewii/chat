@@ -56,7 +56,11 @@ type Service struct {
 	// the page. Close cancels it.
 	base    context.Context
 	closing context.CancelFunc
-	running sync.WaitGroup
+	// detached carries the claims and final states, which outlive a Stop and
+	// Close's start; Close cancels it once it stops waiting.
+	detached context.Context
+	abandon  context.CancelFunc
+	running  sync.WaitGroup
 
 	// active holds the replies this process generates, so followers attach
 	// to them and Stop reaches them. generations and follows count the
@@ -72,13 +76,20 @@ func New(catalog driven.ModelCatalog, completer driven.Completer, store driven.C
 		options.Logger = slog.Default()
 	}
 	base, closing := context.WithCancel(context.Background())
-	return &Service{catalog: catalog, completer: completer, store: store, options: options, base: base, closing: closing, active: map[replyKey]*activeReply{}, generations: map[domain.Owner]int{}, follows: map[domain.Owner]int{}}
+	detached, abandon := context.WithCancel(context.Background())
+	return &Service{
+		catalog: catalog, completer: completer, store: store, options: options,
+		base: base, closing: closing, detached: detached, abandon: abandon,
+		active: map[replyKey]*activeReply{}, generations: map[domain.Owner]int{}, follows: map[domain.Owner]int{},
+	}
 }
 
 // Close stops the replies being generated, which end as stopped, and waits
-// until their final state is stored or ctx ends. A reply left pending then is
-// resumed once its lease expires.
+// until their final state is stored or ctx ends. At ctx's end, the storage
+// still running is cancelled, so no connection outlives Close; a reply left
+// pending then is resumed once its lease expires.
 func (s *Service) Close(ctx context.Context) error {
+	defer s.abandon()
 	// Under mu, no reply starts once closing began, so the wait sees them all.
 	s.mu.Lock()
 	s.closing()
@@ -96,16 +107,30 @@ func (s *Service) Close(ctx context.Context) error {
 	}
 }
 
-// admit refuses a new reply to a member who already generates
-// MaxConcurrentReplies here. start enforces the bound; admit refuses before
-// anything is stored.
-func (s *Service) admit(owner domain.Owner) error {
+// reserve takes one of the MaxConcurrentReplies places of a member before
+// anything is stored, and refuses with domain.ErrTooManyReplies when none is
+// free. The caller hands the place to start, or gives it back with release.
+func (s *Service) reserve(owner domain.Owner) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.generations[owner] >= MaxConcurrentReplies {
 		return domain.ErrTooManyReplies
 	}
+	s.generations[owner]++
 	return nil
+}
+
+func (s *Service) release(owner domain.Owner) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.releaseLocked(owner)
+}
+
+func (s *Service) releaseLocked(owner domain.Owner) {
+	s.generations[owner]--
+	if s.generations[owner] == 0 {
+		delete(s.generations, owner)
+	}
 }
 
 // ModelChoice lists the gateway models and preselects the configured default
@@ -148,9 +173,6 @@ func (s *Service) StartConversation(ctx context.Context, owner domain.Owner, mod
 	if err != nil {
 		return domain.Conversation{}, domain.Message{}, err
 	}
-	if err := s.admit(owner); err != nil {
-		return domain.Conversation{}, domain.Message{}, err
-	}
 	models, err := s.catalog.ListModels(ctx)
 	if err != nil {
 		return domain.Conversation{}, domain.Message{}, fmt.Errorf("list chat models: %w", err)
@@ -158,11 +180,15 @@ func (s *Service) StartConversation(ctx context.Context, owner domain.Owner, mod
 	if !offers(models, model) {
 		return domain.Conversation{}, domain.Message{}, domain.ErrUnknownModel
 	}
+	if err := s.reserve(owner); err != nil {
+		return domain.Conversation{}, domain.Message{}, err
+	}
 	conversation, reply, err := s.store.CreateConversation(ctx, owner, domain.NewConversation{Title: domain.TitleFrom(content), Model: model}, content)
 	if err != nil {
+		s.release(owner)
 		return domain.Conversation{}, domain.Message{}, fmt.Errorf("create conversation: %w", err)
 	}
-	s.start(owner, conversation.ID, reply.ID)
+	s.start(owner, conversation.ID, reply.ID, true)
 	return conversation, reply, nil
 }
 
@@ -174,14 +200,15 @@ func (s *Service) SendMessage(ctx context.Context, owner domain.Owner, conversat
 	if err != nil {
 		return domain.Message{}, err
 	}
-	if err := s.admit(owner); err != nil {
+	if err := s.reserve(owner); err != nil {
 		return domain.Message{}, err
 	}
 	reply, err := s.store.SubmitMessage(ctx, owner, conversationID, content)
 	if err != nil {
+		s.release(owner)
 		return domain.Message{}, fmt.Errorf("submit message: %w", err)
 	}
-	s.start(owner, conversationID, reply.ID)
+	s.start(owner, conversationID, reply.ID, true)
 	return reply, nil
 }
 
@@ -189,14 +216,15 @@ func (s *Service) SendMessage(ctx context.Context, owner domain.Owner, conversat
 // it returns while it generates for the same history. It fails with domain.ErrNotLatestReply or
 // domain.ErrReplyInProgress.
 func (s *Service) RegenerateReply(ctx context.Context, owner domain.Owner, conversationID string, replyID int64) (domain.Message, error) {
-	if err := s.admit(owner); err != nil {
+	if err := s.reserve(owner); err != nil {
 		return domain.Message{}, err
 	}
 	reply, err := s.store.RegenerateReply(ctx, owner, conversationID, replyID)
 	if err != nil {
+		s.release(owner)
 		return domain.Message{}, fmt.Errorf("regenerate reply: %w", err)
 	}
-	s.start(owner, conversationID, reply.ID)
+	s.start(owner, conversationID, reply.ID, true)
 	return reply, nil
 }
 
@@ -215,10 +243,10 @@ func (s *Service) ResumeReply(ctx context.Context, owner domain.Owner, conversat
 	if reply.Status != domain.StatusPending {
 		return nil
 	}
-	if err := s.admit(owner); err != nil {
+	if err := s.reserve(owner); err != nil {
 		return err
 	}
-	s.start(owner, conversationID, replyID)
+	s.start(owner, conversationID, replyID, true)
 	return nil
 }
 

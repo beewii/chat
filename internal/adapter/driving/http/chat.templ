@@ -76,7 +76,8 @@ templ chatUnavailable(problem chatProblem) {
 
 templ conversationPage(state conversationState) {
 	{{ _, pending := state.pendingReply() }}
-	@pageLayout(state.Conversation.Title+" - "+state.Organization.Name, pending) {
+	// A refusal keeps the draft in the page, which a refresh would lose.
+	@pageLayout(state.Conversation.Title+" - "+state.Organization.Name, pending && state.FieldError == "") {
 		@conversationMain(state)
 	}
 }

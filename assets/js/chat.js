@@ -30,7 +30,20 @@
       return code ? code.innerText : "";
     }
     var text = button.closest("article").querySelector("[data-message-text]");
-    return text ? text.innerText : "";
+    if (!text) {
+      return "";
+    }
+    // The caption of a code block, with its own copy button, is no part of
+    // the reply; innerText leaves out what is not displayed.
+    var captions = text.querySelectorAll("[data-code-block] figcaption");
+    captions.forEach(function (caption) {
+      caption.style.display = "none";
+    });
+    var copied = text.innerText;
+    captions.forEach(function (caption) {
+      caption.style.display = "";
+    });
+    return copied;
   }
 
   function copy(button) {

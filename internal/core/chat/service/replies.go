@@ -83,13 +83,18 @@ func (a *activeReply) follow(ctx context.Context, onDelta func(string) error) (d
 }
 
 // start generates the reply in the background unless this process already
-// does, and returns its active entry. Beyond MaxConcurrentReplies for the
-// member, the entry ends at once with domain.ErrTooManyReplies, and the reply
-// stays pending until a follower starts it again.
-func (s *Service) start(owner domain.Owner, conversationID string, replyID int64) *activeReply {
+// does, and returns its active entry. The generation holds one of the
+// member's places: the caller's when it reserved one, otherwise a free one;
+// with none free, the entry ends at once with domain.ErrTooManyReplies.
+func (s *Service) start(owner domain.Owner, conversationID string, replyID int64, reserved bool) *activeReply {
 	key := replyKey{owner: owner, conversationID: conversationID, replyID: replyID}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if reserved {
+		// The caller's place is taken again below under the same lock, so no
+		// other reply can take it meanwhile.
+		s.releaseLocked(owner)
+	}
 	if active, ok := s.active[key]; ok {
 		return active
 	}
@@ -117,10 +122,7 @@ func (s *Service) start(owner domain.Owner, conversationID string, replyID int64
 		// reads the stored state instead of attaching to a finished entry.
 		s.mu.Lock()
 		delete(s.active, key)
-		s.generations[owner]--
-		if s.generations[owner] == 0 {
-			delete(s.generations, owner)
-		}
+		s.releaseLocked(owner)
 		s.mu.Unlock()
 		active.finish(final, err)
 		if err != nil && !errors.Is(err, domain.ErrNotFound) && !errors.Is(err, domain.ErrReplyInProgress) {
@@ -154,7 +156,7 @@ func (s *Service) FollowReply(ctx context.Context, owner domain.Owner, conversat
 		}
 	}()
 
-	final, err := s.start(owner, conversationID, replyID).follow(ctx, onDelta)
+	final, err := s.start(owner, conversationID, replyID, false).follow(ctx, onDelta)
 	if err != nil {
 		return domain.Message{}, fmt.Errorf("follow reply: %w", err)
 	}
@@ -165,17 +167,31 @@ func (s *Service) FollowReply(ctx context.Context, owner domain.Owner, conversat
 // text, or marks an unclaimed pending reply as stopped. A reply another
 // instance generates is left to finish there.
 func (s *Service) Stop(ctx context.Context, owner domain.Owner, conversationID string, replyID int64) error {
+	key := replyKey{owner: owner, conversationID: conversationID, replyID: replyID}
+	if s.stopActive(key) {
+		return nil
+	}
+	reply, err := s.store.FinishReply(ctx, owner, conversationID, replyID, "", domain.Reply{Status: domain.StatusStopped})
+	if err != nil {
+		return fmt.Errorf("stop reply: %w", err)
+	}
+	// Still pending, the reply was claimed after the lookup: a generation of
+	// this process registers before it claims, so it is found now.
+	if reply.Status == domain.StatusPending {
+		s.stopActive(key)
+	}
+	return nil
+}
+
+// stopActive stops the reply if this process generates it.
+func (s *Service) stopActive(key replyKey) bool {
 	s.mu.Lock()
-	active, ok := s.active[replyKey{owner: owner, conversationID: conversationID, replyID: replyID}]
+	active, ok := s.active[key]
 	s.mu.Unlock()
 	if ok {
 		active.stop(errStopped)
-		return nil
 	}
-	if _, err := s.store.FinishReply(ctx, owner, conversationID, replyID, "", domain.Reply{Status: domain.StatusStopped}); err != nil {
-		return fmt.Errorf("stop reply: %w", err)
-	}
-	return nil
+	return ok
 }
 
 // generate claims the reply and streams it from the gateway, or waits while
@@ -187,7 +203,7 @@ func (s *Service) generate(active *activeReply) (domain.Message, error) {
 		// The claim outlives a Stop that lands meanwhile, which stream then
 		// stores as stopped; cancelled, it would leave the reply pending for
 		// the next follower to generate again.
-		claimCtx, cancel := context.WithTimeout(context.WithoutCancel(active.ctx), finishTimeout)
+		claimCtx, cancel := context.WithTimeout(s.detached, finishTimeout)
 		conversation, messages, token, err := s.store.ClaimReply(claimCtx, key.owner, key.conversationID, key.replyID, replyLease)
 		cancel()
 		if err != nil {
@@ -248,8 +264,8 @@ func (s *Service) stream(active *activeReply, conversation domain.Conversation, 
 	}
 
 	// The reply may have been stopped or the service closed; the final state
-	// is stored regardless.
-	finishCtx, cancelFinish := context.WithTimeout(context.WithoutCancel(active.ctx), finishTimeout)
+	// is stored regardless, unless Close stopped waiting for it.
+	finishCtx, cancelFinish := context.WithTimeout(s.detached, finishTimeout)
 	defer cancelFinish()
 	final, err := s.store.FinishReply(finishCtx, key.owner, key.conversationID, key.replyID, token, reply)
 	if err != nil {

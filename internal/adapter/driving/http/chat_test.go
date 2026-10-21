@@ -504,9 +504,12 @@ func TestPendingReplyCanBeResumed(t *testing.T) {
 	}
 	assertContains(t, full, `<noscript><meta http-equiv="refresh" content="3"></noscript>`)
 	refuteContains(t, pageRequest(t, f.handler, "/o/main/chat", false).Body.String(), `http-equiv="refresh"`)
-	if rec := f.post(t, path+"/messages", url.Values{"message": {"Trop tôt"}}); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), ">Trop tôt</textarea>") {
+	rec := f.post(t, path+"/messages", url.Values{"message": {"Trop tôt"}})
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), ">Trop tôt</textarea>") {
 		t.Fatalf("send during a pending reply status=%d", rec.Code)
 	}
+	// A refresh would lose the draft the refusal gives back.
+	refuteContains(t, rec.Body.String(), `http-equiv="refresh"`)
 	if rec := f.post(t, replyPath+"/generate", nil); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != path {
 		t.Fatalf("resume status=%d location=%q", rec.Code, rec.Header().Get("Location"))
 	}
@@ -973,6 +976,10 @@ func TestRepliesBeyondTheBoundAreRefusedWithTheDraft(t *testing.T) {
 		t.Fatalf("regenerate status=%d", rec.Code)
 	}
 	assertContains(t, rec.Body.String(), refused)
+
+	// A finished reply streams as stored, without a place of its own.
+	events := f.streamEvents(t, fmt.Sprintf("%s/replies/%d/stream", first, firstReply), "done")
+	assertContains(t, events[len(events)-1], fmt.Sprintf(`id="message-%d"`, firstReply), "Bonjour, que puis-je faire ?")
 
 	close(hold)
 	for _, path := range generating {
