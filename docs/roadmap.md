@@ -277,6 +277,15 @@ model reads.
 - Migration `000019_chat_attachments`: `chat_attachments`, at most five per
   message, format constrained to the text formats.
 - Check: size and count boundaries, unsupported and unreadable documents.
+- Differences from the plan: the variables are `CHAT_MAX_ATTACHMENT_BYTES`
+  (65536 to 52428800) and `CHAT_MAX_DOCUMENT_TEXT_BYTES` (4096 to 1048576,
+  the bound of the stored text). The format comes from the file extension;
+  the type the browser declares is ignored. Text over the bound is refused,
+  never truncated. The composer reads the multipart body as a stream, in
+  memory, so no file reaches the disk, and only its two routes may send more
+  than 1 MiB. After a refusal the message is given back and the files chosen
+  are listed to attach again, since files are never kept. The Markdown export
+  lists the documents of each message by name.
 
 ## Slice 7: office documents (1.5 days)
 

@@ -59,14 +59,16 @@ templ chatMain(state chatState) {
 			</div>
 		</div>
 		@appcomponents.ChatComposer(appcomponents.Composer{
-			Action:     chatPath(state.Organization.Slug),
-			Draft:      state.Draft,
-			FieldError: state.FieldError,
-			ModelLabel: appcomponents.ModelLabel(state.Choice.Selected, state.Choice.Models),
-			Models:     appcomponents.OfferedModels(state.Choice.Models, state.Choice.Selected),
-			Selected:   state.Choice.Selected,
-			Disabled:   state.Problem != chatProblemNone,
-			Help:       chatComposerHelp(state.Problem != chatProblemNone, false, false),
+			Action:      chatPath(state.Organization.Slug),
+			Draft:       state.Draft,
+			FieldError:  state.FieldError,
+			ModelLabel:  appcomponents.ModelLabel(state.Choice.Selected, state.Choice.Models),
+			Models:      appcomponents.OfferedModels(state.Choice.Models, state.Choice.Selected),
+			Selected:    state.Choice.Selected,
+			Disabled:    state.Problem != chatProblemNone,
+			Help:        chatComposerHelp(state.Problem != chatProblemNone, false, false),
+			AttachLimit: state.AttachLimit,
+			Reattach:    state.Reattach,
 		})
 	}
 }

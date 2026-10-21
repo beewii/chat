@@ -1,7 +1,7 @@
 // Behavior of the chat pages: copy buttons, Enter to send, a transcript that
 // follows a streamed reply while the member reads its end, Ctrl K to search,
-// a draft kept per conversation and a deletion that can be undone. Forms and
-// links still work without it.
+// a draft kept per conversation, a deletion that can be undone and the chips
+// of the documents to attach. Forms and links still work without it.
 (function () {
   "use strict";
 
@@ -160,6 +160,69 @@
       }, 50);
     }
   }
+
+  // Sizes as the server names them: "820 o", "12 Ko", "1,5 Mo".
+  function fileSize(bytes) {
+    if (bytes < 1024) {
+      return bytes + " o";
+    }
+    if (bytes < 1048576) {
+      return Math.ceil(bytes / 1024) + " Ko";
+    }
+    return (bytes / 1048576).toFixed(1).replace(/\.0$/, "").replace(".", ",") + " Mo";
+  }
+
+  // The chips list the files the input holds, from the server's template;
+  // the server alone checks their count, size and format.
+  function renderChips(input) {
+    var form = input.form;
+    var list = form.querySelector("[data-attachment-chips]");
+    var template = form.querySelector("template[data-attachment-chip]");
+    if (!list || !template) {
+      return;
+    }
+    list.replaceChildren();
+    Array.prototype.forEach.call(input.files, function (file, index) {
+      var chip = template.content.firstElementChild.cloneNode(true);
+      chip.querySelector("[data-chip-name]").textContent = file.name;
+      chip.querySelector("[data-chip-size]").textContent = fileSize(file.size);
+      var remove = chip.querySelector("[data-chip-remove]");
+      remove.setAttribute("aria-label", "Retirer " + file.name);
+      remove.setAttribute("data-chip-remove", String(index));
+      list.appendChild(chip);
+    });
+  }
+
+  function removeFile(input, index) {
+    var transfer = new DataTransfer();
+    var removed = input.files[index];
+    Array.prototype.forEach.call(input.files, function (file, i) {
+      if (i !== index) {
+        transfer.items.add(file);
+      }
+    });
+    input.files = transfer.files;
+    renderChips(input);
+    announce(removed.name + " retiré.");
+    var next = input.form.querySelectorAll("[data-attachment-chips] [data-chip-remove]")[Math.min(index, input.files.length - 1)];
+    (next || input.form.querySelector("[data-attach-documents]")).focus();
+  }
+
+  document.addEventListener("change", function (event) {
+    if (event.target.matches("[data-composer-documents]")) {
+      renderChips(event.target);
+      var count = event.target.files.length;
+      announce(count === 1 ? "1 document joint." : count + " documents joints.");
+    }
+  });
+
+  document.addEventListener("click", function (event) {
+    var remove = event.target instanceof Element && event.target.closest("[data-attachment-chips] [data-chip-remove]");
+    var input = remove && remove.form && remove.form.querySelector("[data-composer-documents]");
+    if (input && !input.disabled) {
+      removeFile(input, Number(remove.getAttribute("data-chip-remove")));
+    }
+  });
 
   // Copy buttons need JavaScript, so they are hidden until it runs.
   function showCopyButtons(root) {

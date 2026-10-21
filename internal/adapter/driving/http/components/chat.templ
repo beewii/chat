@@ -38,6 +38,9 @@ templ ChatMessage(m chatdomain.Message, view MessageView) {
 							{ m.Content }
 						}
 					}
+					if len(m.Documents) > 0 {
+						@DocumentChips(m.Documents)
+					}
 					@message.Footer(message.FooterProps{Class: "px-0"}) {
 						@copyButton("Copier votre message")
 					}
@@ -149,6 +152,7 @@ templ ChatComposer(c Composer) {
 		method="post"
 		action={ templ.SafeURL(c.Action) }
 		hx-boost="false"
+		enctype="multipart/form-data"
 		if c.SwapOOB {
 			hx-swap-oob="true"
 		}
@@ -159,10 +163,15 @@ templ ChatComposer(c Composer) {
 			if c.FieldError != "" {
 				<p id="composer-error" role="alert" class="m-0 rounded-[8px] bg-danger-soft px-3 py-2 text-[13px] text-pretty">{ c.FieldError }</p>
 			}
+			if len(c.Reattach) > 0 {
+				@reattachNotice(c.Reattach)
+			}
+			@composerDocuments()
 			<div class="grid gap-2 rounded-[14px] border border-input bg-card p-2 shadow-sm focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50">
 				<label for="composer" class="sr-text">{ "Votre message à " + c.ModelLabel }</label>
 				@textarea.Textarea(c.textarea())
 				<div class="flex flex-wrap items-center gap-2">
+					@attachButton(c)
 					if len(c.Models) > 0 {
 						<label for="composer-model" class="text-[13px] text-muted-foreground">Modèle</label>
 						@nativeselect.NativeSelect(nativeselect.Props{ID: "composer-model", Name: "model", Disabled: c.Disabled, Class: "min-w-0 max-w-[260px]"}) {
@@ -175,7 +184,7 @@ templ ChatComposer(c Composer) {
 					}
 					<span class="flex-1"></span>
 					if c.StopPath != "" {
-						@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Attributes: templ.Attributes{"formaction": c.StopPath + "/stop", "formnovalidate": true}}) {
+						@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Attributes: templ.Attributes{"formaction": c.StopPath + "/stop", "formenctype": "application/x-www-form-urlencoded", "formnovalidate": true}}) {
 							@icon.Square(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
 							Arrêter
 						}

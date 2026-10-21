@@ -147,6 +147,8 @@ type Message struct {
 	Status    MessageStatus
 	Failure   Failure
 	CreatedAt time.Time
+	// Documents are attached to a member message, in their order.
+	Documents []Document
 }
 
 // Reply is the final state of a pending assistant turn.
@@ -206,11 +208,16 @@ func TitleFrom(content string) string {
 
 // History returns the turns sent to the gateway: complete messages and the
 // non-empty part of stopped replies. Pending and failed replies are left out.
+// A member message is followed by its documents, numbered from 1.
 func History(messages []Message) []Turn {
 	turns := make([]Turn, 0, len(messages))
 	for _, message := range messages {
 		if message.Status == StatusComplete || (message.Status == StatusStopped && message.Content != "") {
-			turns = append(turns, Turn{Role: message.Role, Content: message.Content})
+			content := message.Content
+			for i, document := range message.Documents {
+				content += "\n\n" + documentBlock(i+1, document)
+			}
+			turns = append(turns, Turn{Role: message.Role, Content: content})
 		}
 	}
 	return turns

@@ -54,6 +54,14 @@
 // stops the replies this process generates for it; a failed deletion leaves
 // them running.
 //
+// A member message carries up to MaxDocuments documents. The TextExtractor
+// reads each one before anything is stored, so a refused document stores
+// nothing, and the refusal (domain.DocumentError) names it: unsupported,
+// unreadable, empty, or with more than MaxDocumentTextBytes of text, which is
+// refused rather than truncated. The text read is stored with the message,
+// and the gateway receives it after the message as numbered blocks with
+// their format, never their file names.
+//
 // Message content is personal data: the core never logs it, and logs carry
 // conversation identifiers, model names and gateway errors only.
 package chat

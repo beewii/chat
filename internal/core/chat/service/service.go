@@ -3,6 +3,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -43,6 +44,10 @@ var errReplyTooLarge = fmt.Errorf("reply exceeds %d bytes", domain.MaxReplyBytes
 type Options struct {
 	DefaultModel    string
 	MaxMessageBytes int
+	// TextExtractor reads attached documents; nil refuses them.
+	// MaxDocumentTextBytes bounds the text read from one document.
+	TextExtractor        driven.TextExtractor
+	MaxDocumentTextBytes int
 	// Logger records gateway failures; message content is never logged.
 	Logger *slog.Logger
 }
@@ -218,8 +223,12 @@ func (s *Service) Conversation(ctx context.Context, owner domain.Owner, conversa
 
 // StartConversation stores the first message, with a model the gateway
 // offers, and a pending reply, which it returns while the reply generates.
-func (s *Service) StartConversation(ctx context.Context, owner domain.Owner, model, content string) (domain.Conversation, domain.Message, error) {
+func (s *Service) StartConversation(ctx context.Context, owner domain.Owner, model, content string, uploads []domain.Upload) (domain.Conversation, domain.Message, error) {
 	content, err := domain.NormalizeMessage(content, s.options.MaxMessageBytes)
+	if err != nil {
+		return domain.Conversation{}, domain.Message{}, err
+	}
+	documents, err := s.extract(ctx, uploads)
 	if err != nil {
 		return domain.Conversation{}, domain.Message{}, err
 	}
@@ -233,7 +242,7 @@ func (s *Service) StartConversation(ctx context.Context, owner domain.Owner, mod
 	if err := s.reserve(owner); err != nil {
 		return domain.Conversation{}, domain.Message{}, err
 	}
-	conversation, reply, err := s.store.CreateConversation(ctx, owner, domain.NewConversation{Title: domain.TitleFrom(content), Model: model}, content)
+	conversation, reply, err := s.store.CreateConversation(ctx, owner, domain.NewConversation{Title: domain.TitleFrom(content), Model: model}, content, documents)
 	if err != nil {
 		s.release(owner)
 		return domain.Conversation{}, domain.Message{}, fmt.Errorf("create conversation: %w", err)
@@ -242,18 +251,53 @@ func (s *Service) StartConversation(ctx context.Context, owner domain.Owner, mod
 	return conversation, reply, nil
 }
 
+// extract reads the text of each upload before anything is stored, so a
+// refused document stores nothing. A refusal names its document.
+func (s *Service) extract(ctx context.Context, uploads []domain.Upload) ([]domain.Document, error) {
+	if len(uploads) > domain.MaxDocuments {
+		return nil, domain.ErrTooManyDocuments
+	}
+	documents := make([]domain.Document, 0, len(uploads))
+	for _, upload := range uploads {
+		name := domain.DocumentName(upload.Name)
+		if s.options.TextExtractor == nil {
+			return nil, &domain.DocumentError{Name: name, Err: domain.ErrUnsupportedDocument}
+		}
+		format, text, err := s.options.TextExtractor.ExtractText(ctx, upload)
+		switch {
+		case errors.Is(err, domain.ErrUnsupportedDocument), errors.Is(err, domain.ErrUnreadableDocument):
+			return nil, &domain.DocumentError{Name: name, Err: err}
+		case err != nil:
+			return nil, fmt.Errorf("read attached document: %w", err)
+		}
+		text = strings.TrimSpace(text)
+		switch {
+		case text == "":
+			return nil, &domain.DocumentError{Name: name, Err: domain.ErrEmptyDocument}
+		case len(text) > s.options.MaxDocumentTextBytes:
+			return nil, &domain.DocumentError{Name: name, Err: domain.ErrDocumentTooLarge}
+		}
+		documents = append(documents, domain.Document{Name: name, Format: format, SizeBytes: int64(len(upload.Data)), Text: text})
+	}
+	return documents, nil
+}
+
 // SendMessage stores a member message and a pending reply, which it returns
 // while the reply generates. It is refused while the previous reply is
 // pending.
-func (s *Service) SendMessage(ctx context.Context, owner domain.Owner, conversationID, content string) (domain.Message, error) {
+func (s *Service) SendMessage(ctx context.Context, owner domain.Owner, conversationID, content string, uploads []domain.Upload) (domain.Message, error) {
 	content, err := domain.NormalizeMessage(content, s.options.MaxMessageBytes)
+	if err != nil {
+		return domain.Message{}, err
+	}
+	documents, err := s.extract(ctx, uploads)
 	if err != nil {
 		return domain.Message{}, err
 	}
 	if err := s.reserve(owner); err != nil {
 		return domain.Message{}, err
 	}
-	reply, err := s.store.SubmitMessage(ctx, owner, conversationID, content)
+	reply, err := s.store.SubmitMessage(ctx, owner, conversationID, content, documents)
 	if err != nil {
 		s.release(owner)
 		return domain.Message{}, fmt.Errorf("submit message: %w", err)

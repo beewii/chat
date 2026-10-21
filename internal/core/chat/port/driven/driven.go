@@ -20,16 +20,24 @@ type Completer interface {
 	Stream(ctx context.Context, model string, turns []domain.Turn, onDelta func(string) error) error
 }
 
+// TextExtractor reads the text of an attached document and tells its
+// format. It fails with domain.ErrUnsupportedDocument for a format it does
+// not read and domain.ErrUnreadableDocument for one it cannot; any other
+// error is an infrastructure failure. Empty text is no error.
+type TextExtractor interface {
+	ExtractText(ctx context.Context, upload domain.Upload) (domain.DocumentFormat, string, error)
+}
+
 // ConversationStore persists conversations. Every operation is scoped to the
 // owner and returns domain.ErrNotFound for another owner's conversation.
 type ConversationStore interface {
-	// CreateConversation stores the conversation, its first message and a
-	// pending reply, which it returns.
-	CreateConversation(ctx context.Context, owner domain.Owner, conversation domain.NewConversation, content string) (domain.Conversation, domain.Message, error)
-	// SubmitMessage stores a member message and a pending reply, which it
-	// returns. It fails with domain.ErrReplyInProgress while a reply is
-	// pending.
-	SubmitMessage(ctx context.Context, owner domain.Owner, conversationID, content string) (domain.Message, error)
+	// CreateConversation stores the conversation, its first message with its
+	// documents and a pending reply, which it returns.
+	CreateConversation(ctx context.Context, owner domain.Owner, conversation domain.NewConversation, content string, documents []domain.Document) (domain.Conversation, domain.Message, error)
+	// SubmitMessage stores a member message with its documents and a pending
+	// reply, which it returns. It fails with domain.ErrReplyInProgress while
+	// a reply is pending.
+	SubmitMessage(ctx context.Context, owner domain.Owner, conversationID, content string, documents []domain.Document) (domain.Message, error)
 	// ClaimReply claims a pending reply unclaimed for at least lease and
 	// returns the conversation with all its messages, and the claim token
 	// that finishes the reply. token is empty when the reply is finished or
