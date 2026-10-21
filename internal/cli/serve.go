@@ -101,13 +101,14 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger, build Bu
 	// Shutdown waits for open requests, so it ends reply streams first.
 	streams, endStreams := context.WithCancel(context.Background())
 	defer endStreams()
+	var closeChat func(context.Context) error
 	handlerOptions := httpadapter.Options{Replies: streams, Ownership: cfg.Ownership(), Logger: logger, Readiness: publicPool, Auth: auth, Tenancy: tenancy, Teams: tenantservice.NewTeams(persistence.NewTeamStore(publicPool)), Platform: platform, BaseURL: cfg.BaseURL, FormActionOrigins: auth.FormActionOrigins(), SessionTTL: cfg.SessionTTL, AuthRequestTTL: cfg.AuthRequestTTL, AuthHandoffTTL: cfg.AuthHandoffTTL, AuthRateLimitPerClient: cfg.AuthRateLimitPerClient, AuthRateLimitGlobal: cfg.AuthRateLimitGlobal, TrustedProxies: trustedProxies, TenantCacheTTL: cfg.TenantCacheTTL, Standalone: cfg.LocalAdministration(), Development: cfg.Environment == config.Development, Brand: brandPack}
 	if cfg.ChatEnabled() {
 		gateway := xolo.New(cfg.XoloBaseURL, cfg.XoloAPIToken, newGatewayHTTPClient(cfg.XoloResponseHeaderTimeout), min(cfg.XoloResponseHeaderTimeout, maxModelListTimeout))
 		chat := chatservice.New(gateway, gateway, persistence.NewChatStore(publicPool), chatservice.Options{DefaultModel: cfg.XoloDefaultModel, MaxMessageBytes: cfg.MaxMessageBytes, Logger: logger})
 		// Replies generate in the background; once the servers stopped, the
 		// running ones end as stopped before the pool closes.
-		defer chat.Close()
+		closeChat = chat.Close
 		handlerOptions.Chat = chat
 	} else {
 		logger.WarnContext(ctx, "chat disabled: CHAT_XOLO_API_TOKEN is empty")
@@ -160,10 +161,12 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger, build Bu
 		}
 		servers = append(servers, runningServer{name: "provisioning", server: provisioningServer, listener: tls.NewListener(listener, tlsConfig)})
 	}
-	return runServers(ctx, logger, cfg.ShutdownTimeout, servers)
+	return runServers(ctx, logger, cfg.ShutdownTimeout, servers, closeChat)
 }
 
-func runServers(ctx context.Context, logger *slog.Logger, shutdownTimeout time.Duration, servers []runningServer) error {
+// runServers serves until ctx ends or a server fails, then shuts the servers
+// down and runs drain, when set, within one shutdown timeout.
+func runServers(ctx context.Context, logger *slog.Logger, shutdownTimeout time.Duration, servers []runningServer, drain func(context.Context) error) error {
 	type result struct {
 		name string
 		err  error
@@ -194,6 +197,11 @@ func runServers(ctx context.Context, logger *slog.Logger, shutdownTimeout time.D
 			}
 		}
 		_ = item.listener.Close()
+	}
+	if drain != nil {
+		if err := drain(shutdownCtx); err != nil && runtimeErr == nil {
+			runtimeErr = fmt.Errorf("graceful shutdown: %w", err)
+		}
 	}
 	return runtimeErr
 }

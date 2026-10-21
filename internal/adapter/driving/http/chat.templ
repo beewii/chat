@@ -84,11 +84,6 @@ templ conversationPage(state conversationState) {
 templ conversationMain(state conversationState) {
 	<title>{ appcomponents.PageTitle(ctx, state.Conversation.Title+" - "+state.Organization.Name) }</title>
 	{{ label := appcomponents.ModelLabel(state.Conversation.Model, state.Models) }}
-	{{ reply, pending := state.pendingReply() }}
-	{{ stopPath := "" }}
-	if pending {
-		{{ stopPath = replyPath(state.Organization.Slug, state.Conversation.ID, reply.ID) }}
-	}
 	@chatFrame(state.Shell, state.Conversation.Title, label) {
 		if state.modelUnavailable() {
 			<div role="status" class="flex flex-none flex-wrap items-center gap-x-3.5 gap-y-2 border-b border-border bg-warning-soft px-[clamp(12px,3vw,24px)] py-2.5 text-foreground">
@@ -102,15 +97,7 @@ templ conversationMain(state conversationState) {
 				return replyPath(state.Organization.Slug, state.Conversation.ID, id)
 			})
 		</div>
-		@appcomponents.ChatComposer(appcomponents.Composer{
-			Action:     conversationPath(state.Organization.Slug, state.Conversation.ID) + "/messages",
-			Draft:      state.Draft,
-			FieldError: state.FieldError,
-			ModelLabel: label,
-			Disabled:   state.modelUnavailable() || pending,
-			Help:       chatComposerHelp(false, state.modelUnavailable(), pending),
-			StopPath:   stopPath,
-		})
+		@appcomponents.ChatComposer(state.composer())
 	}
 }
 

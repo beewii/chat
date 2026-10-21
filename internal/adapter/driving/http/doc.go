@@ -73,7 +73,8 @@
 // redirects to the conversation at once; the composer form posts without
 // htmx. A pending reply follows GET .../replies/{rid}/stream with the htmx SSE
 // extension: "delta" events append escaped fragments, and one "done" event
-// swaps in the finished message and, out of band, the idle composer. Each
+// swaps in the finished message and, out of band, the composer of the
+// conversation as it then stands, built as the page builds it. Each
 // event renews the write deadline, a comment keeps idle proxies open, and
 // Options.Replies ends the streams at shutdown. A reconnection follows the
 // reply from its start, and chat.js clears the text shown when the stream

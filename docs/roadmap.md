@@ -235,8 +235,9 @@ one regenerated, and render as sanitized Markdown.
   Stop reaches only the instance that generates it. Without JavaScript the
   page refreshes every three seconds while a reply is pending. Failed replies
   invite to regenerate, which replaces the send-again advice of slice 3.
-  Concurrent generations are bounded per conversation only; a cap per member
-  is left to the gateway's quotas and rate limits.
+  Concurrent generations are bounded to one per conversation and four per
+  member in each instance; quotas and rate limits stay the gateway's. At
+  shutdown, replies are stored within the shutdown timeout.
 
 ## Slice 5: history (1.5 days)
 

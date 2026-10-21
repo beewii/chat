@@ -30,6 +30,9 @@ var (
 	ErrNotFound = errors.New("chat conversation not found")
 	// ErrReplyInProgress refuses a new message while a reply is pending.
 	ErrReplyInProgress = errors.New("a reply is still being generated")
+	// ErrTooManyReplies refuses one more reply for a member who already has
+	// as many generating as a member may at once.
+	ErrTooManyReplies = errors.New("too many replies generating at once")
 	// ErrTooManyFollows refuses to follow one more reply for a member who
 	// already follows as many as a member may at once.
 	ErrTooManyFollows = errors.New("too many replies followed at once")

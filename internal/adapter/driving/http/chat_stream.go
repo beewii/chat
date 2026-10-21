@@ -58,7 +58,7 @@ func (s *eventStream) send(event, data string) error {
 
 // streamReply streams a reply as server-sent events: "delta" events carry
 // escaped text fragments, and one "done" event carries the final message and
-// the idle composer. The reply generates whether or not anyone follows it:
+// the composer of the conversation as it now stands. The reply generates whether or not anyone follows it:
 // closing the stream detaches the member, and a reconnection, such as a
 // reload, follows it again from its start.
 func (h *handler) streamReply(w http.ResponseWriter, r *http.Request) {
@@ -68,8 +68,7 @@ func (h *handler) streamReply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	owner, conversationID := chatOwner(r), r.PathValue("conversationID")
-	conversation, _, err := h.chat.Conversation(r.Context(), owner, conversationID)
-	if err != nil {
+	if _, _, err := h.chat.Conversation(r.Context(), owner, conversationID); err != nil {
 		h.chatFailure(w, r, "read streamed conversation", err)
 		return
 	}
@@ -102,7 +101,13 @@ func (h *handler) streamReply(w http.ResponseWriter, r *http.Request) {
 	reply, err := h.chat.FollowReply(ctx, owner, conversationID, replyID, func(delta string) error {
 		return stream.send("delta", "<span>"+templ.EscapeString(delta)+"</span>")
 	})
-	slug := organizationAccessFromRequest(r).Organization.Slug
+	access := organizationAccessFromRequest(r)
+	state := conversationState{Organization: access.Organization}
+	if err == nil {
+		// The final rendering follows the conversation as it now stands, as a
+		// reload would: another reply may be pending, or the model gone.
+		state.Conversation, state.Messages, err = h.chat.Conversation(r.Context(), owner, conversationID)
+	}
 	if err != nil {
 		if ctx.Err() != nil {
 			// The member left, or shutdown ends the stream.
@@ -110,7 +115,7 @@ func (h *handler) streamReply(w http.ResponseWriter, r *http.Request) {
 		}
 		switch {
 		case errors.Is(err, chatdomain.ErrNotFound), errors.Is(err, chatdomain.ErrReplyInProgress):
-		case errors.Is(err, chatdomain.ErrTooManyFollows):
+		case errors.Is(err, chatdomain.ErrTooManyFollows), errors.Is(err, chatdomain.ErrTooManyReplies):
 			h.logger.WarnContext(r.Context(), "stream reply", "error", err)
 		default:
 			h.logger.ErrorContext(r.Context(), "stream reply", "error", err)
@@ -119,27 +124,23 @@ func (h *handler) streamReply(w http.ResponseWriter, r *http.Request) {
 		// client would reconnect to it in a loop: a regenerated reply, for
 		// one, is gone for good.
 		var lost bytes.Buffer
-		if appcomponents.StreamLost(chatdomain.Message{ID: replyID}, conversationPath(slug, conversationID)).Render(r.Context(), &lost) == nil {
+		if appcomponents.StreamLost(chatdomain.Message{ID: replyID}, conversationPath(access.Organization.Slug, conversationID)).Render(r.Context(), &lost) == nil {
 			_ = stream.send("done", lost.String())
 		}
 		return
 	}
 
-	// The streamed reply is the latest message: its final rendering offers
-	// to regenerate it, and the composer takes messages again.
-	var models []chatdomain.Model
-	if choice, err := h.chat.ModelChoice(r.Context()); err == nil {
-		models = choice.Models
-	}
-	label := appcomponents.ModelLabel(conversation.Model, models)
-	view := appcomponents.MessageView{ModelLabel: label, ReplyPath: replyPath(slug, conversationID, reply.ID), Latest: true}
+	state.Models = h.servedModels(r.Context())
+	composer := state.composer()
+	composer.SwapOOB = true
+	latest := len(state.Messages) > 0 && state.Messages[len(state.Messages)-1].ID == reply.ID
+	view := appcomponents.MessageView{ModelLabel: composer.ModelLabel, ReplyPath: replyPath(access.Organization.Slug, conversationID, reply.ID), Latest: latest}
 	var final bytes.Buffer
 	ctxWithBrand := appcomponents.WithBrand(r.Context(), h.brand)
 	if err := appcomponents.ChatMessage(reply, view).Render(ctxWithBrand, &final); err != nil {
 		h.logger.ErrorContext(r.Context(), "render streamed reply", "error", err)
 		return
 	}
-	composer := appcomponents.Composer{Action: conversationPath(slug, conversationID) + "/messages", ModelLabel: label, SwapOOB: true}
 	if err := appcomponents.ChatComposer(composer).Render(ctxWithBrand, &final); err != nil {
 		h.logger.ErrorContext(r.Context(), "render composer", "error", err)
 		return

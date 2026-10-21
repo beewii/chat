@@ -25,10 +25,14 @@ const (
 	// claimInterval paces a generation waiting for a reply that another
 	// instance generates, until it finishes or its lease expires.
 	claimInterval = 2 * time.Second
+	// MaxConcurrentReplies bounds the replies one member generates at once in
+	// this process, each holding a goroutine, its text and a gateway call for
+	// up to ReplyTimeout.
+	MaxConcurrentReplies = 4
 	// maxFollowsPerOwner bounds the replies one member follows at once, each
-	// holding a connection for up to ReplyTimeout; it leaves room for one tab
-	// per conversation generating.
-	maxFollowsPerOwner = 16
+	// holding a connection for up to ReplyTimeout: four tabs on each reply
+	// generating.
+	maxFollowsPerOwner = 4 * MaxConcurrentReplies
 )
 
 // errReplyTooLarge stops a reply at the stored size limit: the gateway
@@ -55,11 +59,12 @@ type Service struct {
 	running sync.WaitGroup
 
 	// active holds the replies this process generates, so followers attach
-	// to them and Stop reaches them. follows counts the replies each member
-	// follows.
-	mu      sync.Mutex
-	active  map[replyKey]*activeReply
-	follows map[domain.Owner]int
+	// to them and Stop reaches them. generations and follows count the
+	// replies each member generates and follows.
+	mu          sync.Mutex
+	active      map[replyKey]*activeReply
+	generations map[domain.Owner]int
+	follows     map[domain.Owner]int
 }
 
 func New(catalog driven.ModelCatalog, completer driven.Completer, store driven.ConversationStore, options Options) *Service {
@@ -67,17 +72,40 @@ func New(catalog driven.ModelCatalog, completer driven.Completer, store driven.C
 		options.Logger = slog.Default()
 	}
 	base, closing := context.WithCancel(context.Background())
-	return &Service{catalog: catalog, completer: completer, store: store, options: options, base: base, closing: closing, active: map[replyKey]*activeReply{}, follows: map[domain.Owner]int{}}
+	return &Service{catalog: catalog, completer: completer, store: store, options: options, base: base, closing: closing, active: map[replyKey]*activeReply{}, generations: map[domain.Owner]int{}, follows: map[domain.Owner]int{}}
 }
 
 // Close stops the replies being generated, which end as stopped, and waits
-// until their final state is stored.
-func (s *Service) Close() {
-	// Under mu, no reply starts once closing began, so Wait sees them all.
+// until their final state is stored or ctx ends. A reply left pending then is
+// resumed once its lease expires.
+func (s *Service) Close(ctx context.Context) error {
+	// Under mu, no reply starts once closing began, so the wait sees them all.
 	s.mu.Lock()
 	s.closing()
 	s.mu.Unlock()
-	s.running.Wait()
+	stored := make(chan struct{})
+	go func() {
+		s.running.Wait()
+		close(stored)
+	}()
+	select {
+	case <-stored:
+		return nil
+	case <-ctx.Done():
+		return fmt.Errorf("wait for replies to be stored: %w", ctx.Err())
+	}
+}
+
+// admit refuses a new reply to a member who already generates
+// MaxConcurrentReplies here. start enforces the bound; admit refuses before
+// anything is stored.
+func (s *Service) admit(owner domain.Owner) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.generations[owner] >= MaxConcurrentReplies {
+		return domain.ErrTooManyReplies
+	}
+	return nil
 }
 
 // ModelChoice lists the gateway models and preselects the configured default
@@ -120,6 +148,9 @@ func (s *Service) StartConversation(ctx context.Context, owner domain.Owner, mod
 	if err != nil {
 		return domain.Conversation{}, domain.Message{}, err
 	}
+	if err := s.admit(owner); err != nil {
+		return domain.Conversation{}, domain.Message{}, err
+	}
 	models, err := s.catalog.ListModels(ctx)
 	if err != nil {
 		return domain.Conversation{}, domain.Message{}, fmt.Errorf("list chat models: %w", err)
@@ -143,6 +174,9 @@ func (s *Service) SendMessage(ctx context.Context, owner domain.Owner, conversat
 	if err != nil {
 		return domain.Message{}, err
 	}
+	if err := s.admit(owner); err != nil {
+		return domain.Message{}, err
+	}
 	reply, err := s.store.SubmitMessage(ctx, owner, conversationID, content)
 	if err != nil {
 		return domain.Message{}, fmt.Errorf("submit message: %w", err)
@@ -155,6 +189,9 @@ func (s *Service) SendMessage(ctx context.Context, owner domain.Owner, conversat
 // it returns while it generates for the same history. It fails with domain.ErrNotLatestReply or
 // domain.ErrReplyInProgress.
 func (s *Service) RegenerateReply(ctx context.Context, owner domain.Owner, conversationID string, replyID int64) (domain.Message, error) {
+	if err := s.admit(owner); err != nil {
+		return domain.Message{}, err
+	}
 	reply, err := s.store.RegenerateReply(ctx, owner, conversationID, replyID)
 	if err != nil {
 		return domain.Message{}, fmt.Errorf("regenerate reply: %w", err)
@@ -175,9 +212,13 @@ func (s *Service) ResumeReply(ctx context.Context, owner domain.Owner, conversat
 	if !ok || reply.Role != domain.RoleAssistant {
 		return domain.ErrNotFound
 	}
-	if reply.Status == domain.StatusPending {
-		s.start(owner, conversationID, replyID)
+	if reply.Status != domain.StatusPending {
+		return nil
 	}
+	if err := s.admit(owner); err != nil {
+		return err
+	}
+	s.start(owner, conversationID, replyID)
 	return nil
 }
 

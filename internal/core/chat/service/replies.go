@@ -83,7 +83,9 @@ func (a *activeReply) follow(ctx context.Context, onDelta func(string) error) (d
 }
 
 // start generates the reply in the background unless this process already
-// does, and returns its active entry.
+// does, and returns its active entry. Beyond MaxConcurrentReplies for the
+// member, the entry ends at once with domain.ErrTooManyReplies, and the reply
+// stays pending until a follower starts it again.
 func (s *Service) start(owner domain.Owner, conversationID string, replyID int64) *activeReply {
 	key := replyKey{owner: owner, conversationID: conversationID, replyID: replyID}
 	s.mu.Lock()
@@ -91,14 +93,21 @@ func (s *Service) start(owner domain.Owner, conversationID string, replyID int64
 	if active, ok := s.active[key]; ok {
 		return active
 	}
+	refuse := func(err error) *activeReply {
+		refused := &activeReply{key: key, changed: make(chan struct{})}
+		refused.finish(domain.Message{}, err)
+		return refused
+	}
 	if s.base.Err() != nil {
-		closed := &activeReply{key: key, changed: make(chan struct{})}
-		closed.finish(domain.Message{}, errClosed)
-		return closed
+		return refuse(errClosed)
+	}
+	if s.generations[owner] >= MaxConcurrentReplies {
+		return refuse(domain.ErrTooManyReplies)
 	}
 	ctx, stop := context.WithCancelCause(s.base)
 	active := &activeReply{key: key, ctx: ctx, stop: stop, changed: make(chan struct{})}
 	s.active[key] = active
+	s.generations[owner]++
 	s.running.Add(1)
 	go func() {
 		defer s.running.Done()
@@ -108,6 +117,10 @@ func (s *Service) start(owner domain.Owner, conversationID string, replyID int64
 		// reads the stored state instead of attaching to a finished entry.
 		s.mu.Lock()
 		delete(s.active, key)
+		s.generations[owner]--
+		if s.generations[owner] == 0 {
+			delete(s.generations, owner)
+		}
 		s.mu.Unlock()
 		active.finish(final, err)
 		if err != nil && !errors.Is(err, domain.ErrNotFound) && !errors.Is(err, domain.ErrReplyInProgress) {

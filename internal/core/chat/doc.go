@@ -24,7 +24,11 @@
 // streams it and stores its final state, fenced by the claim's token:
 // complete, failed (with its kind and partial text) or stopped (with its
 // partial text). Stop, Close at shutdown or reaching MaxReplyBytes ends it as
-// stopped; the final state is stored on a detached context. FollowReply
+// stopped; the final state is stored on a detached context, which Close
+// awaits until its own context ends. A member generates at most
+// MaxConcurrentReplies replies at once in one instance: beyond it, a new
+// message, conversation, regeneration or resumption is refused with
+// domain.ErrTooManyReplies before anything is stored. FollowReply
 // delivers the text generated so far, then each fragment, to the followers of
 // the same member, and the final state; leaving detaches the follower only. A
 // member follows at most 16 replies at once (domain.ErrTooManyFollows). A

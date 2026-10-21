@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -24,7 +25,9 @@ import (
 
 // memoryChatStore keeps the conversation store contract in memory.
 type memoryChatStore struct {
-	// finishErr fails FinishReply, as a database outage would.
+	// claimErr and finishErr fail ClaimReply and FinishReply, as a database
+	// outage would.
+	claimErr      error
 	finishErr     error
 	mu            sync.Mutex
 	conversations []*memoryConversation
@@ -112,6 +115,9 @@ func (s *memoryChatStore) SubmitMessage(_ context.Context, owner chatdomain.Owne
 func (s *memoryChatStore) ClaimReply(_ context.Context, owner chatdomain.Owner, conversationID string, replyID int64, _ time.Duration) (chatdomain.Conversation, []chatdomain.Message, string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.claimErr != nil {
+		return chatdomain.Conversation{}, nil, "", s.claimErr
+	}
 	stored, err := s.find(owner, conversationID)
 	if err != nil {
 		return chatdomain.Conversation{}, nil, "", err
@@ -290,7 +296,7 @@ func newChatFixture(t *testing.T) chatFixture {
 	client := xolo.New(server.URL+"/api/v1", "token", server.Client(), time.Second)
 	store := &memoryChatStore{}
 	chat := chatservice.New(client, client, store, chatservice.Options{DefaultModel: "acme/large", MaxMessageBytes: 1024, Logger: logger})
-	t.Cleanup(chat.Close)
+	t.Cleanup(func() { _ = chat.Close(context.Background()) })
 	auth, tenancy := defaultFakes()
 	handler := NewHandler(Options{
 		Logger: logger, Readiness: fakeReadiness{}, Auth: auth, Tenancy: tenancy, BaseURL: "http://app.localhost:8080",
@@ -859,5 +865,117 @@ func TestFailedStreamEndsWithANotice(t *testing.T) {
 		if !strings.Contains(string(rest), want) {
 			t.Errorf("stream end misses %q: %s", want, rest)
 		}
+	}
+}
+
+// A reply the store cannot claim is never asked of the gateway, and its
+// stream ends with a notice.
+func TestStreamOfAnUnclaimableReplyEndsWithANotice(t *testing.T) {
+	f := newChatFixture(t)
+	f.store.mu.Lock()
+	f.store.claimErr = errors.New("database unavailable")
+	f.store.mu.Unlock()
+	rec := f.post(t, "/o/main/chat", url.Values{"model": {"acme/small"}, "message": {"Bonjour"}})
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("start status=%d", rec.Code)
+	}
+	path := rec.Header().Get("Location")
+	f.store.mu.Lock()
+	replyID := f.store.conversations[0].messages[1].ID
+	f.store.mu.Unlock()
+
+	events := f.streamEvents(t, fmt.Sprintf("%s/replies/%d/stream", path, replyID), "done")
+	assertContains(t, events[len(events)-1], "La réponse n'a pas pu être suivie.", `href="`+path+`"`)
+	f.xolo.mu.Lock()
+	defer f.xolo.mu.Unlock()
+	if len(f.xolo.requests) != 0 {
+		t.Fatalf("the gateway was asked %d times", len(f.xolo.requests))
+	}
+}
+
+// The composer a finished stream swaps in is the conversation's as it now
+// stands, as a reload renders it.
+func TestFinishedStreamSwapsInTheComposerOfTheConversation(t *testing.T) {
+	for name, models := range map[string]string{
+		"model withdrawn": `{"data":[{"id":"acme/large","name":"Large","architecture":{"output_modalities":["text"]}}]}`,
+		"no model":        `{"data":[]}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newChatFixture(t)
+			path := f.start(t, "Bonjour")
+			f.store.mu.Lock()
+			replyID := f.store.conversations[0].messages[1].ID
+			f.store.mu.Unlock()
+			f.xolo.update(func(x *fakeXolo) { x.models = models })
+
+			events := f.streamEvents(t, fmt.Sprintf("%s/replies/%d/stream", path, replyID), "done")
+			done := events[len(events)-1]
+			assertContains(t, done, `hx-swap-oob="true"`, "Le modèle de cette conversation n&#39;est plus disponible : la saisie est désactivée.")
+			if !regexp.MustCompile(`<textarea[^>]*\sdisabled`).MatchString(done) {
+				t.Fatalf("composer takes input: %s", done)
+			}
+		})
+	}
+
+	t.Run("another reply pending", func(t *testing.T) {
+		f := newChatFixture(t)
+		path := f.start(t, "Bonjour")
+		hold := make(chan struct{})
+		f.xolo.update(func(x *fakeXolo) { x.hold = hold })
+		if rec := f.post(t, path+"/messages", url.Values{"message": {"Encore"}}); rec.Code != http.StatusSeeOther {
+			t.Fatalf("send status=%d", rec.Code)
+		}
+		f.store.mu.Lock()
+		replyID, pendingID := f.store.conversations[0].messages[1].ID, f.store.conversations[0].messages[3].ID
+		f.store.mu.Unlock()
+
+		events := f.streamEvents(t, fmt.Sprintf("%s/replies/%d/stream", path, replyID), "done")
+		done := events[len(events)-1]
+		assertContains(t, done, fmt.Sprintf(`formaction="%s/replies/%d/stop"`, path, pendingID), "Une réponse est en cours : arrêtez-la, ou attendez sa fin pour écrire.")
+		refuteContains(t, done, "/regenerate")
+		close(hold)
+		f.settle(t, path)
+	})
+}
+
+// Beyond the replies a member may generate at once, a new one is refused and
+// the draft is given back.
+func TestRepliesBeyondTheBoundAreRefusedWithTheDraft(t *testing.T) {
+	f := newChatFixture(t)
+	first := f.start(t, "Bonjour")
+	f.store.mu.Lock()
+	firstReply := f.store.conversations[0].messages[1].ID
+	f.store.mu.Unlock()
+	hold := make(chan struct{})
+	f.xolo.update(func(x *fakeXolo) { x.hold = hold })
+	var generating []string
+	for range chatservice.MaxConcurrentReplies {
+		rec := f.post(t, "/o/main/chat", url.Values{"model": {"acme/small"}, "message": {"Encore"}})
+		if rec.Code != http.StatusSeeOther {
+			t.Fatalf("start status=%d", rec.Code)
+		}
+		generating = append(generating, rec.Header().Get("Location"))
+	}
+
+	refused := "Trop de réponses sont en cours de génération."
+	rec := f.post(t, "/o/main/chat", url.Values{"model": {"acme/small"}, "message": {"Brouillon gardé"}})
+	if rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("start status=%d", rec.Code)
+	}
+	assertContains(t, rec.Body.String(), refused, "Brouillon gardé")
+	rec = f.post(t, first+"/messages", url.Values{"message": {"Autre brouillon"}})
+	if rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("send status=%d", rec.Code)
+	}
+	assertContains(t, rec.Body.String(), refused, "Autre brouillon")
+	rec = f.post(t, fmt.Sprintf("%s/replies/%d/regenerate", first, firstReply), nil)
+	if rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("regenerate status=%d", rec.Code)
+	}
+	assertContains(t, rec.Body.String(), refused)
+
+	close(hold)
+	for _, path := range generating {
+		f.settle(t, path)
 	}
 }

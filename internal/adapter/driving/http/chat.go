@@ -100,6 +100,38 @@ func (s conversationState) pendingReply() (chatdomain.Message, bool) {
 	return chatdomain.Message{}, false
 }
 
+// composer refuses input while a reply is pending, offering to stop it, and
+// once the model is gone.
+func (s conversationState) composer() appcomponents.Composer {
+	reply, pending := s.pendingReply()
+	composer := appcomponents.Composer{
+		Action:     conversationPath(s.Organization.Slug, s.Conversation.ID) + "/messages",
+		Draft:      s.Draft,
+		FieldError: s.FieldError,
+		ModelLabel: appcomponents.ModelLabel(s.Conversation.Model, s.Models),
+		Disabled:   s.modelUnavailable() || pending,
+		Help:       chatComposerHelp(false, s.modelUnavailable(), pending),
+	}
+	if pending {
+		composer.StopPath = replyPath(s.Organization.Slug, s.Conversation.ID, reply.ID)
+	}
+	return composer
+}
+
+// servedModels are the models the gateway serves, nil when it could not be
+// asked. Serving none is an empty list, so the conversation's model is gone.
+func (h *handler) servedModels(ctx context.Context) []chatdomain.Model {
+	switch choice, err := h.chat.ModelChoice(ctx); {
+	case err == nil:
+		return choice.Models
+	case errors.Is(err, chatdomain.ErrNoModels):
+		return []chatdomain.Model{}
+	default:
+		h.logger.WarnContext(ctx, "list chat models", "error", err)
+		return nil
+	}
+}
+
 func (h *handler) newChat(w http.ResponseWriter, r *http.Request) {
 	h.renderNewChat(w, r, http.StatusOK, chatState{})
 }
@@ -152,6 +184,8 @@ func (h *handler) startChat(w http.ResponseWriter, r *http.Request) {
 		refused(http.StatusUnprocessableEntity, messageError(validation), chatProblemNone)
 	case errors.Is(err, chatdomain.ErrUnknownModel):
 		refused(http.StatusUnprocessableEntity, "Choisissez un modèle proposé par la passerelle.", chatProblemNone)
+	case errors.Is(err, chatdomain.ErrTooManyReplies):
+		refused(http.StatusTooManyRequests, tooManyReplies, chatProblemNone)
 	case chatdomain.IsGatewayFailure(err):
 		h.logger.WarnContext(r.Context(), "start conversation", "error", err)
 		refused(http.StatusServiceUnavailable, "", chatProblemFor(err))
@@ -179,14 +213,7 @@ func (h *handler) renderConversation(w http.ResponseWriter, r *http.Request, sta
 	state.Shell.ActiveConversation = conversationPath(access.Organization.Slug, conversation.ID)
 	// The served models only name the model and mark one that is gone; the
 	// conversation stays readable when the gateway cannot list them.
-	switch choice, err := h.chat.ModelChoice(r.Context()); {
-	case err == nil:
-		state.Models = choice.Models
-	case errors.Is(err, chatdomain.ErrNoModels):
-		state.Models = []chatdomain.Model{}
-	default:
-		h.logger.WarnContext(r.Context(), "list chat models", "error", err)
-	}
+	state.Models = h.servedModels(r.Context())
 	h.renderPageOrFragment(w, r, status, conversationPage(state), conversationMain(state))
 }
 
@@ -210,6 +237,8 @@ func (h *handler) sendChatMessage(w http.ResponseWriter, r *http.Request) {
 		h.renderConversation(w, r, http.StatusUnprocessableEntity, composerState{Draft: message, FieldError: messageError(validation)})
 	case errors.Is(err, chatdomain.ErrReplyInProgress):
 		h.renderConversation(w, r, http.StatusConflict, composerState{Draft: message, FieldError: "Une réponse est en cours. Attendez sa fin avant d'envoyer un autre message."})
+	case errors.Is(err, chatdomain.ErrTooManyReplies):
+		h.renderConversation(w, r, http.StatusTooManyRequests, composerState{Draft: message, FieldError: tooManyReplies})
 	default:
 		h.chatFailure(w, r, "send chat message", err)
 	}
@@ -251,7 +280,11 @@ func (h *handler) replyAction(w http.ResponseWriter, r *http.Request, operation 
 		return
 	}
 	conversationID := r.PathValue("conversationID")
-	if err := action(chatOwner(r), conversationID, replyID); err != nil {
+	switch err := action(chatOwner(r), conversationID, replyID); {
+	case errors.Is(err, chatdomain.ErrTooManyReplies):
+		h.renderConversation(w, r, http.StatusTooManyRequests, composerState{FieldError: tooManyReplies})
+		return
+	case err != nil:
 		h.chatFailure(w, r, operation, err)
 		return
 	}
@@ -328,6 +361,10 @@ func replyPath(organizationSlug, conversationID string, replyID int64) string {
 
 // formUnreadable reports a form body the server could not parse.
 const formUnreadable = "Le formulaire n'a pas pu être lu. Réessayez."
+
+// tooManyReplies refuses one more reply to a member who has as many
+// generating as the chat allows at once.
+const tooManyReplies = "Trop de réponses sont en cours de génération. Attendez la fin de l'une d'elles, puis réessayez."
 
 func messageError(err *chatdomain.ValidationError) string {
 	switch {

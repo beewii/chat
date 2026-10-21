@@ -74,10 +74,11 @@ type storedConversation struct {
 }
 
 // fakeStore keeps the store contract in memory. claimGate, when set, holds
-// ClaimReply until it is closed.
+// ClaimReply until it is closed; claimErr fails it.
 type fakeStore struct {
 	claimGate     chan struct{}
 	mu            sync.Mutex
+	claimErr      error
 	conversations map[string]*storedConversation
 	nextID        int64
 }
@@ -135,6 +136,9 @@ func (s *fakeStore) ClaimReply(ctx context.Context, owner domain.Owner, conversa
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.claimErr != nil {
+		return domain.Conversation{}, nil, "", s.claimErr
+	}
 	stored, err := s.owned(owner, conversationID)
 	if err != nil {
 		return domain.Conversation{}, nil, "", err
@@ -221,7 +225,7 @@ func newService(t *testing.T, completer *fakeCompleter, store *fakeStore, logs *
 		options.Logger = slog.New(slog.NewTextHandler(logs, nil))
 	}
 	service := New(fakeCatalog{models: models}, completer, store, options)
-	t.Cleanup(service.Close)
+	t.Cleanup(func() { _ = service.Close(context.Background()) })
 	return service
 }
 
@@ -407,7 +411,9 @@ func TestCloseStopsRunningReplies(t *testing.T) {
 	service := New(fakeCatalog{models: models}, &fakeCompleter{deltas: []string{"Coupé"}, hold: make(chan struct{})}, store, Options{MaxMessageBytes: 64})
 	conversation, reply, _ := service.StartConversation(context.Background(), owner, "acme/small", "Salut")
 	waitFor(t, func() bool { return service.activeContent(conversation.ID, reply.ID) == "Coupé" })
-	service.Close()
+	if err := service.Close(context.Background()); err != nil {
+		t.Fatal(err)
+	}
 	_, messages, _ := store.Conversation(context.Background(), owner, conversation.ID)
 	if final := messages[len(messages)-1]; final.Status != domain.StatusStopped || final.Content != "Coupé" {
 		t.Fatalf("reply after Close = %+v", final)
@@ -484,7 +490,7 @@ func TestRepliesRecordFailureKinds(t *testing.T) {
 			if final.Status != domain.StatusFailed || final.Failure != tt.want {
 				t.Fatalf("final = %+v", final)
 			}
-			service.Close()
+			_ = service.Close(context.Background())
 			if strings.Contains(logs.String(), "confidentielle") || strings.Contains(logs.String(), "partial") {
 				t.Fatalf("logs carry message content: %s", logs.String())
 			}
@@ -643,5 +649,106 @@ func TestAMemberFollowsABoundedNumberOfReplies(t *testing.T) {
 	defer service.mu.Unlock()
 	if len(service.follows) != 0 {
 		t.Fatalf("follows = %v", service.follows)
+	}
+}
+
+// A store that refuses the claim fails the generation before the gateway is
+// asked, and every follower learns it.
+func TestRefusedClaimFailsTheFollowersWithoutAskingTheGateway(t *testing.T) {
+	store := newFakeStore()
+	unavailable := errors.New("database unavailable")
+	store.claimErr = unavailable
+	completer := &fakeCompleter{deltas: []string{"Ne doit pas venir"}}
+	service := newService(t, completer, store, nil)
+	conversation, reply, err := service.StartConversation(context.Background(), owner, "acme/small", "Salut")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = service.FollowReply(context.Background(), owner, conversation.ID, reply.ID, func(string) error { return nil })
+	if !errors.Is(err, unavailable) {
+		t.Fatalf("follow error = %v", err)
+	}
+	if _, _, calls := completer.sent(); calls != 0 {
+		t.Fatalf("the gateway was asked %d times", calls)
+	}
+}
+
+// Close stops waiting at its context's end: a reply still being stored is
+// left to its lease.
+func TestCloseWaitsNoLongerThanItsContext(t *testing.T) {
+	store := newFakeStore()
+	store.claimGate = make(chan struct{})
+	service := newService(t, &fakeCompleter{deltas: []string{"Salut"}}, store, nil)
+	t.Cleanup(func() { close(store.claimGate) })
+	if _, _, err := service.StartConversation(context.Background(), owner, "acme/small", "Salut"); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	if err := service.Close(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("Close error = %v", err)
+	}
+}
+
+func TestAMemberGeneratesABoundedNumberOfReplies(t *testing.T) {
+	completer := &fakeCompleter{deltas: []string{"Réponse"}}
+	store := newFakeStore()
+	service := newService(t, completer, store, nil)
+	first, firstReply, _ := service.StartConversation(context.Background(), owner, "acme/small", "Salut")
+	follow(t, service, first.ID, firstReply.ID)
+
+	hold := make(chan struct{})
+	completer.mu.Lock()
+	completer.hold = hold
+	completer.mu.Unlock()
+	type generating struct {
+		conversationID string
+		replyID        int64
+	}
+	var held []generating
+	for range MaxConcurrentReplies {
+		conversation, reply, err := service.StartConversation(context.Background(), owner, "acme/small", "Encore")
+		if err != nil {
+			t.Fatal(err)
+		}
+		held = append(held, generating{conversation.ID, reply.ID})
+	}
+
+	// Nothing is stored for a refused reply.
+	if _, _, err := service.StartConversation(context.Background(), owner, "acme/small", "De trop"); !errors.Is(err, domain.ErrTooManyReplies) {
+		t.Fatalf("start error = %v", err)
+	}
+	if conversations, _ := store.ListConversations(context.Background(), owner, 50); len(conversations) != MaxConcurrentReplies+1 {
+		t.Fatalf("conversations = %d", len(conversations))
+	}
+	if _, err := service.SendMessage(context.Background(), owner, first.ID, "De trop"); !errors.Is(err, domain.ErrTooManyReplies) {
+		t.Fatalf("send error = %v", err)
+	}
+	if _, err := service.RegenerateReply(context.Background(), owner, first.ID, firstReply.ID); !errors.Is(err, domain.ErrTooManyReplies) {
+		t.Fatalf("regenerate error = %v", err)
+	}
+	stranger := domain.Owner{TenantID: "tenant", OrganizationID: "organization", UserID: "someone-else"}
+	if _, _, err := service.StartConversation(context.Background(), stranger, "acme/small", "Bonjour"); err != nil {
+		t.Fatalf("another member's start error = %v", err)
+	}
+
+	// A pending reply whose generation vanished waits for a free place.
+	pending, err := store.SubmitMessage(context.Background(), owner, first.ID, "En attente")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.FollowReply(context.Background(), owner, first.ID, pending.ID, func(string) error { return nil }); !errors.Is(err, domain.ErrTooManyReplies) {
+		t.Fatalf("follow error = %v", err)
+	}
+	if err := service.ResumeReply(context.Background(), owner, first.ID, pending.ID); !errors.Is(err, domain.ErrTooManyReplies) {
+		t.Fatalf("resume error = %v", err)
+	}
+
+	close(hold)
+	for _, reply := range held {
+		follow(t, service, reply.conversationID, reply.replyID)
+	}
+	if final, _ := follow(t, service, first.ID, pending.ID); final.Status != domain.StatusComplete {
+		t.Fatalf("resumed reply = %+v", final)
 	}
 }
