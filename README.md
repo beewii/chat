@@ -275,8 +275,9 @@ one member of one organization and are kept across reloads.
 The sidebar lists the member's 50 most recent conversations, grouped as today,
 the previous seven days and older, by calendar day in the server's time zone
 (set `TZ`, for example `TZ=Europe/Paris`; the image holds the time zone
-database). The search page (`Ctrl K`) finds any of them by title, ignoring
-case, and follows the typing with htmx. A conversation can be renamed, which
+database). The search page (`Ctrl K`) finds conversations by title, ignoring
+case, among all of the member's conversations, and lists the 50 most recent
+that match; it follows the typing with htmx. A conversation can be renamed, which
 keeps its place in the list, exported as Markdown, or deleted with its
 messages after a confirmation; with JavaScript, the deletion waits eight
 seconds and can be undone from a notification. The composer keeps an unsent

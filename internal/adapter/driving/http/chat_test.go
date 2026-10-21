@@ -419,7 +419,7 @@ func TestConversationGetsItsReplyAndKeepsItsHistory(t *testing.T) {
 	full, fragment := pageBodies(t, f.handler, path)
 	for _, body := range []string{full, fragment} {
 		assertContains(t, body,
-			"<title>Bonjour &lt;b&gt;le&lt;/b&gt; monde - Main - Chat</title>", `aria-label="Votre message"`, "Bonjour &lt;b&gt;le&lt;/b&gt; monde",
+			"<title>Bonjour &lt;b&gt;le&lt;/b&gt; monde - Main - Chat</title>", `aria-label="Votre message" data-user-message`, "Bonjour &lt;b&gt;le&lt;/b&gt; monde",
 			`aria-label="Réponse de Small"`, "Bonjour, que puis-je faire ?", `action="`+path+`/messages"`,
 			`aria-label="Historique des conversations"`, `id="conversations-today"`, "Aujourd&#39;hui", `href="`+path+`"`, `aria-current="page"`,
 		)

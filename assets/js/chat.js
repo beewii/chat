@@ -102,20 +102,25 @@
     });
   }
 
-  // The composer posts without htmx, so the page after a post tells whether
-  // the server accepted it: a refusal gives the draft back in its composer.
+  // The composer posts without htmx. The server shows a message in the thread
+  // only once it stored it, so the posted draft is forgotten only when the
+  // next page ends with it; an error, a lost connection or a new sign-in
+  // keeps it.
   function settleSentDraft() {
     var sent = takeSent();
-    if (!sent) {
+    var draft = sent ? readDrafts()[sent] : undefined;
+    if (draft === undefined) {
       return;
     }
-    var refused = false;
-    document.querySelectorAll("[data-composer] textarea").forEach(function (textarea) {
-      refused = refused || (draftKey(textarea) === sent && textarea.value !== "");
-    });
-    if (!refused) {
+    var messages = document.querySelectorAll("[data-thread] [data-user-message] [data-message-text]");
+    var last = messages.length > 0 ? messages[messages.length - 1].textContent : null;
+    if (last !== null && normalizeText(last) === normalizeText(draft)) {
       forgetDraft(sent);
     }
+  }
+
+  function normalizeText(text) {
+    return text.replace(/\r\n?/g, "\n").trim();
   }
 
   function toast(text, action) {

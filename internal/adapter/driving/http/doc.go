@@ -106,8 +106,9 @@
 // GET .../export downloads the conversation as Markdown with a file name
 // reduced to letters, digits, spaces, hyphens and underscores. chat.js keeps
 // unsent drafts in localStorage by account (data-account on the shell) and
-// composer action, removes one once the page after its post shows the server
-// accepted it, clears them all at sign-out, and opens the search on Ctrl K.
+// composer action, removes one only when the page after its post ends with
+// it as the member's last message, clears them all at sign-out, and opens the
+// search on Ctrl K.
 //
 // Replies render as Markdown converted by goldmark, which shows raw HTML as
 // text, then sanitized by an allowlist (components.RenderMarkdown): no
