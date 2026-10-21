@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"slices"
 	"strings"
@@ -58,10 +59,11 @@ func (s *eventStream) send(event, data string) error {
 }
 
 // streamReply streams a reply as server-sent events: "delta" events carry
-// escaped text fragments, and one "done" event carries the final message and
-// the composer of the conversation as it now stands. The reply generates whether or not anyone follows it:
-// closing the stream detaches the member, and a reconnection, such as a
-// reload, follows it again from its start.
+// escaped text fragments, and one "done" event carries the conversation from
+// the final message on and its composer, as they now stand. The reply
+// generates whether or not anyone follows it: closing the stream detaches
+// the member, and a reconnection, such as a reload, follows it again from its
+// start.
 func (h *handler) streamReply(w http.ResponseWriter, r *http.Request) {
 	replyID, ok := replyIDFrom(r)
 	if !ok || h.chat == nil {
@@ -103,15 +105,18 @@ func (h *handler) streamReply(w http.ResponseWriter, r *http.Request) {
 	access := organizationAccessFromRequest(r)
 	state := conversationState{Organization: access.Organization, Conversation: conversation, Messages: messages}
 	// A finished reply is sent as stored, without claiming it again.
-	var reply chatdomain.Message
 	switch i := slices.IndexFunc(messages, func(m chatdomain.Message) bool { return m.ID == replyID && m.Role == chatdomain.RoleAssistant }); {
 	case i < 0:
 		err = chatdomain.ErrNotFound
 	case messages[i].Status != chatdomain.StatusPending:
-		reply = messages[i]
 	default:
-		reply, err = h.chat.FollowReply(ctx, owner, conversationID, replyID, func(delta string) error {
-			return stream.send("delta", "<span>"+templ.EscapeString(delta)+"</span>")
+		_, err = h.chat.FollowReply(ctx, owner, conversationID, replyID, func(delta string) error {
+			if err := stream.send("delta", "<span>"+templ.EscapeString(delta)+"</span>"); err != nil {
+				// The member is gone or too slow: the stream ends quietly.
+				cancel()
+				return err
+			}
+			return nil
 		})
 		if err == nil {
 			// The final rendering follows the conversation as it now stands,
@@ -120,6 +125,8 @@ func (h *handler) streamReply(w http.ResponseWriter, r *http.Request) {
 			state.Conversation, state.Messages, err = h.chat.Conversation(r.Context(), owner, conversationID)
 		}
 	}
+	ctxWithBrand := appcomponents.WithBrand(r.Context(), h.brand)
+	var done bytes.Buffer
 	if err != nil {
 		if ctx.Err() != nil {
 			// The member left, or shutdown ends the stream.
@@ -135,27 +142,51 @@ func (h *handler) streamReply(w http.ResponseWriter, r *http.Request) {
 		// Every failure ends with "done", even before the first event, or the
 		// client would reconnect to it in a loop: a regenerated reply, for
 		// one, is gone for good.
-		var lost bytes.Buffer
-		if appcomponents.StreamLost(chatdomain.Message{ID: replyID}, conversationPath(access.Organization.Slug, conversationID)).Render(r.Context(), &lost) == nil {
-			_ = stream.send("done", lost.String())
+		if err := appcomponents.StreamLost(chatdomain.Message{ID: replyID}, conversationPath(access.Organization.Slug, conversationID)).Render(ctxWithBrand, &done); err != nil {
+			h.logger.ErrorContext(r.Context(), "render lost stream", "error", err)
+			return
 		}
+		// The composer of the page still offers to stop the reply: it is
+		// swapped too when the conversation can be read.
+		if state.Conversation, state.Messages, err = h.chat.Conversation(r.Context(), owner, conversationID); err == nil {
+			state.Models = h.servedModels(r.Context())
+			if err := h.renderStreamComposer(ctxWithBrand, state, &done); err != nil {
+				return
+			}
+		}
+		_ = stream.send("done", done.String())
 		return
 	}
 
 	state.Models = h.servedModels(r.Context())
+	label := appcomponents.ModelLabel(state.Conversation.Model, state.Models)
+	// The reply's article gives way to the conversation from the reply on:
+	// another tab may have sent a newer message, whose pending reply then
+	// streams here, or regenerated the reply under a newer ID.
+	for i, m := range state.Messages {
+		if m.ID < replyID {
+			continue
+		}
+		view := appcomponents.MessageView{ModelLabel: label, ReplyPath: replyPath(access.Organization.Slug, conversationID, m.ID), Latest: i == len(state.Messages)-1}
+		if err := appcomponents.ChatMessage(m, view).Render(ctxWithBrand, &done); err != nil {
+			h.logger.ErrorContext(r.Context(), "render streamed reply", "error", err)
+			return
+		}
+	}
+	if err := h.renderStreamComposer(ctxWithBrand, state, &done); err != nil {
+		return
+	}
+	_ = stream.send("done", done.String())
+}
+
+// renderStreamComposer renders the composer of the conversation, swapped out
+// of band by the "done" event of a stream.
+func (h *handler) renderStreamComposer(ctx context.Context, state conversationState, w io.Writer) error {
 	composer := state.composer()
 	composer.SwapOOB = true
-	latest := len(state.Messages) > 0 && state.Messages[len(state.Messages)-1].ID == reply.ID
-	view := appcomponents.MessageView{ModelLabel: composer.ModelLabel, ReplyPath: replyPath(access.Organization.Slug, conversationID, reply.ID), Latest: latest}
-	var final bytes.Buffer
-	ctxWithBrand := appcomponents.WithBrand(r.Context(), h.brand)
-	if err := appcomponents.ChatMessage(reply, view).Render(ctxWithBrand, &final); err != nil {
-		h.logger.ErrorContext(r.Context(), "render streamed reply", "error", err)
-		return
+	if err := appcomponents.ChatComposer(composer).Render(ctx, w); err != nil {
+		h.logger.ErrorContext(ctx, "render composer", "error", err)
+		return err
 	}
-	if err := appcomponents.ChatComposer(composer).Render(ctxWithBrand, &final); err != nil {
-		h.logger.ErrorContext(r.Context(), "render composer", "error", err)
-		return
-	}
-	_ = stream.send("done", final.String())
+	return nil
 }

@@ -719,7 +719,8 @@ func TestStreamOfAReplacedReplyEndsWithANotice(t *testing.T) {
 	if len(events) != 1 {
 		t.Fatalf("events = %q", events)
 	}
-	assertContains(t, events[0], fmt.Sprintf(`id="message-%d"`, replyID), "La réponse n'a pas pu être suivie.", `href="`+path+`"`)
+	assertContains(t, events[0], fmt.Sprintf(`id="message-%d"`, replyID), "La réponse n'a pas pu être suivie.", `href="`+path+`"`, `hx-swap-oob="true"`, "data-send")
+	refuteContains(t, events[0], "/stop")
 	if strings.Contains(f.logs.String(), "level=ERROR") {
 		t.Fatalf("logs = %s", f.logs.String())
 	}
@@ -864,7 +865,7 @@ func TestFailedStreamEndsWithANotice(t *testing.T) {
 	}
 	close(hold)
 	rest, _ := io.ReadAll(reader)
-	for _, want := range []string{"event: done\n", fmt.Sprintf(`id="message-%d"`, replyID), "La réponse n'a pas pu être suivie.", `href="` + path + `"`} {
+	for _, want := range []string{"event: done\n", fmt.Sprintf(`id="message-%d"`, replyID), "La réponse n'a pas pu être suivie.", `href="` + path + `"`, `id="composer-form"`, `hx-swap-oob="true"`} {
 		if !strings.Contains(string(rest), want) {
 			t.Errorf("stream end misses %q: %s", want, rest)
 		}
@@ -934,7 +935,13 @@ func TestFinishedStreamSwapsInTheComposerOfTheConversation(t *testing.T) {
 
 		events := f.streamEvents(t, fmt.Sprintf("%s/replies/%d/stream", path, replyID), "done")
 		done := events[len(events)-1]
-		assertContains(t, done, fmt.Sprintf(`formaction="%s/replies/%d/stop"`, path, pendingID), "Une réponse est en cours : arrêtez-la, ou attendez sa fin pour écrire.")
+		// The newer message and its pending reply follow, and the reply streams
+		// in this tab.
+		assertContains(t, done,
+			fmt.Sprintf(`id="message-%d"`, replyID), "Bonjour, que puis-je faire ?", "Encore",
+			fmt.Sprintf(`id="message-%d"`, pendingID), fmt.Sprintf(`sse-connect="%s/replies/%d/stream"`, path, pendingID),
+			fmt.Sprintf(`formaction="%s/replies/%d/stop"`, path, pendingID), "Une réponse est en cours : arrêtez-la, ou attendez sa fin pour écrire.",
+		)
 		refuteContains(t, done, "/regenerate")
 		close(hold)
 		f.settle(t, path)
