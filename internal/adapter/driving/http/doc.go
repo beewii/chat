@@ -69,14 +69,36 @@
 // permission. With Options.Chat nil, no gateway is configured: the chat pages
 // say so and the organization home stays in place; otherwise the home
 // redirects to the chat and the sidebar lists the member's recent
-// conversations. Sending a message stores it with a pending reply, then
-// generates the reply before redirecting to the conversation, on a context
-// detached from the request and cancelled by Options.Replies at shutdown, so
-// the composer form posts without htmx. The response deadline is extended past
-// the reply timeout. A pending reply whose generation vanished can be resumed
-// from the conversation. Gateway trouble degrades the pages without failing
+// conversations. Sending a message stores it, starts its reply in the core and
+// redirects to the conversation at once; the composer form posts without
+// htmx.
+//
+// A pending reply follows GET .../replies/{rid}/stream with the htmx SSE
+// extension: "delta" events append escaped fragments, and one "done" event
+// replaces the reply with the conversation from it on and swaps in, out of
+// band, the composer of the conversation, both as a reload renders them: a
+// message sent meanwhile from another tab arrives with its pending reply,
+// which then streams. Each event renews the write deadline, a comment keeps
+// idle proxies open, and Options.Replies ends the streams at shutdown. A
+// reconnection follows the reply from its start, and chat.js clears the text
+// shown when the stream opens again, and keeps the draft of the composer
+// swapped in by "done". A stream that fails, even before its first event or
+// for a conversation that is gone, ends with "done" carrying a notice instead
+// of the message, and the composer when the conversation can be read, never
+// with an HTTP error status, so the browser does not
+// reconnect to the same failure; one the member leaves, or too slow to
+// read it, ends quietly. A stream for a reply already finished sends it as
+// stored. Without JavaScript the page refreshes while a reply is pending,
+// except when it gives back a refused draft, and offers to resume one whose
+// generation vanished. Stop and Regenerate are form posts. While a reply
+// generates, the composer keeps a draft refused meanwhile read-only, so Stop
+// posts it and the conversation is rendered with it instead of redirecting.
+//
+// Replies render as Markdown converted by goldmark, which shows raw HTML as
+// text, then sanitized by an allowlist (components.RenderMarkdown): no
+// images, no styles, links nofollow and noreferrer. Gateway trouble degrades the pages without failing
 // them: a member keeps reading conversations and drafts are given back.
-// Message content is rendered as escaped text and never logged. Every rendered
+// Member messages are rendered as escaped text; no message is logged. Every rendered
 // page and fragment is sent with Cache-Control: no-store, since conversations
 // and their titles appear in them.
 //

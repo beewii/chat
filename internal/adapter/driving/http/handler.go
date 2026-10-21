@@ -57,8 +57,8 @@ type Options struct {
 	// Chat serves conversations; nil means no gateway is configured, which
 	// the chat pages explain.
 	Chat chatService
-	// Replies is cancelled at shutdown: it stops the replies generated for
-	// requests that no longer wait for them.
+	// Replies is cancelled at shutdown: it ends the reply streams, which
+	// graceful shutdown would otherwise wait for. Replies keep generating.
 	Replies context.Context
 }
 

@@ -250,3 +250,59 @@ func TestChatStoreFollowsMembershipLifecycle(t *testing.T) {
 		t.Fatalf("chat rows after purge = %d", count)
 	}
 }
+
+func TestChatStoreRegeneratesOnlyTheLatestFinishedReply(t *testing.T) {
+	f := newPlatformStoreFixture(t)
+	ctx := t.Context()
+	owner := journalPool(t, f, "chat")
+	store := NewChatStore(journalPool(t, f, "chat_app"))
+	tenant, err := f.store.CreateTenant(ctx, platform.Actor{PrincipalID: f.actor.ID, PlatformRole: "admin:platform"}, platform.CreateTenant{Slug: "chat-regen", Name: "Chat", Domain: "chat-regen.test", OwnerEmail: f.actor.Email})
+	if err != nil {
+		t.Fatal(err)
+	}
+	alice := chat.Owner{TenantID: tenant.ID}
+	if err := owner.QueryRow(ctx, `SELECT o.id, u.id FROM organizations o JOIN users u ON u.tenant_id = o.tenant_id WHERE o.tenant_id = $1`, tenant.ID).Scan(&alice.OrganizationID, &alice.UserID); err != nil {
+		t.Fatal(err)
+	}
+	conversation, first, err := store.CreateConversation(ctx, alice, chat.NewConversation{Title: "Regen", Model: "acme/a"}, "Hello")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.RegenerateReply(ctx, alice, conversation.ID, first.ID); !errors.Is(err, chat.ErrReplyInProgress) {
+		t.Fatalf("regenerating a pending reply error = %v", err)
+	}
+	if _, err := store.FinishReply(ctx, alice, conversation.ID, first.ID, "", chat.Reply{Status: chat.StatusFailed, Failure: chat.FailureUnavailable, Content: "Half"}); err != nil {
+		t.Fatal(err)
+	}
+	regenerated, err := store.RegenerateReply(ctx, alice, conversation.ID, first.ID)
+	if err != nil || regenerated.ID <= first.ID || regenerated.Status != chat.StatusPending || regenerated.Content != "" || regenerated.Failure != chat.FailureNone {
+		t.Fatalf("RegenerateReply() = %+v, %v", regenerated, err)
+	}
+	// The old reply is gone: a generation still holding it cannot finish it.
+	if _, err := store.FinishReply(ctx, alice, conversation.ID, first.ID, "", chat.Reply{Status: chat.StatusComplete, Content: "Stale"}); !errors.Is(err, chat.ErrNotFound) {
+		t.Fatalf("finishing the replaced reply error = %v", err)
+	}
+	if _, messages, _ := store.Conversation(ctx, alice, conversation.ID); len(messages) != 2 || messages[1].ID != regenerated.ID {
+		t.Fatalf("messages after regenerate = %+v", messages)
+	}
+	if _, err := store.FinishReply(ctx, alice, conversation.ID, regenerated.ID, "", chat.Reply{Status: chat.StatusComplete, Content: "Done"}); err != nil {
+		t.Fatal(err)
+	}
+	second, err := store.SubmitMessage(ctx, alice, conversation.ID, "Again")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.FinishReply(ctx, alice, conversation.ID, second.ID, "", chat.Reply{Status: chat.StatusComplete, Content: "Later"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.RegenerateReply(ctx, alice, conversation.ID, first.ID); !errors.Is(err, chat.ErrNotLatestReply) {
+		t.Fatalf("regenerating an older reply error = %v", err)
+	}
+	if _, err := store.RegenerateReply(ctx, alice, conversation.ID, second.ID-1); !errors.Is(err, chat.ErrNotLatestReply) {
+		t.Fatalf("regenerating a member message error = %v", err)
+	}
+	stranger := chat.Owner{TenantID: alice.TenantID, OrganizationID: alice.OrganizationID, UserID: "70000000-0000-0000-0000-000000000077"}
+	if _, err := store.RegenerateReply(ctx, stranger, conversation.ID, second.ID); !errors.Is(err, chat.ErrNotFound) {
+		t.Fatalf("stranger regenerate error = %v", err)
+	}
+}

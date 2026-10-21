@@ -75,7 +75,10 @@ templ chatUnavailable(problem chatProblem) {
 }
 
 templ conversationPage(state conversationState) {
-	@layout(state.Conversation.Title + " - " + state.Organization.Name) {
+	{{ _, pending := state.pendingReply() }}
+	// A refusal or a Stop keeps the draft in the page, which a refresh would
+	// lose, as it would the refusal.
+	@pageLayout(state.Conversation.Title+" - "+state.Organization.Name, pending && state.Draft == "" && state.FieldError == "") {
 		@conversationMain(state)
 	}
 }
@@ -83,7 +86,6 @@ templ conversationPage(state conversationState) {
 templ conversationMain(state conversationState) {
 	<title>{ appcomponents.PageTitle(ctx, state.Conversation.Title+" - "+state.Organization.Name) }</title>
 	{{ label := appcomponents.ModelLabel(state.Conversation.Model, state.Models) }}
-	{{ _, pending := state.pendingReply() }}
 	@chatFrame(state.Shell, state.Conversation.Title, label) {
 		if state.modelUnavailable() {
 			<div role="status" class="flex flex-none flex-wrap items-center gap-x-3.5 gap-y-2 border-b border-border bg-warning-soft px-[clamp(12px,3vw,24px)] py-2.5 text-foreground">
@@ -97,14 +99,7 @@ templ conversationMain(state conversationState) {
 				return replyPath(state.Organization.Slug, state.Conversation.ID, id)
 			})
 		</div>
-		@appcomponents.ChatComposer(appcomponents.Composer{
-			Action:     conversationPath(state.Organization.Slug, state.Conversation.ID) + "/messages",
-			Draft:      state.Draft,
-			FieldError: state.FieldError,
-			ModelLabel: label,
-			Disabled:   state.modelUnavailable() || pending,
-			Help:       chatComposerHelp(false, state.modelUnavailable(), pending),
-		})
+		@appcomponents.ChatComposer(state.composer())
 	}
 }
 
@@ -117,7 +112,7 @@ func chatComposerHelp(noModel, modelGone, pending bool) string {
 	case modelGone:
 		return "Le modèle de cette conversation n'est plus disponible : la saisie est désactivée."
 	case pending:
-		return "Une réponse est en cours : vous pourrez écrire dès qu'elle sera arrivée."
+		return "Une réponse est en cours : arrêtez-la, ou attendez sa fin pour écrire."
 	default:
 		return ""
 	}

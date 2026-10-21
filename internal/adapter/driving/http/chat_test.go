@@ -1,6 +1,7 @@
 package httpadapter
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -11,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -23,8 +25,11 @@ import (
 
 // memoryChatStore keeps the conversation store contract in memory.
 type memoryChatStore struct {
-	// finishErr fails FinishReply, as a database outage would.
+	// claimErr, finishErr and readErr fail ClaimReply, FinishReply and
+	// Conversation, as a database outage would.
+	claimErr      error
 	finishErr     error
+	readErr       error
 	mu            sync.Mutex
 	conversations []*memoryConversation
 	nextID        int64
@@ -35,6 +40,37 @@ type memoryConversation struct {
 	owner        chatdomain.Owner
 	messages     []chatdomain.Message
 	claimed      map[int64]string
+}
+
+func (s *memoryChatStore) pending(conversationID string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, stored := range s.conversations {
+		if stored.conversation.ID == conversationID {
+			return stored.messages[len(stored.messages)-1].Status == chatdomain.StatusPending
+		}
+	}
+	return false
+}
+
+func (s *memoryChatStore) RegenerateReply(_ context.Context, owner chatdomain.Owner, conversationID string, replyID int64) (chatdomain.Message, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	stored, err := s.find(owner, conversationID)
+	if err != nil {
+		return chatdomain.Message{}, err
+	}
+	last := stored.messages[len(stored.messages)-1]
+	switch {
+	case last.Status == chatdomain.StatusPending:
+		return chatdomain.Message{}, chatdomain.ErrReplyInProgress
+	case last.ID != replyID || last.Role != chatdomain.RoleAssistant:
+		return chatdomain.Message{}, chatdomain.ErrNotLatestReply
+	}
+	s.nextID++
+	reply := chatdomain.Message{ID: s.nextID, Role: chatdomain.RoleAssistant, Status: chatdomain.StatusPending}
+	stored.messages[len(stored.messages)-1] = reply
+	return reply, nil
 }
 
 func (s *memoryChatStore) find(owner chatdomain.Owner, id string) (*memoryConversation, error) {
@@ -80,6 +116,9 @@ func (s *memoryChatStore) SubmitMessage(_ context.Context, owner chatdomain.Owne
 func (s *memoryChatStore) ClaimReply(_ context.Context, owner chatdomain.Owner, conversationID string, replyID int64, _ time.Duration) (chatdomain.Conversation, []chatdomain.Message, string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.claimErr != nil {
+		return chatdomain.Conversation{}, nil, "", s.claimErr
+	}
 	stored, err := s.find(owner, conversationID)
 	if err != nil {
 		return chatdomain.Conversation{}, nil, "", err
@@ -123,6 +162,9 @@ func (s *memoryChatStore) FinishReply(_ context.Context, owner chatdomain.Owner,
 func (s *memoryChatStore) Conversation(_ context.Context, owner chatdomain.Owner, conversationID string) (chatdomain.Conversation, []chatdomain.Message, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.readErr != nil {
+		return chatdomain.Conversation{}, nil, s.readErr
+	}
 	stored, err := s.find(owner, conversationID)
 	if err != nil {
 		return chatdomain.Conversation{}, nil, err
@@ -150,35 +192,88 @@ type fakeXolo struct {
 	modelsStatus     int
 	completionStatus int
 	reply            string
-	requests         []string
-	modelLists       int
+	// hold, when set, keeps a completion open after its first fragment.
+	hold       chan struct{}
+	requests   []string
+	modelLists int
+}
+
+// update changes the gateway under its lock, since replies run beside the
+// test.
+func (x *fakeXolo) update(change func(*fakeXolo)) {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	change(x)
+}
+
+func (x *fakeXolo) lastRequest() string {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	return x.requests[len(x.requests)-1]
+}
+
+func (x *fakeXolo) listed() int {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	return x.modelLists
 }
 
 func (x *fakeXolo) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	x.mu.Lock()
-	defer x.mu.Unlock()
 	switch r.URL.Path {
 	case "/api/v1/models":
 		x.modelLists++
-		if x.modelsStatus != 0 {
-			w.WriteHeader(x.modelsStatus)
+		status, models := x.modelsStatus, x.models
+		x.mu.Unlock()
+		if status != 0 {
+			w.WriteHeader(status)
 			return
 		}
-		_, _ = io.WriteString(w, x.models)
+		_, _ = io.WriteString(w, models)
 	case "/api/v1/chat/completions":
 		body, _ := io.ReadAll(r.Body)
 		x.requests = append(x.requests, string(body))
-		if x.completionStatus != 0 {
-			w.WriteHeader(x.completionStatus)
+		status, reply, hold := x.completionStatus, x.reply, x.hold
+		x.mu.Unlock()
+		if status != 0 {
+			w.WriteHeader(status)
 			_, _ = io.WriteString(w, `{"error":{"message":"refused"}}`)
 			return
 		}
-		chunk, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"delta": map[string]string{"content": x.reply}}}})
+		chunk, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"delta": map[string]string{"content": reply}}}})
 		w.Header().Set("Content-Type", "text/event-stream")
-		_, _ = fmt.Fprintf(w, "data: %s\n\ndata: [DONE]\n\n", chunk)
+		_, _ = fmt.Fprintf(w, "data: %s\n\n", chunk)
+		if hold != nil {
+			w.(http.Flusher).Flush()
+			select {
+			case <-hold:
+			case <-r.Context().Done():
+				return
+			}
+		}
+		_, _ = io.WriteString(w, "data: [DONE]\n\n")
 	default:
+		x.mu.Unlock()
 		http.NotFound(w, r)
 	}
+}
+
+// syncBuffer collects the logs that replies write beside the test.
+type syncBuffer struct {
+	mu     sync.Mutex
+	buffer bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buffer.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buffer.String()
 }
 
 const chatModels = `{"data":[
@@ -192,7 +287,7 @@ type chatFixture struct {
 	handler http.Handler
 	xolo    *fakeXolo
 	store   *memoryChatStore
-	logs    *bytes.Buffer
+	logs    *syncBuffer
 }
 
 func newChatFixture(t *testing.T) chatFixture {
@@ -200,15 +295,17 @@ func newChatFixture(t *testing.T) chatFixture {
 	gateway := &fakeXolo{models: chatModels, reply: "Bonjour, que puis-je faire ?"}
 	server := httptest.NewServer(gateway)
 	t.Cleanup(server.Close)
-	logs := &bytes.Buffer{}
+	logs := &syncBuffer{}
 	logger := slog.New(slog.NewTextHandler(logs, nil))
 	client := xolo.New(server.URL+"/api/v1", "token", server.Client(), time.Second)
 	store := &memoryChatStore{}
+	chat := chatservice.New(client, client, store, chatservice.Options{DefaultModel: "acme/large", MaxMessageBytes: 1024, Logger: logger})
+	t.Cleanup(func() { _ = chat.Close(context.Background()) })
 	auth, tenancy := defaultFakes()
 	handler := NewHandler(Options{
 		Logger: logger, Readiness: fakeReadiness{}, Auth: auth, Tenancy: tenancy, BaseURL: "http://app.localhost:8080",
 		SessionTTL: time.Hour, AuthRequestTTL: 10 * time.Minute, AuthHandoffTTL: time.Minute, AuthRateLimitPerClient: 30, AuthRateLimitGlobal: 100, Development: true,
-		Chat: chatservice.New(client, client, store, chatservice.Options{DefaultModel: "acme/large", MaxMessageBytes: 1024, Logger: logger}),
+		Chat: chat,
 	})
 	return chatFixture{handler: handler, xolo: gateway, store: store, logs: logs}
 }
@@ -223,7 +320,7 @@ func (f chatFixture) post(t *testing.T, path string, form url.Values) *httptest.
 	return rec
 }
 
-// start begins a conversation and returns its path.
+// start begins a conversation, waits for its reply and returns its path.
 func (f chatFixture) start(t *testing.T, message string) string {
 	t.Helper()
 	rec := f.post(t, "/o/main/chat", url.Values{"model": {"acme/small"}, "message": {message}})
@@ -231,7 +328,20 @@ func (f chatFixture) start(t *testing.T, message string) string {
 	if rec.Code != http.StatusSeeOther || !strings.HasPrefix(location, "/o/main/chat/") {
 		t.Fatalf("start status=%d location=%q body=%s", rec.Code, location, rec.Body.String())
 	}
+	f.settle(t, location)
 	return location
+}
+
+// settle waits until the conversation at path holds no pending reply.
+func (f chatFixture) settle(t *testing.T, path string) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for f.store.pending(strings.TrimPrefix(path, "/o/main/chat/")) {
+		if time.Now().After(deadline) {
+			t.Fatalf("the reply of %s is still pending", path)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
 }
 
 func TestOrganizationHomeLeadsToTheChat(t *testing.T) {
@@ -280,13 +390,14 @@ func TestConversationGetsItsReplyAndKeepsItsHistory(t *testing.T) {
 		refuteContains(t, body, "<b>le</b>", `name="model"`, "Relancer la réponse")
 	}
 
-	f.xolo.reply = "Second"
+	f.xolo.update(func(x *fakeXolo) { x.reply = "Second" })
 	if rec := f.post(t, path+"/messages", url.Values{"message": {"Et ensuite ?"}}); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != path {
 		t.Fatalf("send status=%d location=%q", rec.Code, rec.Header().Get("Location"))
 	}
+	f.settle(t, path)
 	body := pageRequest(t, f.handler, path, false).Body.String()
 	assertContains(t, body, "Et ensuite ?", "Second")
-	last := f.xolo.requests[len(f.xolo.requests)-1]
+	last := f.xolo.lastRequest()
 	for _, want := range []string{`"model":"acme/small"`, `"content":"Bonjour \u003cb\u003ele\u003c/b\u003e monde"`, `"role":"assistant","content":"Bonjour, que puis-je faire ?"`, `"content":"Et ensuite ?"`} {
 		if !strings.Contains(last, want) {
 			t.Errorf("history sent to the gateway misses %s: %s", want, last)
@@ -338,7 +449,7 @@ func TestFailedRepliesExplainTheirKind(t *testing.T) {
 	} {
 		t.Run(want, func(t *testing.T) {
 			f := newChatFixture(t)
-			f.xolo.completionStatus = status
+			f.xolo.update(func(x *fakeXolo) { x.completionStatus = status })
 			path := f.start(t, "Question confidentielle")
 			body := pageRequest(t, f.handler, path, false).Body.String()
 			assertContains(t, body, "Question confidentielle", want, `role="alert"`)
@@ -356,24 +467,24 @@ func TestGatewayTroubleKeepsTheChatReadable(t *testing.T) {
 	f := newChatFixture(t)
 	path := f.start(t, "Bonjour")
 
-	f.xolo.modelsStatus = http.StatusBadGateway
+	f.xolo.update(func(x *fakeXolo) { x.modelsStatus = http.StatusBadGateway })
 	body := pageRequest(t, f.handler, "/o/main/chat", false).Body.String()
 	assertContains(t, body, "Aucun modèle ne peut répondre", "La passerelle de modèles est injoignable.", "Aucun modèle disponible : la saisie est désactivée.", `href="`+path+`"`)
 	if !strings.Contains(body, `<textarea id="composer"`) || !strings.Contains(body, "disabled") {
 		t.Fatal("composer is not disabled")
 	}
 	assertContains(t, pageRequest(t, f.handler, path, false).Body.String(), "Bonjour, que puis-je faire ?")
-	lists := f.xolo.modelLists
+	lists := f.xolo.listed()
 	if rec := f.post(t, "/o/main/chat", url.Values{"model": {"acme/small"}, "message": {"Gardé"}}); rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), ">Gardé</textarea>") || !strings.Contains(rec.Body.String(), "est injoignable") {
 		t.Fatalf("start during an outage status=%d", rec.Code)
 	}
-	if asked := f.xolo.modelLists - lists; asked != 1 {
+	if asked := f.xolo.listed() - lists; asked != 1 {
 		t.Fatalf("a refused start listed the models %d times, want once", asked)
 	}
 
-	f.xolo.modelsStatus = http.StatusUnauthorized
+	f.xolo.update(func(x *fakeXolo) { x.modelsStatus = http.StatusUnauthorized })
 	assertContains(t, pageRequest(t, f.handler, "/o/main/chat", false).Body.String(), "a refusé les identifiants")
-	f.xolo.modelsStatus, f.xolo.models = 0, `{"data":[]}`
+	f.xolo.update(func(x *fakeXolo) { x.modelsStatus, x.models = 0, `{"data":[]}` })
 	assertContains(t, pageRequest(t, f.handler, "/o/main/chat", false).Body.String(), "ne propose aucun modèle")
 	body = pageRequest(t, f.handler, path, false).Body.String()
 	assertContains(t, body, "Le modèle de cette conversation n'est plus disponible.</strong>", "Le modèle de cette conversation n&#39;est plus disponible : la saisie est désactivée.")
@@ -389,18 +500,26 @@ func TestPendingReplyCanBeResumed(t *testing.T) {
 		t.Fatal(err)
 	}
 	full, fragment := pageBodies(t, f.handler, path)
-	resume := fmt.Sprintf(`action="%s/replies/%d/generate"`, path, reply.ID)
+	replyPath := fmt.Sprintf("%s/replies/%d", path, reply.ID)
 	for _, body := range []string{full, fragment} {
-		assertContains(t, body, "Relancer la réponse", resume, "Une réponse est en cours : vous pourrez écrire")
+		assertContains(t, body, `sse-connect="`+replyPath+`/stream"`, `sse-swap="delta"`, `aria-busy="true"`,
+			"<noscript>", "Relancer la réponse", `action="`+replyPath+`/generate"`,
+			`formaction="`+replyPath+`/stop"`, "Arrêter", "Une réponse est en cours : arrêtez-la")
 	}
-	if rec := f.post(t, path+"/messages", url.Values{"message": {"Trop tôt"}}); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), ">Trop tôt</textarea>") {
+	assertContains(t, full, `<noscript><meta http-equiv="refresh" content="3"></noscript>`)
+	refuteContains(t, pageRequest(t, f.handler, "/o/main/chat", false).Body.String(), `http-equiv="refresh"`)
+	rec := f.post(t, path+"/messages", url.Values{"message": {"Trop tôt"}})
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), ">Trop tôt</textarea>") {
 		t.Fatalf("send during a pending reply status=%d", rec.Code)
 	}
-	if rec := f.post(t, fmt.Sprintf("%s/replies/%d/generate", path, reply.ID), nil); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != path {
+	// A refresh would lose the draft the refusal gives back.
+	refuteContains(t, rec.Body.String(), `http-equiv="refresh"`)
+	if rec := f.post(t, replyPath+"/generate", nil); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != path {
 		t.Fatalf("resume status=%d location=%q", rec.Code, rec.Header().Get("Location"))
 	}
+	f.settle(t, path)
 	body := pageRequest(t, f.handler, path, false).Body.String()
-	refuteContains(t, body, "Relancer la réponse")
+	refuteContains(t, body, "Relancer la réponse", "sse-connect", `http-equiv="refresh"`)
 	for _, invalid := range []string{"/replies/0/generate", "/replies/abc/generate", "/replies/999/generate"} {
 		if rec := f.post(t, path+invalid, nil); rec.Code != http.StatusNotFound {
 			t.Errorf("POST %s status=%d", invalid, rec.Code)
@@ -415,6 +534,8 @@ func TestConversationsArePrivate(t *testing.T) {
 	for _, rec := range []*httptest.ResponseRecorder{
 		pageRequest(t, f.handler, path, false),
 		f.post(t, path+"/messages", url.Values{"message": {"x"}}),
+		f.post(t, path+"/replies/2/regenerate", nil),
+		f.post(t, path+"/replies/2/stop", nil),
 		pageRequest(t, f.handler, "/o/main/chat/not-a-conversation", false),
 	} {
 		if rec.Code != http.StatusNotFound {
@@ -422,6 +543,11 @@ func TestConversationsArePrivate(t *testing.T) {
 		}
 	}
 	refuteContains(t, pageRequest(t, f.handler, "/o/main/chat", false).Body.String(), path)
+	// A stream ends with a notice instead, which tells nothing of the
+	// conversation.
+	events := f.streamEvents(t, path+"/replies/2/stream", "done")
+	assertContains(t, events[len(events)-1], "La réponse n'a pas pu être suivie.")
+	refuteContains(t, events[len(events)-1], "Bonjour", `id="composer-form"`)
 }
 
 func TestChatWithoutGatewaySaysSo(t *testing.T) {
@@ -444,19 +570,23 @@ func TestChatWithoutGatewaySaysSo(t *testing.T) {
 // once.
 func TestModelAliasesStayServedButAreOfferedOnce(t *testing.T) {
 	f := newChatFixture(t)
-	f.xolo.models = `{"data":[{"id":"acme/team/default","name":"default"}]}`
+	f.xolo.update(func(x *fakeXolo) { x.models = `{"data":[{"id":"acme/team/default","name":"default"}]}` })
 	rec := f.post(t, "/o/main/chat", url.Values{"model": {"acme/team/default"}, "message": {"Bonjour"}})
 	path := rec.Header().Get("Location")
 	if rec.Code != http.StatusSeeOther {
 		t.Fatalf("start status=%d", rec.Code)
 	}
+	f.settle(t, path)
 
-	f.xolo.models = `{"data":[{"id":"acme/default","name":"default"},{"id":"acme/team/default","name":"default"}]}`
+	f.xolo.update(func(x *fakeXolo) {
+		x.models = `{"data":[{"id":"acme/default","name":"default"},{"id":"acme/team/default","name":"default"}]}`
+	})
 	conversation := pageRequest(t, f.handler, path, false).Body.String()
 	refuteContains(t, conversation, "plus disponible")
 	if rec := f.post(t, path+"/messages", url.Values{"message": {"Encore"}}); rec.Code != http.StatusSeeOther {
 		t.Fatalf("send on an alias status=%d", rec.Code)
 	}
+	f.settle(t, path)
 	picker := pageRequest(t, f.handler, "/o/main/chat", false).Body.String()
 	assertContains(t, picker, `value="acme/default"`)
 	refuteContains(t, picker, `value="acme/team/default"`)
@@ -466,18 +596,498 @@ func TestModelAliasesStayServedButAreOfferedOnce(t *testing.T) {
 }
 
 // The message is stored before the reply: when the reply cannot be stored,
-// the member lands on the conversation, which offers to resume it.
-func TestStoreFailureAfterTheMessageLeadsToTheConversation(t *testing.T) {
+// the conversation shows it pending, with its resume action.
+func TestStoreFailureLeavesTheReplyPending(t *testing.T) {
 	f := newChatFixture(t)
+	f.store.mu.Lock()
 	f.store.finishErr = errors.New("database unavailable")
+	f.store.mu.Unlock()
 	rec := f.post(t, "/o/main/chat", url.Values{"model": {"acme/small"}, "message": {"Gardé"}})
 	path := rec.Header().Get("Location")
 	if rec.Code != http.StatusSeeOther || !strings.HasPrefix(path, "/o/main/chat/") {
 		t.Fatalf("status=%d location=%q", rec.Code, path)
 	}
-	if !strings.Contains(f.logs.String(), "generate reply") || strings.Contains(f.logs.String(), "Gardé") {
+	waitUntil(t, func() bool { return strings.Contains(f.logs.String(), "chat reply generation") })
+	if strings.Contains(f.logs.String(), "Gardé") {
 		t.Fatalf("logs = %s", f.logs.String())
 	}
-	f.store.finishErr = nil
 	assertContains(t, pageRequest(t, f.handler, path, false).Body.String(), "Gardé", "Relancer la réponse")
+}
+
+func waitUntil(t *testing.T, condition func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for !condition() {
+		if time.Now().After(deadline) {
+			t.Fatal("condition not reached")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// streamEvents reads a reply stream through a real connection, as a browser
+// does, until the "done" event, and returns the events in order.
+func (f chatFixture) streamEvents(t *testing.T, path string, until string) []string {
+	t.Helper()
+	server := httptest.NewServer(f.handler)
+	defer server.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, server.URL+path, nil)
+	req.Host = "demo.localhost"
+	req.AddCookie(session())
+	response, err := server.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK || response.Header.Get("Content-Type") != "text/event-stream" || response.Header.Get("Cache-Control") != "no-store" {
+		t.Fatalf("stream status=%d headers=%v", response.StatusCode, response.Header)
+	}
+	var events []string
+	var event strings.Builder
+	scanner := bufio.NewScanner(response.Body)
+	for scanner.Scan() {
+		line := scanner.Text()
+		if line != "" {
+			event.WriteString(line + "\n")
+			continue
+		}
+		events = append(events, event.String())
+		if strings.HasPrefix(event.String(), "event: "+until+"\n") {
+			return events
+		}
+		event.Reset()
+	}
+	t.Fatalf("stream ended before %q: %q", until, events)
+	return nil
+}
+
+func TestReplyStreamsItsFragmentsThenTheFinishedMessage(t *testing.T) {
+	f := newChatFixture(t)
+	hold := make(chan struct{})
+	f.xolo.update(func(x *fakeXolo) { x.reply, x.hold = "**Gras** <script>alert(1)</script>", hold })
+	rec := f.post(t, "/o/main/chat", url.Values{"model": {"acme/small"}, "message": {"Bonjour"}})
+	path := rec.Header().Get("Location")
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("start status=%d", rec.Code)
+	}
+	conversationID := strings.TrimPrefix(path, "/o/main/chat/")
+	f.store.mu.Lock()
+	replyID := f.store.conversations[0].messages[1].ID
+	f.store.mu.Unlock()
+	stream := fmt.Sprintf("/o/main/chat/%s/replies/%d/stream", conversationID, replyID)
+
+	// The first fragment arrives while the reply is still generating.
+	first := f.streamEvents(t, stream, "delta")
+	if want := "event: delta\ndata: <span>**Gras** &lt;script&gt;alert(1)&lt;/script&gt;</span>\n"; first[len(first)-1] != want {
+		t.Fatalf("first event = %q, want %q", first[len(first)-1], want)
+	}
+	close(hold)
+	events := f.streamEvents(t, stream, "done")
+	done := events[len(events)-1]
+	for _, want := range []string{
+		"<strong>Gras</strong>", "&lt;script&gt;alert(1)&lt;/script&gt;", `id="message-`, `aria-busy="false"`, "Régénérer",
+		`id="composer-form"`, `hx-swap-oob="true"`, "Envoyer",
+	} {
+		if !strings.Contains(done, want) {
+			t.Errorf("done event misses %q: %s", want, done)
+		}
+	}
+	if strings.Contains(done, "<script>") {
+		t.Fatalf("done event carries active markup: %s", done)
+	}
+
+	// A finished reply streams its final state at once.
+	if again := f.streamEvents(t, stream, "done"); len(again) != 1 {
+		t.Fatalf("finished reply events = %q", again)
+	}
+}
+
+// A stream that cannot start, for a conversation that is gone or unreadable,
+// still ends with "done": an HTTP error would make the browser reconnect to
+// it in a loop.
+func TestStreamThatCannotStartEndsWithANotice(t *testing.T) {
+	f := newChatFixture(t)
+	path := f.start(t, "Bonjour")
+	conversationID := strings.TrimPrefix(path, "/o/main/chat/")
+	f.store.mu.Lock()
+	replyID := f.store.conversations[0].messages[1].ID
+	f.store.mu.Unlock()
+	for _, stream := range []string{"/o/main/chat/" + conversationID + "/replies/0/stream", fmt.Sprintf("/o/main/chat/missing/replies/%d/stream", replyID)} {
+		events := f.streamEvents(t, stream, "done")
+		assertContains(t, events[len(events)-1], "La réponse n'a pas pu être suivie.")
+		refuteContains(t, events[len(events)-1], `id="composer-form"`)
+	}
+	if strings.Contains(f.logs.String(), "level=ERROR") {
+		t.Fatalf("logs = %s", f.logs.String())
+	}
+
+	f.store.mu.Lock()
+	f.store.readErr = errors.New("database unavailable")
+	f.store.mu.Unlock()
+	events := f.streamEvents(t, fmt.Sprintf("%s/replies/%d/stream", path, replyID), "done")
+	assertContains(t, events[len(events)-1], fmt.Sprintf(`id="message-%d"`, replyID), "La réponse n'a pas pu être suivie.", `href="`+path+`"`)
+	assertContains(t, f.logs.String(), "level=ERROR", "read streamed conversation")
+}
+
+// A reply that is gone before its stream connects, such as one regenerated
+// from another tab, ends the stream with a notice: a plain 404 would make
+// the browser reconnect to it in a loop.
+func TestStreamOfAReplacedReplyEndsWithANotice(t *testing.T) {
+	f := newChatFixture(t)
+	path := f.start(t, "Bonjour")
+	f.store.mu.Lock()
+	replyID := f.store.conversations[0].messages[1].ID
+	f.store.mu.Unlock()
+	if rec := f.post(t, fmt.Sprintf("%s/replies/%d/regenerate", path, replyID), nil); rec.Code != http.StatusSeeOther {
+		t.Fatalf("regenerate status=%d", rec.Code)
+	}
+	f.settle(t, path)
+
+	events := f.streamEvents(t, fmt.Sprintf("%s/replies/%d/stream", path, replyID), "done")
+	if len(events) != 1 {
+		t.Fatalf("events = %q", events)
+	}
+	assertContains(t, events[0], fmt.Sprintf(`id="message-%d"`, replyID), "La réponse n'a pas pu être suivie.", `href="`+path+`"`, `hx-swap-oob="true"`, "data-send")
+	refuteContains(t, events[0], "/stop")
+	if strings.Contains(f.logs.String(), "level=ERROR") {
+		t.Fatalf("logs = %s", f.logs.String())
+	}
+}
+
+// A member who leaves before the first event ends the stream quietly: the
+// cancelled request is no server error.
+func TestStreamLeftBeforeItsFirstEventIsNoError(t *testing.T) {
+	f := newChatFixture(t)
+	hold := make(chan struct{})
+	defer close(hold)
+	f.xolo.update(func(x *fakeXolo) { x.reply, x.hold = "", hold })
+	rec := f.post(t, "/o/main/chat", url.Values{"model": {"acme/small"}, "message": {"Bonjour"}})
+	path := rec.Header().Get("Location")
+	f.store.mu.Lock()
+	replyID := f.store.conversations[0].messages[1].ID
+	f.store.mu.Unlock()
+
+	entered := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		close(entered)
+		f.handler.ServeHTTP(w, r)
+	}))
+	ctx, cancel := context.WithCancel(context.Background())
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("%s%s/replies/%d/stream", server.URL, path, replyID), nil)
+	req.Host = "demo.localhost"
+	req.AddCookie(session())
+	requested := make(chan struct{})
+	go func() {
+		defer close(requested)
+		if response, err := server.Client().Do(req); err == nil {
+			_ = response.Body.Close()
+		}
+	}()
+	<-entered
+	cancel()
+	<-requested
+	// Close waits for the stream handler to return.
+	server.Close()
+	if logs := f.logs.String(); strings.Contains(logs, "level=ERROR") {
+		t.Fatalf("logs = %s", logs)
+	}
+}
+
+func TestStopKeepsThePartialReply(t *testing.T) {
+	f := newChatFixture(t)
+	f.xolo.update(func(x *fakeXolo) { x.reply, x.hold = "Début de réponse", make(chan struct{}) })
+	rec := f.post(t, "/o/main/chat", url.Values{"model": {"acme/small"}, "message": {"Bonjour"}})
+	path := rec.Header().Get("Location")
+	f.store.mu.Lock()
+	replyID := f.store.conversations[0].messages[1].ID
+	f.store.mu.Unlock()
+	f.streamEvents(t, fmt.Sprintf("%s/replies/%d/stream", path, replyID), "delta")
+
+	if rec := f.post(t, fmt.Sprintf("%s/replies/%d/stop", path, replyID), nil); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != path {
+		t.Fatalf("stop status=%d location=%q", rec.Code, rec.Header().Get("Location"))
+	}
+	// Stop returns once the stopped reply is stored.
+	if f.store.pending(strings.TrimPrefix(path, "/o/main/chat/")) {
+		t.Fatal("the reply is still pending after Stop")
+	}
+	assertContains(t, pageRequest(t, f.handler, path, false).Body.String(), "Début de réponse", "Génération interrompue : la réponse est partielle.", "Régénérer")
+}
+
+// A send refused while a reply generates keeps the draft read-only, so Stop
+// posts it and the conversation gives it back, ready to send.
+func TestStopAfterARefusedSendKeepsTheDraft(t *testing.T) {
+	f := newChatFixture(t)
+	path := f.start(t, "Bonjour")
+	hold := make(chan struct{})
+	defer close(hold)
+	f.xolo.update(func(x *fakeXolo) { x.hold = hold })
+	if rec := f.post(t, path+"/messages", url.Values{"message": {"Encore"}}); rec.Code != http.StatusSeeOther {
+		t.Fatalf("send status=%d", rec.Code)
+	}
+	f.store.mu.Lock()
+	replyID := f.store.conversations[0].messages[3].ID
+	f.store.mu.Unlock()
+
+	rec := f.post(t, path+"/messages", url.Values{"message": {"Brouillon gardé"}})
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("refused send status=%d", rec.Code)
+	}
+	readOnly, disabled := regexp.MustCompile(`<textarea[^>]*\sreadonly[\s>]`), regexp.MustCompile(`<textarea[^>]*\sdisabled[\s>]`)
+	if body := rec.Body.String(); !readOnly.MatchString(body) || disabled.MatchString(body) {
+		t.Fatalf("pending composer textarea = %s", regexp.MustCompile(`<textarea[^>]*>`).FindString(body))
+	}
+	assertContains(t, rec.Body.String(), ">Brouillon gardé</textarea>", fmt.Sprintf(`formaction="%s/replies/%d/stop"`, path, replyID))
+
+	rec = f.post(t, fmt.Sprintf("%s/replies/%d/stop", path, replyID), url.Values{"message": {"Brouillon gardé"}})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("stop status=%d location=%q", rec.Code, rec.Header().Get("Location"))
+	}
+	body := rec.Body.String()
+	assertContains(t, body, ">Brouillon gardé</textarea>", "Génération interrompue : la réponse est partielle.", "data-send")
+	refuteContains(t, body, "/stop", `http-equiv="refresh"`)
+	if readOnly.MatchString(body) || disabled.MatchString(body) {
+		t.Fatalf("composer textarea after Stop = %s", regexp.MustCompile(`<textarea[^>]*>`).FindString(body))
+	}
+}
+
+// A Stop that leaves a reply pending, such as one from a stale tab, still
+// gives back its draft, which the refresh of the page without JavaScript
+// would lose.
+func TestStopWithADraftWhileAReplyIsPendingDoesNotRefresh(t *testing.T) {
+	f := newChatFixture(t)
+	path := f.start(t, "Bonjour")
+	hold := make(chan struct{})
+	defer close(hold)
+	f.xolo.update(func(x *fakeXolo) { x.hold = hold })
+	if rec := f.post(t, path+"/messages", url.Values{"message": {"Encore"}}); rec.Code != http.StatusSeeOther {
+		t.Fatalf("send status=%d", rec.Code)
+	}
+	f.store.mu.Lock()
+	finishedID, pendingID := f.store.conversations[0].messages[1].ID, f.store.conversations[0].messages[3].ID
+	f.store.mu.Unlock()
+
+	rec := f.post(t, fmt.Sprintf("%s/replies/%d/stop", path, finishedID), url.Values{"message": {"Brouillon gardé"}})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("stop status=%d", rec.Code)
+	}
+	body := rec.Body.String()
+	assertContains(t, body, ">Brouillon gardé</textarea>", fmt.Sprintf(`formaction="%s/replies/%d/stop"`, path, pendingID))
+	refuteContains(t, body, `http-equiv="refresh"`)
+	if refresh := pageRequest(t, f.handler, path, false).Body.String(); !strings.Contains(refresh, `http-equiv="refresh"`) {
+		t.Fatal("a pending reply without a draft no longer refreshes the page")
+	}
+}
+
+func TestRegenerateReplacesTheLatestReply(t *testing.T) {
+	f := newChatFixture(t)
+	path := f.start(t, "Bonjour")
+	f.store.mu.Lock()
+	replyID := f.store.conversations[0].messages[1].ID
+	f.store.mu.Unlock()
+	body := pageRequest(t, f.handler, path, false).Body.String()
+	assertContains(t, body, fmt.Sprintf(`action="%s/replies/%d/regenerate"`, path, replyID), `data-copy-message`)
+
+	f.xolo.update(func(x *fakeXolo) { x.reply = "Une autre réponse" })
+	if rec := f.post(t, fmt.Sprintf("%s/replies/%d/regenerate", path, replyID), nil); rec.Code != http.StatusSeeOther {
+		t.Fatalf("regenerate status=%d", rec.Code)
+	}
+	f.settle(t, path)
+	body = pageRequest(t, f.handler, path, false).Body.String()
+	assertContains(t, body, "Une autre réponse")
+	refuteContains(t, body, "Bonjour, que puis-je faire ?")
+
+	// An older reply is left as it is.
+	if rec := f.post(t, path+"/messages", url.Values{"message": {"Encore"}}); rec.Code != http.StatusSeeOther {
+		t.Fatalf("send status=%d", rec.Code)
+	}
+	f.settle(t, path)
+	if rec := f.post(t, fmt.Sprintf("%s/replies/%d/regenerate", path, replyID), nil); rec.Code != http.StatusSeeOther {
+		t.Fatalf("stale regenerate status=%d", rec.Code)
+	}
+	assertContains(t, pageRequest(t, f.handler, path, false).Body.String(), "Une autre réponse")
+	if got := strings.Count(pageRequest(t, f.handler, path, false).Body.String(), "/regenerate"); got != 1 {
+		t.Fatalf("regenerate forms = %d, want one for the latest reply", got)
+	}
+}
+
+// Every connection follows the reply from its start: a reconnecting browser
+// gets the whole text again, which chat.js puts in place of what it showed.
+func TestEveryStreamConnectionStartsFromTheBeginning(t *testing.T) {
+	f := newChatFixture(t)
+	hold := make(chan struct{})
+	f.xolo.update(func(x *fakeXolo) { x.reply, x.hold = "Texte complet", hold })
+	rec := f.post(t, "/o/main/chat", url.Values{"model": {"acme/small"}, "message": {"Bonjour"}})
+	path := rec.Header().Get("Location")
+	f.store.mu.Lock()
+	replyID := f.store.conversations[0].messages[1].ID
+	f.store.mu.Unlock()
+	stream := fmt.Sprintf("%s/replies/%d/stream", path, replyID)
+	want := "event: delta\ndata: <span>Texte complet</span>\n"
+	for range 2 {
+		if events := f.streamEvents(t, stream, "delta"); events[len(events)-1] != want {
+			t.Fatalf("events = %q", events)
+		}
+	}
+	close(hold)
+	f.settle(t, path)
+}
+
+// A stream that fails once started still ends with "done", so the browser
+// does not reconnect to the same failure.
+func TestFailedStreamEndsWithANotice(t *testing.T) {
+	f := newChatFixture(t)
+	hold := make(chan struct{})
+	f.xolo.update(func(x *fakeXolo) { x.reply, x.hold = "Début", hold })
+	rec := f.post(t, "/o/main/chat", url.Values{"model": {"acme/small"}, "message": {"Bonjour"}})
+	path := rec.Header().Get("Location")
+	f.store.mu.Lock()
+	replyID := f.store.conversations[0].messages[1].ID
+	f.store.finishErr = errors.New("database unavailable")
+	f.store.mu.Unlock()
+
+	server := httptest.NewServer(f.handler)
+	defer server.Close()
+	req, _ := http.NewRequest(http.MethodGet, fmt.Sprintf("%s%s/replies/%d/stream", server.URL, path, replyID), nil)
+	req.Host = "demo.localhost"
+	req.AddCookie(session())
+	response, err := server.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	reader := bufio.NewReader(response.Body)
+	if line, _ := reader.ReadString('\n'); line != "event: delta\n" {
+		t.Fatalf("first line = %q", line)
+	}
+	close(hold)
+	rest, _ := io.ReadAll(reader)
+	for _, want := range []string{"event: done\n", fmt.Sprintf(`id="message-%d"`, replyID), "La réponse n'a pas pu être suivie.", `href="` + path + `"`, `id="composer-form"`, `hx-swap-oob="true"`} {
+		if !strings.Contains(string(rest), want) {
+			t.Errorf("stream end misses %q: %s", want, rest)
+		}
+	}
+}
+
+// A reply the store cannot claim is never asked of the gateway, and its
+// stream ends with a notice.
+func TestStreamOfAnUnclaimableReplyEndsWithANotice(t *testing.T) {
+	f := newChatFixture(t)
+	f.store.mu.Lock()
+	f.store.claimErr = errors.New("database unavailable")
+	f.store.mu.Unlock()
+	rec := f.post(t, "/o/main/chat", url.Values{"model": {"acme/small"}, "message": {"Bonjour"}})
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("start status=%d", rec.Code)
+	}
+	path := rec.Header().Get("Location")
+	f.store.mu.Lock()
+	replyID := f.store.conversations[0].messages[1].ID
+	f.store.mu.Unlock()
+
+	events := f.streamEvents(t, fmt.Sprintf("%s/replies/%d/stream", path, replyID), "done")
+	assertContains(t, events[len(events)-1], "La réponse n'a pas pu être suivie.", `href="`+path+`"`)
+	f.xolo.mu.Lock()
+	defer f.xolo.mu.Unlock()
+	if len(f.xolo.requests) != 0 {
+		t.Fatalf("the gateway was asked %d times", len(f.xolo.requests))
+	}
+}
+
+// The composer a finished stream swaps in is the conversation's as it now
+// stands, as a reload renders it.
+func TestFinishedStreamSwapsInTheComposerOfTheConversation(t *testing.T) {
+	for name, models := range map[string]string{
+		"model withdrawn": `{"data":[{"id":"acme/large","name":"Large","architecture":{"output_modalities":["text"]}}]}`,
+		"no model":        `{"data":[]}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newChatFixture(t)
+			path := f.start(t, "Bonjour")
+			f.store.mu.Lock()
+			replyID := f.store.conversations[0].messages[1].ID
+			f.store.mu.Unlock()
+			f.xolo.update(func(x *fakeXolo) { x.models = models })
+
+			events := f.streamEvents(t, fmt.Sprintf("%s/replies/%d/stream", path, replyID), "done")
+			done := events[len(events)-1]
+			assertContains(t, done, `hx-swap-oob="true"`, "Le modèle de cette conversation n&#39;est plus disponible : la saisie est désactivée.")
+			if !regexp.MustCompile(`<textarea[^>]*\sdisabled`).MatchString(done) {
+				t.Fatalf("composer takes input: %s", done)
+			}
+		})
+	}
+
+	t.Run("another reply pending", func(t *testing.T) {
+		f := newChatFixture(t)
+		path := f.start(t, "Bonjour")
+		hold := make(chan struct{})
+		f.xolo.update(func(x *fakeXolo) { x.hold = hold })
+		if rec := f.post(t, path+"/messages", url.Values{"message": {"Encore"}}); rec.Code != http.StatusSeeOther {
+			t.Fatalf("send status=%d", rec.Code)
+		}
+		f.store.mu.Lock()
+		replyID, pendingID := f.store.conversations[0].messages[1].ID, f.store.conversations[0].messages[3].ID
+		f.store.mu.Unlock()
+
+		events := f.streamEvents(t, fmt.Sprintf("%s/replies/%d/stream", path, replyID), "done")
+		done := events[len(events)-1]
+		// The newer message and its pending reply follow, and the reply streams
+		// in this tab.
+		assertContains(t, done,
+			fmt.Sprintf(`id="message-%d"`, replyID), "Bonjour, que puis-je faire ?", "Encore",
+			fmt.Sprintf(`id="message-%d"`, pendingID), fmt.Sprintf(`sse-connect="%s/replies/%d/stream"`, path, pendingID),
+			fmt.Sprintf(`formaction="%s/replies/%d/stop"`, path, pendingID), "Une réponse est en cours : arrêtez-la, ou attendez sa fin pour écrire.",
+		)
+		refuteContains(t, done, "/regenerate")
+		close(hold)
+		f.settle(t, path)
+	})
+}
+
+// Beyond the replies a member may generate at once, a new one is refused and
+// the draft is given back.
+func TestRepliesBeyondTheBoundAreRefusedWithTheDraft(t *testing.T) {
+	f := newChatFixture(t)
+	first := f.start(t, "Bonjour")
+	f.store.mu.Lock()
+	firstReply := f.store.conversations[0].messages[1].ID
+	f.store.mu.Unlock()
+	hold := make(chan struct{})
+	f.xolo.update(func(x *fakeXolo) { x.hold = hold })
+	var generating []string
+	for range chatservice.MaxConcurrentReplies {
+		rec := f.post(t, "/o/main/chat", url.Values{"model": {"acme/small"}, "message": {"Encore"}})
+		if rec.Code != http.StatusSeeOther {
+			t.Fatalf("start status=%d", rec.Code)
+		}
+		generating = append(generating, rec.Header().Get("Location"))
+	}
+
+	refused := "Trop de réponses sont en cours de génération."
+	rec := f.post(t, "/o/main/chat", url.Values{"model": {"acme/small"}, "message": {"Brouillon gardé"}})
+	if rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("start status=%d", rec.Code)
+	}
+	assertContains(t, rec.Body.String(), refused, "Brouillon gardé")
+	rec = f.post(t, first+"/messages", url.Values{"message": {"Autre brouillon"}})
+	if rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("send status=%d", rec.Code)
+	}
+	assertContains(t, rec.Body.String(), refused, "Autre brouillon")
+	rec = f.post(t, fmt.Sprintf("%s/replies/%d/regenerate", first, firstReply), nil)
+	if rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("regenerate status=%d", rec.Code)
+	}
+	assertContains(t, rec.Body.String(), refused)
+
+	// A finished reply streams as stored, without a place of its own.
+	events := f.streamEvents(t, fmt.Sprintf("%s/replies/%d/stream", first, firstReply), "done")
+	assertContains(t, events[len(events)-1], fmt.Sprintf(`id="message-%d"`, firstReply), "Bonjour, que puis-je faire ?")
+
+	close(hold)
+	for _, path := range generating {
+		f.settle(t, path)
+	}
 }

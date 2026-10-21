@@ -3,11 +3,10 @@ package service
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
-	"strings"
+	"sync"
 	"time"
 
 	"github.com/beewii/chat/internal/core/chat/domain"
@@ -23,10 +22,17 @@ const (
 	replyLease = ReplyTimeout + time.Minute
 	// finishTimeout bounds storing the final state after the stream ended.
 	finishTimeout = 30 * time.Second
-	// awaitWindow is how long a generation that lost the claim waits for the
-	// winner to finish, which covers a second submission of the same reply.
-	awaitWindow   = 3 * time.Second
-	awaitInterval = 200 * time.Millisecond
+	// claimInterval paces a generation waiting for a reply that another
+	// instance generates, until it finishes or its lease expires.
+	claimInterval = 2 * time.Second
+	// MaxConcurrentReplies bounds the replies one member generates at once in
+	// this process, each holding a goroutine, its text and a gateway call for
+	// up to ReplyTimeout.
+	MaxConcurrentReplies = 4
+	// maxFollowsPerOwner bounds the replies one member follows at once, each
+	// holding a connection for up to ReplyTimeout: four tabs on each reply
+	// generating.
+	maxFollowsPerOwner = 4 * MaxConcurrentReplies
 )
 
 // errReplyTooLarge stops a reply at the stored size limit: the gateway
@@ -45,13 +51,86 @@ type Service struct {
 	completer driven.Completer
 	store     driven.ConversationStore
 	options   Options
+
+	// base outlives requests: replies keep generating for members who left
+	// the page. Close cancels it.
+	base    context.Context
+	closing context.CancelFunc
+	// detached carries the claims and final states, which outlive a Stop and
+	// Close's start; Close cancels it once it stops waiting.
+	detached context.Context
+	abandon  context.CancelFunc
+	running  sync.WaitGroup
+
+	// active holds the replies this process generates, so followers attach
+	// to them and Stop reaches them. generations and follows count the
+	// replies each member generates and follows.
+	mu          sync.Mutex
+	active      map[replyKey]*activeReply
+	generations map[domain.Owner]int
+	follows     map[domain.Owner]int
 }
 
 func New(catalog driven.ModelCatalog, completer driven.Completer, store driven.ConversationStore, options Options) *Service {
 	if options.Logger == nil {
 		options.Logger = slog.Default()
 	}
-	return &Service{catalog: catalog, completer: completer, store: store, options: options}
+	base, closing := context.WithCancel(context.Background())
+	detached, abandon := context.WithCancel(context.Background())
+	return &Service{
+		catalog: catalog, completer: completer, store: store, options: options,
+		base: base, closing: closing, detached: detached, abandon: abandon,
+		active: map[replyKey]*activeReply{}, generations: map[domain.Owner]int{}, follows: map[domain.Owner]int{},
+	}
+}
+
+// Close stops the replies being generated, which end as stopped, and waits
+// until their final state is stored or ctx ends. At ctx's end, the storage
+// still running is cancelled, so no connection outlives Close; a reply left
+// pending then is resumed once its lease expires.
+func (s *Service) Close(ctx context.Context) error {
+	defer s.abandon()
+	// Under mu, no reply starts once closing began, so the wait sees them all.
+	s.mu.Lock()
+	s.closing()
+	s.mu.Unlock()
+	stored := make(chan struct{})
+	go func() {
+		s.running.Wait()
+		close(stored)
+	}()
+	select {
+	case <-stored:
+		return nil
+	case <-ctx.Done():
+		return fmt.Errorf("wait for replies to be stored: %w", ctx.Err())
+	}
+}
+
+// reserve takes one of the MaxConcurrentReplies places of a member before
+// anything is stored, and refuses with domain.ErrTooManyReplies when none is
+// free. The caller hands the place to start, or gives it back with release.
+func (s *Service) reserve(owner domain.Owner) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.generations[owner] >= MaxConcurrentReplies {
+		return domain.ErrTooManyReplies
+	}
+	s.generations[owner]++
+	return nil
+}
+
+func (s *Service) release(owner domain.Owner) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.releaseLocked(owner)
+}
+
+func (s *Service) releaseLocked(owner domain.Owner) {
+	s.generations[owner]--
+	if s.generations[owner] == 0 {
+		delete(s.generations, owner)
+	}
 }
 
 // ModelChoice lists the gateway models and preselects the configured default
@@ -88,7 +167,7 @@ func (s *Service) Conversation(ctx context.Context, owner domain.Owner, conversa
 }
 
 // StartConversation stores the first message, with a model the gateway
-// offers, and a pending reply that GenerateReply produces, which it returns.
+// offers, and a pending reply, which it returns while the reply generates.
 func (s *Service) StartConversation(ctx context.Context, owner domain.Owner, model, content string) (domain.Conversation, domain.Message, error) {
 	content, err := domain.NormalizeMessage(content, s.options.MaxMessageBytes)
 	if err != nil {
@@ -101,106 +180,74 @@ func (s *Service) StartConversation(ctx context.Context, owner domain.Owner, mod
 	if !offers(models, model) {
 		return domain.Conversation{}, domain.Message{}, domain.ErrUnknownModel
 	}
+	if err := s.reserve(owner); err != nil {
+		return domain.Conversation{}, domain.Message{}, err
+	}
 	conversation, reply, err := s.store.CreateConversation(ctx, owner, domain.NewConversation{Title: domain.TitleFrom(content), Model: model}, content)
 	if err != nil {
+		s.release(owner)
 		return domain.Conversation{}, domain.Message{}, fmt.Errorf("create conversation: %w", err)
 	}
+	s.start(owner, conversation.ID, reply.ID, true)
 	return conversation, reply, nil
 }
 
-// SendMessage stores a member message and a pending reply, which it returns.
-// It is refused while the previous reply is pending.
+// SendMessage stores a member message and a pending reply, which it returns
+// while the reply generates. It is refused while the previous reply is
+// pending.
 func (s *Service) SendMessage(ctx context.Context, owner domain.Owner, conversationID, content string) (domain.Message, error) {
 	content, err := domain.NormalizeMessage(content, s.options.MaxMessageBytes)
 	if err != nil {
 		return domain.Message{}, err
 	}
+	if err := s.reserve(owner); err != nil {
+		return domain.Message{}, err
+	}
 	reply, err := s.store.SubmitMessage(ctx, owner, conversationID, content)
 	if err != nil {
+		s.release(owner)
 		return domain.Message{}, fmt.Errorf("submit message: %w", err)
 	}
+	s.start(owner, conversationID, reply.ID, true)
 	return reply, nil
 }
 
-// GenerateReply claims a pending reply, streams it from the gateway through
-// onDelta (which may be nil) and stores its final state. Cancelling ctx or an
-// onDelta error ends the reply as stopped with its partial content. A reply
-// that another generation claimed is awaited briefly and returned as found.
-func (s *Service) GenerateReply(ctx context.Context, owner domain.Owner, conversationID string, replyID int64, onDelta func(string) error) (domain.Message, error) {
-	conversation, messages, token, err := s.store.ClaimReply(ctx, owner, conversationID, replyID, replyLease)
+// RegenerateReply replaces the latest finished reply with a new one, which
+// it returns while it generates for the same history. It fails with domain.ErrNotLatestReply or
+// domain.ErrReplyInProgress.
+func (s *Service) RegenerateReply(ctx context.Context, owner domain.Owner, conversationID string, replyID int64) (domain.Message, error) {
+	if err := s.reserve(owner); err != nil {
+		return domain.Message{}, err
+	}
+	reply, err := s.store.RegenerateReply(ctx, owner, conversationID, replyID)
 	if err != nil {
-		return domain.Message{}, fmt.Errorf("claim reply: %w", err)
+		s.release(owner)
+		return domain.Message{}, fmt.Errorf("regenerate reply: %w", err)
 	}
-	if token == "" {
-		return s.awaitReply(ctx, owner, conversationID, replyID, messages)
-	}
-
-	streamCtx, cancel := context.WithTimeout(ctx, ReplyTimeout)
-	defer cancel()
-	var content strings.Builder
-	var deliveryErr error
-	err = s.completer.Stream(streamCtx, conversation.Model, domain.History(before(messages, replyID)), func(delta string) error {
-		// The store cannot keep NUL, so a reply carrying one is stored
-		// without it.
-		delta = strings.ReplaceAll(delta, "\x00", "")
-		if content.Len()+len(delta) > domain.MaxReplyBytes {
-			return errReplyTooLarge
-		}
-		content.WriteString(delta)
-		if onDelta != nil {
-			deliveryErr = onDelta(delta)
-		}
-		return deliveryErr
-	})
-
-	reply := domain.Reply{Status: domain.StatusComplete, Content: strings.TrimSpace(content.String())}
-	switch {
-	case err == nil && reply.Content != "":
-	case err != nil && (ctx.Err() != nil || deliveryErr != nil || errors.Is(err, errReplyTooLarge)):
-		reply = domain.Reply{Status: domain.StatusStopped, Content: content.String()}
-	default:
-		if err == nil {
-			err = fmt.Errorf("%w: empty reply", domain.ErrGatewayUnavailable)
-		}
-		s.options.Logger.WarnContext(ctx, "chat reply failed", "conversation_id", conversation.ID, "model", conversation.Model, "error", err)
-		reply = domain.Reply{Status: domain.StatusFailed, Failure: domain.FailureFor(err), Content: content.String()}
-	}
-
-	// The caller may be gone; the final state is stored regardless.
-	finishCtx, cancelFinish := context.WithTimeout(context.WithoutCancel(ctx), finishTimeout)
-	defer cancelFinish()
-	final, err := s.store.FinishReply(finishCtx, owner, conversationID, replyID, token, reply)
-	if err != nil {
-		return domain.Message{}, fmt.Errorf("finish reply: %w", err)
-	}
-	return final, nil
+	s.start(owner, conversationID, reply.ID, true)
+	return reply, nil
 }
 
-func (s *Service) awaitReply(ctx context.Context, owner domain.Owner, conversationID string, replyID int64, messages []domain.Message) (domain.Message, error) {
-	deadline := time.NewTimer(awaitWindow)
-	defer deadline.Stop()
-	ticker := time.NewTicker(awaitInterval)
-	defer ticker.Stop()
-	for {
-		index := slices.IndexFunc(messages, func(message domain.Message) bool { return message.ID == replyID })
-		if index < 0 {
-			return domain.Message{}, domain.ErrNotFound
-		}
-		if reply := messages[index]; reply.Status != domain.StatusPending {
-			return reply, nil
-		}
-		select {
-		case <-ctx.Done():
-			return messages[index], nil
-		case <-deadline.C:
-			return messages[index], nil
-		case <-ticker.C:
-		}
-		var err error
-		if _, messages, err = s.store.Conversation(ctx, owner, conversationID); err != nil {
-			return domain.Message{}, fmt.Errorf("read conversation: %w", err)
-		}
+// ResumeReply generates a pending reply whose generation vanished, such as
+// after a restart. A reply generating here or elsewhere is left to finish,
+// and a finished one is left as is.
+func (s *Service) ResumeReply(ctx context.Context, owner domain.Owner, conversationID string, replyID int64) error {
+	_, messages, err := s.store.Conversation(ctx, owner, conversationID)
+	if err != nil {
+		return fmt.Errorf("read conversation: %w", err)
 	}
+	reply, ok := find(messages, replyID)
+	if !ok || reply.Role != domain.RoleAssistant {
+		return domain.ErrNotFound
+	}
+	if reply.Status != domain.StatusPending {
+		return nil
+	}
+	if err := s.reserve(owner); err != nil {
+		return err
+	}
+	s.start(owner, conversationID, replyID, true)
+	return nil
 }
 
 // before returns the messages that precede id, the history a reply answers.
@@ -209,6 +256,13 @@ func before(messages []domain.Message, id int64) []domain.Message {
 		return messages[:index]
 	}
 	return messages
+}
+
+func find(messages []domain.Message, id int64) (domain.Message, bool) {
+	if index := slices.IndexFunc(messages, func(message domain.Message) bool { return message.ID == id }); index >= 0 {
+		return messages[index], true
+	}
+	return domain.Message{}, false
 }
 
 func offers(models []domain.Model, id string) bool {

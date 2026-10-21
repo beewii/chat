@@ -15,6 +15,14 @@ import (
 )
 
 templ layout(title string) {
+	@pageLayout(title, false) {
+		{ children... }
+	}
+}
+
+// pageLayout is the shared document. refresh reloads the page every few
+// seconds without JavaScript, while something it shows is still in progress.
+templ pageLayout(title string, refresh bool) {
 	<!DOCTYPE html>
 	<html lang="fr">
 		<head>
@@ -28,6 +36,9 @@ templ layout(title string) {
 			<meta name="htmx-config" content='{"includeIndicatorStyles":false,"attributesToSettle":["class","width","height"],"historyCacheSize":0,"refreshOnHistoryMiss":true}'/>
 			{{ brand := appcomponents.BrandFrom(ctx) }}
 			<title>{ appcomponents.PageTitle(ctx, title) }</title>
+			if refresh {
+				<noscript><meta http-equiv="refresh" content="3"/></noscript>
+			}
 			if brand.FaviconURL != "" {
 				<link rel="icon" href={ brand.FaviconURL }/>
 			}
@@ -38,7 +49,9 @@ templ layout(title string) {
 				<link rel="stylesheet" href={ brand.StylesheetURL }/>
 			}
 			<script defer src="/assets/vendor/htmx.min.js"></script>
+			<script defer src="/assets/vendor/htmx-ext-sse.min.js"></script>
 			<script defer src="/assets/js/shell.js"></script>
+			<script defer src="/assets/js/chat.js"></script>
 			@ui.Scripts()
 		</head>
 		<body hx-boost="true">

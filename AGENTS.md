@@ -2,7 +2,7 @@
 
 ## Project and source routing
 
-This repository is Beewii Chat, a self-hostable, brandable, server-first chat client for the language models served by the Xolo gateway. It uses Go 1.27.1, PostgreSQL, Cobra, templ, HTMX, and Tailwind CSS.
+This repository is Beewii Chat, a self-hostable, brandable, server-first chat client for the language models served by the Xolo gateway. It uses Go 1.27.3, PostgreSQL, Cobra, templ, HTMX, and Tailwind CSS.
 
 - Read `docs/vision.md` before any feature work: it states the intent, invariants, and non-goals every change must respect. `docs/roadmap.md` holds the planned slices. `../demo/chat-demo` is the reference implementation; port its product code, never its demo stack.
 - Read `README.md` for setup, commands, structure, and runtime behavior.
@@ -27,7 +27,7 @@ This repository is Beewii Chat, a self-hostable, brandable, server-first chat cl
 
 ## Generated files
 
-Do not manually edit templ-generated `*_templ.go` files, compiled `assets/css/output.css`, vendored `assets/vendor/htmx.min.js` and `assets/vendor/fonts/`, the shadcn-templ bundle `assets/js/ui/` and `internal/adapter/driving/http/ui/scripts_bundle.go`, or the shadcn-templ stylesheets `assets/css/tw-animate.css` and `assets/css/shadcn-tailwind.css`. Edit the source and regenerate with repository commands.
+Do not manually edit templ-generated `*_templ.go` files, compiled `assets/css/output.css`, vendored `assets/vendor/htmx.min.js`, `assets/vendor/htmx-ext-sse.min.js` and `assets/vendor/fonts/`, the shadcn-templ bundle `assets/js/ui/` and `internal/adapter/driving/http/ui/scripts_bundle.go`, or the shadcn-templ stylesheets `assets/css/tw-animate.css` and `assets/css/shadcn-tailwind.css`. Edit the source and regenerate with repository commands.
 
 ## shadcn-templ components
 

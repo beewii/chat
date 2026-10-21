@@ -141,6 +141,42 @@ func (s *ChatStore) FinishReply(ctx context.Context, owner domain.Owner, convers
 	return finished, nil
 }
 
+func (s *ChatStore) RegenerateReply(ctx context.Context, owner domain.Owner, conversationID string, replyID int64) (domain.Message, error) {
+	var reply domain.Message
+	err := withTenant(ctx, s.pool, owner.TenantID, func(tx pgx.Tx) error {
+		if err := lockConversation(ctx, tx, owner, conversationID, nil); err != nil {
+			return err
+		}
+		var lastID int64
+		var lastRole domain.Role
+		var lastStatus domain.MessageStatus
+		if err := tx.QueryRow(ctx, `
+			SELECT id, role, status FROM chat_messages
+			WHERE tenant_id = $1 AND conversation_id = $2 ORDER BY id DESC LIMIT 1`,
+			owner.TenantID, conversationID).Scan(&lastID, &lastRole, &lastStatus); err != nil {
+			return err
+		}
+		switch {
+		case lastStatus == domain.StatusPending:
+			return domain.ErrReplyInProgress
+		case lastID != replyID || lastRole != domain.RoleAssistant:
+			return domain.ErrNotLatestReply
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM chat_messages WHERE tenant_id = $1 AND conversation_id = $2 AND id = $3`,
+			owner.TenantID, conversationID, replyID); err != nil {
+			return err
+		}
+		return scanMessage(tx.QueryRow(ctx, `
+			INSERT INTO chat_messages (tenant_id, conversation_id, role, status, content)
+			VALUES ($1, $2, 'assistant', 'pending', '')
+			RETURNING `+messageColumns, owner.TenantID, conversationID), &reply)
+	})
+	if err != nil {
+		return domain.Message{}, chatError("regenerate reply", err)
+	}
+	return reply, nil
+}
+
 func (s *ChatStore) Conversation(ctx context.Context, owner domain.Owner, conversationID string) (domain.Conversation, []domain.Message, error) {
 	var conversation domain.Conversation
 	var messages []domain.Message
@@ -262,6 +298,8 @@ func chatError(operation string, err error) error {
 		return domain.ErrNotFound
 	case errors.Is(err, domain.ErrReplyInProgress), pgCode(err, "23505"):
 		return domain.ErrReplyInProgress
+	case errors.Is(err, domain.ErrNotLatestReply):
+		return domain.ErrNotLatestReply
 	default:
 		return fmt.Errorf("%s: %w", operation, err)
 	}

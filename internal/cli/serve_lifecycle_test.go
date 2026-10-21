@@ -45,7 +45,7 @@ func TestRunServersStopsPeerAfterUnexpectedFailure(t *testing.T) {
 	failed := newBlockingListener(sentinel)
 	peer := newBlockingListener(nil)
 	servers := []runningServer{{name: "public", server: &http.Server{}, listener: failed}, {name: "provisioning", server: &http.Server{}, listener: peer}}
-	err := runServers(context.Background(), slog.New(slog.NewTextHandler(io.Discard, nil)), time.Second, servers)
+	err := runServers(context.Background(), slog.New(slog.NewTextHandler(io.Discard, nil)), time.Second, servers, nil)
 	if err == nil || !strings.Contains(err.Error(), "public") {
 		t.Fatalf("error=%v", err)
 	}
@@ -60,7 +60,7 @@ func TestRunServersGracefullyStopsAllOnCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	first, second := newBlockingListener(nil), newBlockingListener(nil)
-	err := runServers(ctx, slog.New(slog.NewTextHandler(io.Discard, nil)), time.Second, []runningServer{{name: "public", server: &http.Server{}, listener: first}, {name: "provisioning", server: &http.Server{}, listener: second}})
+	err := runServers(ctx, slog.New(slog.NewTextHandler(io.Discard, nil)), time.Second, []runningServer{{name: "public", server: &http.Server{}, listener: first}, {name: "provisioning", server: &http.Server{}, listener: second}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,6 +70,29 @@ func TestRunServersGracefullyStopsAllOnCancellation(t *testing.T) {
 		default:
 			t.Fatal("listener remained open")
 		}
+	}
+}
+
+// The drain runs once the servers stopped, within the shutdown timeout, and
+// a drain that outlasts it fails the shutdown.
+func TestRunServersDrainsWithinTheShutdownTimeout(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	listener := newBlockingListener(nil)
+	err := runServers(ctx, slog.New(slog.NewTextHandler(io.Discard, nil)), 50*time.Millisecond, []runningServer{{name: "public", server: &http.Server{}, listener: listener}}, func(ctx context.Context) error {
+		select {
+		case <-listener.closed:
+		default:
+			t.Error("drain ran before the servers stopped")
+		}
+		if _, ok := ctx.Deadline(); !ok {
+			t.Error("drain has no deadline")
+		}
+		<-ctx.Done()
+		return ctx.Err()
+	})
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("error=%v", err)
 	}
 }
 

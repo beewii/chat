@@ -1,0 +1,104 @@
+package components
+
+import (
+	"regexp"
+	"strings"
+	"testing"
+)
+
+// activeMarkup matches real elements or attributes that could run code, load
+// content or restyle the page. Escaped text such as &lt;img&gt; does not match.
+var activeMarkup = regexp.MustCompile(`<(script|img|iframe|style|div|input|object|embed|form)\b|<[a-z][^>]*\s(on[a-z]+|style|src)=|href="(javascript|data|vbscript):`)
+
+func TestRenderMarkdownFormatsCommonBlocks(t *testing.T) {
+	source := "# Title\n\nSome **bold**, *italic* and ~~gone~~ text\nwith a hard break.\n\n" +
+		"- one\n- two\n\n3. three\n4. four\n\n> quoted\n\n" +
+		"```go\nfmt.Println(\"<hi>\")\n```\n\n" +
+		"| Left | Right |\n|:-----|------:|\n| a | b |\n\n" +
+		"See https://example.com and [docs](https://example.com/docs)."
+	got := RenderMarkdown(source)
+	for _, want := range []string{
+		"<h1>Title</h1>", "<strong>bold</strong>", "<em>italic</em>", "<del>gone</del>", "text<br/>",
+		"<ul>", "<li>one</li>", `<ol start="3">`, "<blockquote>",
+		`<figure class="m-0 overflow-hidden rounded-[8px] border border-border bg-muted" data-code-block="">`,
+		`<span class="flex-1 font-mono">go</span>`, `aria-label="Copier le code go" data-copy-code="" hidden=""`,
+		`<pre tabindex="0" aria-label="Code go"><code class="language-go">fmt.Println(&#34;&lt;hi&gt;&#34;)`,
+		`<div role="region" aria-label="Tableau, défilable horizontalement" tabindex="0" class="overflow-x-auto rounded-[8px] border border-border" data-table-block=""><table>`,
+		`<th align="left">Left</th>`, `<td align="right">b</td>`,
+		`<a href="https://example.com" rel="nofollow noreferrer noopener" target="_blank">https://example.com</a>`,
+		`<a href="https://example.com/docs" rel="nofollow noreferrer noopener" target="_blank">docs</a>`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("rendered Markdown misses %q in:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "style=") {
+		t.Error("rendered Markdown carries an inline style the CSP would refuse")
+	}
+}
+
+func TestRenderMarkdownNeutralizesActiveContent(t *testing.T) {
+	for _, source := range []string{
+		"<script>alert(1)</script>",
+		"<img src=x onerror=alert(1)>",
+		"[click](javascript:alert(1))",
+		"[data](data:text/html;base64,PHNjcmlwdD4=)",
+		"![tracker](https://evil.example/pixel.png)",
+		`<a href="https://example.com" onclick="alert(1)">x</a>`,
+		"<iframe src=\"https://evil.example\"></iframe>",
+		"```\n</code></pre><script>alert(1)</script>\n```",
+		"<style>body{display:none}</style>",
+		"`code` <div class=\"x\" style=\"color:red\">raw</div>",
+	} {
+		got := strings.ToLower(RenderMarkdown(source))
+		if activeMarkup.MatchString(got) {
+			t.Errorf("Markdown %q rendered active markup: %q", source, got)
+		}
+	}
+}
+
+// fuzzActiveMarkup is activeMarkup without div, which the trusted table
+// frame uses; copyIcon is the icon of the trusted copy button.
+var (
+	copyIcon         = regexp.MustCompile(`(?s)<svg[^>]*class="lucide lucide-copy"[^>]*>.*?</svg>`)
+	fuzzActiveMarkup = regexp.MustCompile(`<(script|img|iframe|style|input|object|embed|form|svg|math|link|meta|base)\b|<[a-z][^>]*\s(on[a-z]+|style|src|srcdoc|formaction)=|href="\s*(javascript|data|vbscript):`)
+)
+
+// FuzzRenderMarkdown checks that no model reply renders active markup,
+// whatever goldmark, the sanitizer policy or the frames become.
+func FuzzRenderMarkdown(f *testing.F) {
+	for _, seed := range []string{
+		"# Title\n\n**bold** [docs](https://example.com)",
+		"```go\nfmt.Println(\"<hi>\")\n```",
+		"| a | b |\n|---|---|\n| <script>x</script> | `<img src=x onerror=alert(1)>` |",
+		"<script>alert(1)</script>",
+		"<img src=x onerror=alert(1)>",
+		"[click](javascript:alert(1))",
+		"[click](JaVaScRiPt&#58;alert(1))",
+		"<a href=\"https://example.com\" onclick=\"alert(1)\">x</a>",
+		"```\n</code></pre><script>alert(1)</script>\n```",
+		"<svg onload=alert(1)>",
+		"<iframe srcdoc=\"<script>alert(1)</script>\"></iframe>",
+	} {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, source string) {
+		if got := copyIcon.ReplaceAllString(strings.ToLower(RenderMarkdown(source)), ""); fuzzActiveMarkup.MatchString(got) {
+			t.Errorf("Markdown %q rendered active markup: %q", source, got)
+		}
+	})
+}
+
+func TestRenderMarkdownShowsHTMLAsText(t *testing.T) {
+	tests := map[string]string{
+		"Use the <div> element.":                 "Use the &lt;div&gt; element.",
+		"<script>alert(1)</script>":              "&lt;script&gt;alert(1)&lt;/script&gt;",
+		"<table>\n<tr><td>x</td></tr>\n</table>": "&lt;table&gt;",
+		"`<b>` in code":                          "<code>&lt;b&gt;</code> in code",
+	}
+	for source, want := range tests {
+		if got := RenderMarkdown(source); !strings.Contains(got, want) {
+			t.Errorf("RenderMarkdown(%q) = %q, want it to contain %q", source, got, want)
+		}
+	}
+}

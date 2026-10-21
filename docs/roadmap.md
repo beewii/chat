@@ -1,6 +1,6 @@
 # Roadmap: the production chat by functional slice
 
-Status: plan, 2026-10-20. Slices 0 to 3 are implemented.
+Status: plan, 2026-10-20. Slices 0 to 4 are implemented.
 
 This plan brings the chat capabilities of [Vision](vision.md) into this
 repository. `../demo/chat-demo` (`internal/core/chat/doc.go`,
@@ -224,6 +224,20 @@ one regenerated, and render as sanitized Markdown.
   since slice 3 holds the POST for the whole generation, longer than common
   reverse proxy timeouts.
 - Check: stream, stop, cancel and regenerate tests; CSP unchanged.
+- Differences from the plan: the reply generates in the core, in the
+  background, whether or not anyone follows it; the stream follows it instead
+  of driving it, so closing the page no longer stops a reply, and several
+  tabs of the same member follow one reply, up to 16 followed replies per
+  member. Stop is a form post. A stream
+  reconnection replays the text from its start, in place of the text shown.
+  Regenerate replaces the reply with a new one, with its own ID, so a
+  generation still holding the old reply cannot finish it. Another instance's reply is awaited without its fragments, and
+  Stop reaches only the instance that generates it. Without JavaScript the
+  page refreshes every three seconds while a reply is pending. Failed replies
+  invite to regenerate, which replaces the send-again advice of slice 3.
+  Concurrent generations are bounded to one per conversation and four per
+  member in each instance; quotas and rate limits stay the gateway's. At
+  shutdown, replies are stored within the shutdown timeout.
 
 ## Slice 5: history (1.5 days)
 

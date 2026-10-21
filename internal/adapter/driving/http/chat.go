@@ -11,14 +11,16 @@ import (
 
 	appcomponents "github.com/beewii/chat/internal/adapter/driving/http/components"
 	chatdomain "github.com/beewii/chat/internal/core/chat/domain"
-	chatservice "github.com/beewii/chat/internal/core/chat/service"
 	tenantdomain "github.com/beewii/chat/internal/core/tenancy/domain"
 )
 
-// chatReplyWriteWindow outlasts the reply timeout: the request that sends a
-// message holds its response until the reply is stored, longer than the
-// server-wide WriteTimeout allows.
-const chatReplyWriteWindow = chatservice.ReplyTimeout + time.Minute
+// chatStreamWriteWindow is renewed before every event of a reply stream,
+// whose response outlives the server-wide WriteTimeout.
+const chatStreamWriteWindow = time.Minute
+
+// chatStreamHeartbeat keeps proxies from closing a stream while the model
+// thinks without writing.
+const chatStreamHeartbeat = 15 * time.Second
 
 type chatService interface {
 	ModelChoice(context.Context) (chatdomain.ModelChoice, error)
@@ -26,7 +28,10 @@ type chatService interface {
 	Conversation(context.Context, chatdomain.Owner, string) (chatdomain.Conversation, []chatdomain.Message, error)
 	StartConversation(ctx context.Context, owner chatdomain.Owner, model, content string) (chatdomain.Conversation, chatdomain.Message, error)
 	SendMessage(ctx context.Context, owner chatdomain.Owner, conversationID, content string) (chatdomain.Message, error)
-	GenerateReply(ctx context.Context, owner chatdomain.Owner, conversationID string, replyID int64, onDelta func(string) error) (chatdomain.Message, error)
+	FollowReply(ctx context.Context, owner chatdomain.Owner, conversationID string, replyID int64, onDelta func(string) error) (chatdomain.Message, error)
+	ResumeReply(ctx context.Context, owner chatdomain.Owner, conversationID string, replyID int64) error
+	RegenerateReply(ctx context.Context, owner chatdomain.Owner, conversationID string, replyID int64) (chatdomain.Message, error)
+	Stop(ctx context.Context, owner chatdomain.Owner, conversationID string, replyID int64) error
 }
 
 // chatProblem explains why no model can answer.
@@ -49,7 +54,10 @@ func (h *handler) registerChatRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /o/{organizationSlug}/chat", chat(h.startChat))
 	mux.HandleFunc("GET /o/{organizationSlug}/chat/{conversationID}", chat(h.conversation))
 	mux.HandleFunc("POST /o/{organizationSlug}/chat/{conversationID}/messages", chat(h.sendChatMessage))
+	mux.HandleFunc("GET /o/{organizationSlug}/chat/{conversationID}/replies/{replyID}/stream", chat(h.streamReply))
 	mux.HandleFunc("POST /o/{organizationSlug}/chat/{conversationID}/replies/{replyID}/generate", chat(h.resumeReply))
+	mux.HandleFunc("POST /o/{organizationSlug}/chat/{conversationID}/replies/{replyID}/regenerate", chat(h.regenerateReply))
+	mux.HandleFunc("POST /o/{organizationSlug}/chat/{conversationID}/replies/{replyID}/stop", chat(h.stopReply))
 }
 
 // composerState is the composer of a page: a draft kept after a refusal and
@@ -90,6 +98,38 @@ func (s conversationState) pendingReply() (chatdomain.Message, bool) {
 		return s.Messages[len(s.Messages)-1], true
 	}
 	return chatdomain.Message{}, false
+}
+
+// composer refuses input while a reply is pending, offering to stop it, and
+// once the model is gone.
+func (s conversationState) composer() appcomponents.Composer {
+	reply, pending := s.pendingReply()
+	composer := appcomponents.Composer{
+		Action:     conversationPath(s.Organization.Slug, s.Conversation.ID) + "/messages",
+		Draft:      s.Draft,
+		FieldError: s.FieldError,
+		ModelLabel: appcomponents.ModelLabel(s.Conversation.Model, s.Models),
+		Disabled:   s.modelUnavailable() || pending,
+		Help:       chatComposerHelp(false, s.modelUnavailable(), pending),
+	}
+	if pending {
+		composer.StopPath = replyPath(s.Organization.Slug, s.Conversation.ID, reply.ID)
+	}
+	return composer
+}
+
+// servedModels are the models the gateway serves, nil when it could not be
+// asked. Serving none is an empty list, so the conversation's model is gone.
+func (h *handler) servedModels(ctx context.Context) []chatdomain.Model {
+	switch choice, err := h.chat.ModelChoice(ctx); {
+	case err == nil:
+		return choice.Models
+	case errors.Is(err, chatdomain.ErrNoModels):
+		return []chatdomain.Model{}
+	default:
+		h.logger.WarnContext(ctx, "list chat models", "error", err)
+		return nil
+	}
 }
 
 func (h *handler) newChat(w http.ResponseWriter, r *http.Request) {
@@ -135,15 +175,17 @@ func (h *handler) startChat(w http.ResponseWriter, r *http.Request) {
 	refused := func(status int, fieldError string, problem chatProblem) {
 		h.renderNewChat(w, r, status, chatState{composerState: composerState{Draft: message, FieldError: fieldError}, Choice: chatdomain.ModelChoice{Selected: model}, Problem: problem})
 	}
-	conversation, reply, err := h.chat.StartConversation(r.Context(), chatOwner(r), model, message)
+	conversation, _, err := h.chat.StartConversation(r.Context(), chatOwner(r), model, message)
 	var validation *chatdomain.ValidationError
 	switch {
 	case err == nil:
-		h.replyThenRedirect(w, r, conversation.ID, reply)
+		h.redirectToConversation(w, r, conversation.ID)
 	case errors.As(err, &validation):
 		refused(http.StatusUnprocessableEntity, messageError(validation), chatProblemNone)
 	case errors.Is(err, chatdomain.ErrUnknownModel):
 		refused(http.StatusUnprocessableEntity, "Choisissez un modèle proposé par la passerelle.", chatProblemNone)
+	case errors.Is(err, chatdomain.ErrTooManyReplies):
+		refused(http.StatusTooManyRequests, tooManyReplies, chatProblemNone)
 	case chatdomain.IsGatewayFailure(err):
 		h.logger.WarnContext(r.Context(), "start conversation", "error", err)
 		refused(http.StatusServiceUnavailable, "", chatProblemFor(err))
@@ -171,14 +213,7 @@ func (h *handler) renderConversation(w http.ResponseWriter, r *http.Request, sta
 	state.Shell.ActiveConversation = conversationPath(access.Organization.Slug, conversation.ID)
 	// The served models only name the model and mark one that is gone; the
 	// conversation stays readable when the gateway cannot list them.
-	switch choice, err := h.chat.ModelChoice(r.Context()); {
-	case err == nil:
-		state.Models = choice.Models
-	case errors.Is(err, chatdomain.ErrNoModels):
-		state.Models = []chatdomain.Model{}
-	default:
-		h.logger.WarnContext(r.Context(), "list chat models", "error", err)
-	}
+	state.Models = h.servedModels(r.Context())
 	h.renderPageOrFragment(w, r, status, conversationPage(state), conversationMain(state))
 }
 
@@ -193,53 +228,81 @@ func (h *handler) sendChatMessage(w http.ResponseWriter, r *http.Request) {
 	}
 	message := r.PostFormValue("message")
 	conversationID := r.PathValue("conversationID")
-	reply, err := h.chat.SendMessage(r.Context(), chatOwner(r), conversationID, message)
+	_, err := h.chat.SendMessage(r.Context(), chatOwner(r), conversationID, message)
 	var validation *chatdomain.ValidationError
 	switch {
 	case err == nil:
-		h.replyThenRedirect(w, r, conversationID, reply)
+		h.redirectToConversation(w, r, conversationID)
 	case errors.As(err, &validation):
 		h.renderConversation(w, r, http.StatusUnprocessableEntity, composerState{Draft: message, FieldError: messageError(validation)})
 	case errors.Is(err, chatdomain.ErrReplyInProgress):
 		h.renderConversation(w, r, http.StatusConflict, composerState{Draft: message, FieldError: "Une réponse est en cours. Attendez sa fin avant d'envoyer un autre message."})
+	case errors.Is(err, chatdomain.ErrTooManyReplies):
+		h.renderConversation(w, r, http.StatusTooManyRequests, composerState{Draft: message, FieldError: tooManyReplies})
 	default:
 		h.chatFailure(w, r, "send chat message", err)
 	}
 }
 
 // resumeReply generates a pending reply whose generation vanished, such as
-// after a restart. A reply that is already being generated is awaited
-// briefly, then the conversation shows where it stands.
+// after a restart. Browsers without JavaScript reach it from the pending
+// reply; a stream resumes such a reply by itself.
 func (h *handler) resumeReply(w http.ResponseWriter, r *http.Request) {
-	replyID, err := strconv.ParseInt(r.PathValue("replyID"), 10, 64)
-	if err != nil || replyID <= 0 || h.chat == nil {
+	h.replyAction(w, r, "resume reply", func(owner chatdomain.Owner, conversationID string, replyID int64) error {
+		return h.chat.ResumeReply(r.Context(), owner, conversationID, replyID)
+	})
+}
+
+// regenerateReply makes the latest reply pending again. A stale page asking
+// for an older or still running reply comes back to the conversation.
+func (h *handler) regenerateReply(w http.ResponseWriter, r *http.Request) {
+	h.replyAction(w, r, "regenerate reply", func(owner chatdomain.Owner, conversationID string, replyID int64) error {
+		_, err := h.chat.RegenerateReply(r.Context(), owner, conversationID, replyID)
+		if errors.Is(err, chatdomain.ErrNotLatestReply) || errors.Is(err, chatdomain.ErrReplyInProgress) {
+			return nil
+		}
+		return err
+	})
+}
+
+// stopReply stops a reply. The composer posts the draft it kept while the
+// reply generated: the conversation is rendered with it instead of losing it
+// to a redirect.
+func (h *handler) stopReply(w http.ResponseWriter, r *http.Request) {
+	h.replyAction(w, r, "stop reply", func(owner chatdomain.Owner, conversationID string, replyID int64) error {
+		return h.chat.Stop(r.Context(), owner, conversationID, replyID)
+	})
+}
+
+// replyAction runs a form action on one reply, then returns to its
+// conversation, rendered with the draft the form carries, if any.
+func (h *handler) replyAction(w http.ResponseWriter, r *http.Request, operation string, action func(chatdomain.Owner, string, int64) error) {
+	replyID, ok := replyIDFrom(r)
+	if !ok || h.chat == nil {
 		h.notFound(w, r)
 		return
 	}
-	h.replyThenRedirect(w, r, r.PathValue("conversationID"), chatdomain.Message{ID: replyID, Status: chatdomain.StatusPending})
+	conversationID := r.PathValue("conversationID")
+	draft := r.PostFormValue("message")
+	switch err := action(chatOwner(r), conversationID, replyID); {
+	case errors.Is(err, chatdomain.ErrTooManyReplies):
+		h.renderConversation(w, r, http.StatusTooManyRequests, composerState{Draft: draft, FieldError: tooManyReplies})
+	case err != nil:
+		h.chatFailure(w, r, operation, err)
+	case strings.TrimSpace(draft) != "":
+		h.renderConversation(w, r, http.StatusOK, composerState{Draft: draft})
+	default:
+		h.redirectToConversation(w, r, conversationID)
+	}
 }
 
-// replyThenRedirect generates the pending reply before redirecting to the
-// conversation. The generation is detached from the request, so a member who
-// leaves the page still finds the reply, and stops at shutdown. The message
-// is stored by then: when the reply cannot be stored, the conversation shows
-// it pending, with its resume action.
-func (h *handler) replyThenRedirect(w http.ResponseWriter, r *http.Request, conversationID string, reply chatdomain.Message) {
-	if reply.Status == chatdomain.StatusPending {
-		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(chatReplyWriteWindow))
-		ctx, cancel := context.WithCancel(context.WithoutCancel(r.Context()))
-		defer cancel()
-		defer context.AfterFunc(h.replies, cancel)()
-		_, err := h.chat.GenerateReply(ctx, chatOwner(r), conversationID, reply.ID, nil)
-		if errors.Is(err, chatdomain.ErrNotFound) {
-			h.notFound(w, r)
-			return
-		}
-		if err != nil {
-			h.logger.ErrorContext(r.Context(), "generate reply", "error", err)
-		}
-	}
+func (h *handler) redirectToConversation(w http.ResponseWriter, r *http.Request, conversationID string) {
 	http.Redirect(w, r, conversationPath(organizationAccessFromRequest(r).Organization.Slug, conversationID), http.StatusSeeOther)
+}
+
+func replyIDFrom(r *http.Request) (int64, bool) {
+	id, err := strconv.ParseInt(r.PathValue("replyID"), 10, 64)
+	return id, err == nil && id > 0
 }
 
 func (h *handler) chatFailure(w http.ResponseWriter, r *http.Request, operation string, err error) {
@@ -303,6 +366,10 @@ func replyPath(organizationSlug, conversationID string, replyID int64) string {
 
 // formUnreadable reports a form body the server could not parse.
 const formUnreadable = "Le formulaire n'a pas pu être lu. Réessayez."
+
+// tooManyReplies refuses one more reply to a member who has as many
+// generating as the chat allows at once.
+const tooManyReplies = "Trop de réponses sont en cours de génération. Attendez la fin de l'une d'elles, puis réessayez."
 
 func messageError(err *chatdomain.ValidationError) string {
 	switch {

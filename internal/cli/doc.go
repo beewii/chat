@@ -2,7 +2,8 @@
 // Cobra commands and concrete adapters, and owns the server lifecycle:
 // configuration loading, logger construction, optional owner-role migration,
 // provisioning composition, coordinated public/control-plane startup, and
-// graceful shutdown of both listeners. Options.Build supplies the application
+// graceful shutdown of both listeners, then of the chat replies still being
+// stored, within one shutdown timeout. Options.Build supplies the application
 // version exposed by the provisioning manifest. The composition root also
 // loads the persistent provisioning cursor key and feed UUID, and injects both
 // resource and change read services into the managed listener.
