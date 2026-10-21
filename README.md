@@ -288,7 +288,10 @@ model no longer served, conversation longer than the model reads) or stopped
 by the member, at shutdown or at 1 MiB with its partial text; the
 member message is never lost, and the next message can be sent. One reply runs
 per conversation, claimed for a lease, so a pending reply whose generation
-vanished in a restart can be resumed from the conversation. When Xolo cannot
+vanished in a restart can be resumed from the conversation. At shutdown,
+`CHAT_SHUTDOWN_TIMEOUT` is one budget for the HTTP servers and then for storing
+the stopped replies: a reply its end leaves pending is taken over once its
+lease expires. When Xolo cannot
 list models, conversations stay readable and the composer explains why it is
 disabled. Without `CHAT_XOLO_API_TOKEN`, the chat pages say that no gateway is
 configured. Prompts and replies are never logged; logs carry conversation IDs,

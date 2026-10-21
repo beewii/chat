@@ -852,6 +852,34 @@ func TestStopAfterARefusedSendKeepsTheDraft(t *testing.T) {
 	}
 }
 
+// A Stop that leaves a reply pending, such as one from a stale tab, still
+// gives back its draft, which the refresh of the page without JavaScript
+// would lose.
+func TestStopWithADraftWhileAReplyIsPendingDoesNotRefresh(t *testing.T) {
+	f := newChatFixture(t)
+	path := f.start(t, "Bonjour")
+	hold := make(chan struct{})
+	defer close(hold)
+	f.xolo.update(func(x *fakeXolo) { x.hold = hold })
+	if rec := f.post(t, path+"/messages", url.Values{"message": {"Encore"}}); rec.Code != http.StatusSeeOther {
+		t.Fatalf("send status=%d", rec.Code)
+	}
+	f.store.mu.Lock()
+	finishedID, pendingID := f.store.conversations[0].messages[1].ID, f.store.conversations[0].messages[3].ID
+	f.store.mu.Unlock()
+
+	rec := f.post(t, fmt.Sprintf("%s/replies/%d/stop", path, finishedID), url.Values{"message": {"Brouillon gardé"}})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("stop status=%d", rec.Code)
+	}
+	body := rec.Body.String()
+	assertContains(t, body, ">Brouillon gardé</textarea>", fmt.Sprintf(`formaction="%s/replies/%d/stop"`, path, pendingID))
+	refuteContains(t, body, `http-equiv="refresh"`)
+	if refresh := pageRequest(t, f.handler, path, false).Body.String(); !strings.Contains(refresh, `http-equiv="refresh"`) {
+		t.Fatal("a pending reply without a draft no longer refreshes the page")
+	}
+}
+
 func TestRegenerateReplacesTheLatestReply(t *testing.T) {
 	f := newChatFixture(t)
 	path := f.start(t, "Bonjour")

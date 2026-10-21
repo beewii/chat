@@ -82,14 +82,14 @@ func (a *activeReply) follow(ctx context.Context, onDelta func(string) error) (d
 	}
 }
 
-// wait returns once the reply reaches its final state, or when ctx ends.
+// wait returns the error of the generation once it ends, or ctx's.
 func (a *activeReply) wait(ctx context.Context) error {
 	for {
 		a.mu.Lock()
-		changed, done := a.changed, a.done
+		changed, done, err := a.changed, a.done, a.err
 		a.mu.Unlock()
 		if done {
-			return nil
+			return err
 		}
 		select {
 		case <-ctx.Done():
@@ -203,9 +203,11 @@ func (s *Service) Stop(ctx context.Context, owner domain.Owner, conversationID s
 }
 
 // awaitStopped waits for a stopped generation to store its final state,
-// which takes at most finishTimeout once its gateway call ends.
+// which takes at most finishTimeout once its gateway call ends. A reply
+// another instance generates is left to it: its wait ends with
+// domain.ErrReplyInProgress, which is no failure of the Stop.
 func (s *Service) awaitStopped(ctx context.Context, active *activeReply) error {
-	if err := active.wait(ctx); err != nil {
+	if err := active.wait(ctx); err != nil && !errors.Is(err, domain.ErrReplyInProgress) {
 		return fmt.Errorf("stop reply: %w", err)
 	}
 	return nil

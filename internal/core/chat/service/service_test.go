@@ -76,11 +76,12 @@ type storedConversation struct {
 
 // fakeStore keeps the store contract in memory. claimGate, when set, holds
 // ClaimReply until it is closed; claimErr fails it. beforeFinish runs once,
-// at the start of the next FinishReply.
+// at the start of the next FinishReply; finishErr fails it.
 type fakeStore struct {
 	claimGate     chan struct{}
 	mu            sync.Mutex
 	claimErr      error
+	finishErr     error
 	beforeFinish  func()
 	conversations map[string]*storedConversation
 	nextID        int64
@@ -169,6 +170,9 @@ func (s *fakeStore) FinishReply(_ context.Context, owner domain.Owner, conversat
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.finishErr != nil {
+		return domain.Message{}, s.finishErr
+	}
 	stored, err := s.owned(owner, conversationID)
 	if err != nil {
 		return domain.Message{}, err
@@ -417,6 +421,22 @@ func TestStopKeepsThePartialReply(t *testing.T) {
 	}
 	if _, messages, _ := store.Conversation(context.Background(), owner, conversation.ID); messages[len(messages)-1].Status != domain.StatusStopped {
 		t.Fatalf("orphan reply = %+v", messages[len(messages)-1])
+	}
+}
+
+// A Stop whose reply could not be stored as stopped fails: the reply stays
+// pending, and its next follower would generate it again.
+func TestStopFailsWhenTheStoppedReplyIsNotStored(t *testing.T) {
+	store := newFakeStore()
+	service := newService(t, &fakeCompleter{deltas: []string{"Une partie"}, hold: make(chan struct{})}, store, nil)
+	conversation, reply, _ := service.StartConversation(context.Background(), owner, "acme/small", "Salut")
+	waitFor(t, func() bool { return service.activeContent(conversation.ID, reply.ID) == "Une partie" })
+	unavailable := errors.New("database unavailable")
+	store.mu.Lock()
+	store.finishErr = unavailable
+	store.mu.Unlock()
+	if err := service.Stop(context.Background(), owner, conversation.ID, reply.ID); !errors.Is(err, unavailable) {
+		t.Fatalf("Stop error = %v, want %v", err, unavailable)
 	}
 }
 
