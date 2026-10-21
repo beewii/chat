@@ -55,6 +55,10 @@ type Composer struct {
 	// SwapOOB renders the composer as an out-of-band swap, which a finished
 	// stream carries.
 	SwapOOB bool
+	// AttachLimit bounds the documents of one message, all together;
+	// Reattach names the documents to choose again after a refusal.
+	AttachLimit int64
+	Reattach    []string
 }
 
 // MessageView is how a message renders in its conversation.

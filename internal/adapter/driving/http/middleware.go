@@ -142,10 +142,10 @@ func requestLogging(logger *slog.Logger, next http.Handler) http.Handler {
 	})
 }
 
-func maxBody(next http.Handler, limit int64) http.Handler {
+func maxBody(next http.Handler, limit func(*http.Request) int64) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Body != nil {
-			r.Body = http.MaxBytesReader(w, r.Body, limit)
+			r.Body = http.MaxBytesReader(w, r.Body, limit(r))
 		}
 		next.ServeHTTP(w, r)
 	})

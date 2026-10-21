@@ -127,9 +127,16 @@ it is not an authenticity signature. See [adoption](provisioning-adoption.md).
 ## Chat conversations
 
 - [ ] Prompts and replies are personal data, possibly sensitive: members may
-      type anything. They live only in `chat_conversations` and
-      `chat_messages`, under forced tenant RLS, private to one member of one
-      organization, and never enter logs, audit, publication or webhooks.
+      type anything. They live only in `chat_conversations`,
+      `chat_messages` and `chat_attachments`, under forced tenant RLS, private
+      to one member of one organization, and never enter logs, audit,
+      publication or webhooks.
+- [ ] Attached documents are read as text in memory, up to five per message
+      within `CHAT_MAX_ATTACHMENT_BYTES`; the file is never stored or written
+      to disk. The text read is kept with its file name, format and size, and
+      goes with its message when it is deleted or purged. Xolo receives the
+      text without the file name: names may themselves be personal data, so
+      they are shown to the member only.
 - [ ] Every prompt and the conversation history go to the Xolo gateway, and
       through it to the model providers it routes to. Record both in the
       processor inventory, with where they process and retain data.

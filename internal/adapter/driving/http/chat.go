@@ -29,8 +29,8 @@ type chatService interface {
 	RenameConversation(ctx context.Context, owner chatdomain.Owner, conversationID, title string) error
 	DeleteConversation(ctx context.Context, owner chatdomain.Owner, conversationID string) error
 	Conversation(context.Context, chatdomain.Owner, string) (chatdomain.Conversation, []chatdomain.Message, error)
-	StartConversation(ctx context.Context, owner chatdomain.Owner, model, content string) (chatdomain.Conversation, chatdomain.Message, error)
-	SendMessage(ctx context.Context, owner chatdomain.Owner, conversationID, content string) (chatdomain.Message, error)
+	StartConversation(ctx context.Context, owner chatdomain.Owner, model, content string, uploads []chatdomain.Upload) (chatdomain.Conversation, chatdomain.Message, error)
+	SendMessage(ctx context.Context, owner chatdomain.Owner, conversationID, content string, uploads []chatdomain.Upload) (chatdomain.Message, error)
 	FollowReply(ctx context.Context, owner chatdomain.Owner, conversationID string, replyID int64, onDelta func(string) error) (chatdomain.Message, error)
 	ResumeReply(ctx context.Context, owner chatdomain.Owner, conversationID string, replyID int64) error
 	RegenerateReply(ctx context.Context, owner chatdomain.Owner, conversationID string, replyID int64) (chatdomain.Message, error)
@@ -69,15 +69,19 @@ func (h *handler) registerChatRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /o/{organizationSlug}/chat/{conversationID}/replies/{replyID}/stop", chat(h.stopReply))
 }
 
-// composerState is the composer of a page: a draft kept after a refusal and
-// the reason it was refused.
+// composerState is the composer of a page: a draft kept after a refusal,
+// the reason it was refused and the documents to attach again, since files
+// are never kept.
 type composerState struct {
 	Draft      string
 	FieldError string
+	Reattach   []string
 }
 
 type chatState struct {
 	composerState
+	// AttachLimit bounds the documents of one message.
+	AttachLimit  int64
 	Organization tenantdomain.Organization
 	Shell        appcomponents.Shell
 	Choice       chatdomain.ModelChoice
@@ -86,6 +90,7 @@ type chatState struct {
 
 type conversationState struct {
 	composerState
+	AttachLimit  int64
 	Mode         conversationMode
 	Title        titleState
 	Organization tenantdomain.Organization
@@ -116,12 +121,14 @@ func (s conversationState) pendingReply() (chatdomain.Message, bool) {
 func (s conversationState) composer() appcomponents.Composer {
 	reply, pending := s.pendingReply()
 	composer := appcomponents.Composer{
-		Action:     conversationPath(s.Organization.Slug, s.Conversation.ID) + "/messages",
-		Draft:      s.Draft,
-		FieldError: s.FieldError,
-		ModelLabel: appcomponents.ModelLabel(s.Conversation.Model, s.Models),
-		Disabled:   s.modelUnavailable() || pending,
-		Help:       chatComposerHelp(false, s.modelUnavailable(), pending),
+		Action:      conversationPath(s.Organization.Slug, s.Conversation.ID) + "/messages",
+		Draft:       s.Draft,
+		FieldError:  s.FieldError,
+		ModelLabel:  appcomponents.ModelLabel(s.Conversation.Model, s.Models),
+		Disabled:    s.modelUnavailable() || pending,
+		Help:        chatComposerHelp(false, s.modelUnavailable(), pending),
+		AttachLimit: s.AttachLimit,
+		Reattach:    s.Reattach,
 	}
 	if pending {
 		composer.StopPath = replyPath(s.Organization.Slug, s.Conversation.ID, reply.ID)
@@ -151,7 +158,7 @@ func (h *handler) newChat(w http.ResponseWriter, r *http.Request) {
 // the member learns what is wrong and keeps the conversation history.
 func (h *handler) renderNewChat(w http.ResponseWriter, r *http.Request, status int, state chatState) {
 	access := organizationAccessFromRequest(r)
-	state.Organization, state.Shell = access.Organization, h.shell(r, access)
+	state.Organization, state.Shell, state.AttachLimit = access.Organization, h.shell(r, access), h.maxAttachmentBytes
 	switch {
 	case h.chat == nil:
 		state.Problem = chatProblemNotConfigured
@@ -178,25 +185,27 @@ func (h *handler) startChat(w http.ResponseWriter, r *http.Request) {
 		h.renderNewChat(w, r, http.StatusServiceUnavailable, chatState{})
 		return
 	}
-	if err := r.ParseForm(); err != nil {
-		h.renderNewChat(w, r, http.StatusBadRequest, chatState{composerState: composerState{FieldError: formUnreadable}})
+	form, err := h.readComposerForm(w, r)
+	refused := func(status int, fieldError string, problem chatProblem) {
+		h.renderNewChat(w, r, status, chatState{composerState: form.refused(fieldError), Choice: chatdomain.ModelChoice{Selected: form.Model}, Problem: problem})
+	}
+	if err != nil && !isAttachmentRefusal(err) {
+		refused(http.StatusBadRequest, formUnreadable, chatProblemNone)
 		return
 	}
-	model, message := r.PostFormValue("model"), r.PostFormValue("message")
-	refused := func(status int, fieldError string, problem chatProblem) {
-		h.renderNewChat(w, r, status, chatState{composerState: composerState{Draft: message, FieldError: fieldError}, Choice: chatdomain.ModelChoice{Selected: model}, Problem: problem})
+	var conversation chatdomain.Conversation
+	if err == nil {
+		conversation, _, err = h.chat.StartConversation(r.Context(), chatOwner(r), form.Model, form.Message, form.Uploads)
 	}
-	conversation, _, err := h.chat.StartConversation(r.Context(), chatOwner(r), model, message)
-	var validation *chatdomain.ValidationError
+	if status, message, ok := h.composerRefusal(err); ok {
+		refused(status, message, chatProblemNone)
+		return
+	}
 	switch {
 	case err == nil:
 		h.redirectToSentMessage(w, r, conversation.ID)
-	case errors.As(err, &validation):
-		refused(http.StatusUnprocessableEntity, messageError(validation), chatProblemNone)
 	case errors.Is(err, chatdomain.ErrUnknownModel):
 		refused(http.StatusUnprocessableEntity, "Choisissez un modèle proposé par la passerelle.", chatProblemNone)
-	case errors.Is(err, chatdomain.ErrTooManyReplies):
-		refused(http.StatusTooManyRequests, tooManyReplies, chatProblemNone)
 	case chatdomain.IsGatewayFailure(err):
 		h.logger.WarnContext(r.Context(), "start conversation", "error", err)
 		refused(http.StatusServiceUnavailable, "", chatProblemFor(err))
@@ -226,7 +235,7 @@ func (h *handler) renderConversationMode(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	access := organizationAccessFromRequest(r)
-	state := conversationState{composerState: composer, Mode: mode, Title: title, Organization: access.Organization, Shell: h.shell(r, access), Conversation: conversation, Messages: messages}
+	state := conversationState{composerState: composer, AttachLimit: h.maxAttachmentBytes, Mode: mode, Title: title, Organization: access.Organization, Shell: h.shell(r, access), Conversation: conversation, Messages: messages}
 	if mode == conversationRename && title.Error == "" {
 		state.Title.Draft = conversation.Title
 	}
@@ -242,23 +251,27 @@ func (h *handler) sendChatMessage(w http.ResponseWriter, r *http.Request) {
 		h.renderNewChat(w, r, http.StatusServiceUnavailable, chatState{})
 		return
 	}
-	if err := r.ParseForm(); err != nil {
-		h.renderConversation(w, r, http.StatusBadRequest, composerState{FieldError: formUnreadable})
+	form, err := h.readComposerForm(w, r)
+	refused := func(status int, fieldError string) {
+		h.renderConversation(w, r, status, form.refused(fieldError))
+	}
+	if err != nil && !isAttachmentRefusal(err) {
+		refused(http.StatusBadRequest, formUnreadable)
 		return
 	}
-	message := r.PostFormValue("message")
 	conversationID := r.PathValue("conversationID")
-	_, err := h.chat.SendMessage(r.Context(), chatOwner(r), conversationID, message)
-	var validation *chatdomain.ValidationError
+	if err == nil {
+		_, err = h.chat.SendMessage(r.Context(), chatOwner(r), conversationID, form.Message, form.Uploads)
+	}
+	if status, message, ok := h.composerRefusal(err); ok {
+		refused(status, message)
+		return
+	}
 	switch {
 	case err == nil:
 		h.redirectToSentMessage(w, r, conversationID)
-	case errors.As(err, &validation):
-		h.renderConversation(w, r, http.StatusUnprocessableEntity, composerState{Draft: message, FieldError: messageError(validation)})
 	case errors.Is(err, chatdomain.ErrReplyInProgress):
-		h.renderConversation(w, r, http.StatusConflict, composerState{Draft: message, FieldError: "Une réponse est en cours. Attendez sa fin avant d'envoyer un autre message."})
-	case errors.Is(err, chatdomain.ErrTooManyReplies):
-		h.renderConversation(w, r, http.StatusTooManyRequests, composerState{Draft: message, FieldError: tooManyReplies})
+		refused(http.StatusConflict, "Une réponse est en cours. Attendez sa fin avant d'envoyer un autre message.")
 	default:
 		h.chatFailure(w, r, "send chat message", err)
 	}

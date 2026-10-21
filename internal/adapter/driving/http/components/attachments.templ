@@ -1,0 +1,87 @@
+package components
+
+import (
+	"strconv"
+	"strings"
+
+	"github.com/beewii/chat/internal/adapter/driving/http/ui/attachment"
+	"github.com/beewii/chat/internal/adapter/driving/http/ui/button"
+	"github.com/beewii/chat/internal/adapter/driving/http/ui/icon"
+
+	chatdomain "github.com/beewii/chat/internal/core/chat/domain"
+)
+
+// DocumentChips lists the documents of a member message by name, format and
+// size; their text is never shown.
+templ DocumentChips(documents []chatdomain.Document) {
+	@attachment.Group(attachment.GroupProps{Class: "justify-end", Attributes: templ.Attributes{"role": "list", "aria-label": "Documents joints"}}) {
+		for _, document := range documents {
+			@attachment.Attachment(attachment.Props{Size: attachment.SizeSm, Class: "rounded-[10px] border-border bg-card", Attributes: templ.Attributes{"role": "listitem"}}) {
+				@attachment.Media() {
+					@icon.FileText(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
+				}
+				@attachment.Content() {
+					@attachment.Title() {
+						{ document.Name }
+					}
+					@attachment.Description() {
+						{ DocumentFormatLabel(document.Format) + " · " + FileSize(document.SizeBytes) }
+					}
+				}
+			}
+		}
+	}
+}
+
+// attachHelp says which documents the composer takes.
+func attachHelp(limit int64) string {
+	return "Texte, Markdown ou CSV, " + FileSize(limit) + " au total, " + strconv.Itoa(chatdomain.MaxDocuments) +
+		" documents au plus. Le texte des documents est envoyé au modèle ; les fichiers ne sont pas conservés."
+}
+
+// attachButton opens the file input: a label works without JavaScript.
+templ attachButton(c Composer) {
+	<label
+		for="composer-documents"
+		title={ attachHelp(c.AttachLimit) }
+		aria-describedby="composer-attach-help"
+		class={ "inline-flex size-9 cursor-pointer items-center justify-center rounded-[8px] text-muted-foreground hover:bg-accent hover:text-foreground has-[+input:disabled]:pointer-events-none has-[+input:disabled]:opacity-50 [&_svg]:size-[17px] " + focusOutline }
+		data-attach-documents
+	>
+		@icon.Paperclip(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
+		<span class="sr-text">Joindre des documents</span>
+	</label>
+	<input type="file" id="composer-documents" name="documents" multiple accept={ documentAccept } disabled?={ c.Disabled } class="sr-text" data-composer-documents/>
+	<span id="composer-attach-help" class="sr-text">{ attachHelp(c.AttachLimit) }</span>
+}
+
+// composerDocuments lists the files chosen, which chat.js fills from the
+// template; a chip removes its file.
+templ composerDocuments() {
+	@attachment.Group(attachment.GroupProps{Class: "empty:hidden", Attributes: templ.Attributes{"role": "list", "aria-label": "Documents à joindre", "data-attachment-chips": true}})
+	<template data-attachment-chip>
+		@attachment.Attachment(attachment.Props{Size: attachment.SizeSm, Class: "rounded-[10px] border-border bg-card", Attributes: templ.Attributes{"role": "listitem"}}) {
+			@attachment.Media() {
+				@icon.FileText(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
+			}
+			@attachment.Content() {
+				@attachment.Title(attachment.TitleProps{Attributes: templ.Attributes{"data-chip-name": true}})
+				@attachment.Description(attachment.DescriptionProps{Attributes: templ.Attributes{"data-chip-size": true}})
+			}
+			@attachment.Actions() {
+				@attachment.Action(attachment.ActionProps{Type: button.TypeButton, Attributes: templ.Attributes{"aria-label": "Retirer le document", "title": "Retirer", "data-chip-remove": true}}) {
+					@icon.X(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
+				}
+			}
+		}
+	</template>
+}
+
+// reattachNotice names the documents to choose again after a refusal: files
+// are never kept.
+templ reattachNotice(names []string) {
+	<p role="status" class="m-0 flex items-center gap-2 rounded-[8px] bg-muted px-3 py-2 text-[13px] text-pretty" data-reattach>
+		@icon.Paperclip(icon.Props{Class: "size-[15px] flex-none", Attributes: templ.Attributes{"aria-hidden": "true"}})
+		{ "Joignez de nouveau vos documents : " + strings.Join(names, ", ") }
+	</p>
+}

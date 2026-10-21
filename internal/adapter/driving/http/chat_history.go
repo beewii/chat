@@ -129,7 +129,7 @@ func (h *handler) deleteConversation(w http.ResponseWriter, r *http.Request) {
 }
 
 // exportConversation downloads the conversation as Markdown: its title, then
-// each message as it reads in the thread. The content is the member's own,
+// each message as it reads in the thread, with the names of its documents. The content is the member's own,
 // so it is written as stored.
 func (h *handler) exportConversation(w http.ResponseWriter, r *http.Request) {
 	if h.chat == nil {
@@ -146,7 +146,15 @@ func (h *handler) exportConversation(w http.ResponseWriter, r *http.Request) {
 	for _, message := range messages {
 		switch {
 		case message.Role == chatdomain.RoleUser:
-			parts = append(parts, "**Vous :**\n\n"+message.Content)
+			part := "**Vous :**\n\n" + message.Content
+			if len(message.Documents) > 0 {
+				names := make([]string, len(message.Documents))
+				for i, document := range message.Documents {
+					names[i] = document.Name
+				}
+				part += "\n\n> Documents joints : " + strings.Join(names, ", ")
+			}
+			parts = append(parts, part)
 		case message.Status == chatdomain.StatusPending:
 			parts = append(parts, "**"+label+" :**\n\n> Réponse en cours de génération.")
 		default:

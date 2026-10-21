@@ -29,7 +29,7 @@ const (
 	messageColumns      = `id, role, status, COALESCE(failure, ''), content, created_at`
 )
 
-func (s *ChatStore) CreateConversation(ctx context.Context, owner domain.Owner, conversation domain.NewConversation, content string) (domain.Conversation, domain.Message, error) {
+func (s *ChatStore) CreateConversation(ctx context.Context, owner domain.Owner, conversation domain.NewConversation, content string, documents []domain.Document) (domain.Conversation, domain.Message, error) {
 	var created domain.Conversation
 	var reply domain.Message
 	err := withTenant(ctx, s.pool, owner.TenantID, func(tx pgx.Tx) error {
@@ -44,7 +44,7 @@ func (s *ChatStore) CreateConversation(ctx context.Context, owner domain.Owner, 
 			return err
 		}
 		var err error
-		reply, err = insertTurn(ctx, tx, owner.TenantID, created.ID, content)
+		reply, err = insertTurn(ctx, tx, owner.TenantID, created.ID, content, documents)
 		return err
 	})
 	if err != nil {
@@ -55,7 +55,7 @@ func (s *ChatStore) CreateConversation(ctx context.Context, owner domain.Owner, 
 
 // SubmitMessage relies on the conversation lock and the one-pending index to
 // refuse a message while a reply is pending.
-func (s *ChatStore) SubmitMessage(ctx context.Context, owner domain.Owner, conversationID, content string) (domain.Message, error) {
+func (s *ChatStore) SubmitMessage(ctx context.Context, owner domain.Owner, conversationID, content string, documents []domain.Document) (domain.Message, error) {
 	var reply domain.Message
 	err := withTenant(ctx, s.pool, owner.TenantID, func(tx pgx.Tx) error {
 		if err := lockConversation(ctx, tx, owner, conversationID, nil); err != nil {
@@ -71,7 +71,7 @@ func (s *ChatStore) SubmitMessage(ctx context.Context, owner domain.Owner, conve
 			return domain.ErrReplyInProgress
 		}
 		var err error
-		reply, err = insertTurn(ctx, tx, owner.TenantID, conversationID, content)
+		reply, err = insertTurn(ctx, tx, owner.TenantID, conversationID, content, documents)
 		return err
 	})
 	if err != nil {
@@ -319,12 +319,22 @@ func lockConversation(ctx context.Context, tx pgx.Tx, owner domain.Owner, conver
 
 // insertTurn stores a member message and the pending reply it awaits, which
 // it returns.
-func insertTurn(ctx context.Context, tx pgx.Tx, tenantID, conversationID, content string) (domain.Message, error) {
-	if _, err := tx.Exec(ctx, `
+func insertTurn(ctx context.Context, tx pgx.Tx, tenantID, conversationID, content string, documents []domain.Document) (domain.Message, error) {
+	var messageID int64
+	if err := tx.QueryRow(ctx, `
 		INSERT INTO chat_messages (tenant_id, conversation_id, role, status, content)
-		VALUES ($1, $2, 'user', 'complete', $3)`,
-		tenantID, conversationID, content); err != nil {
+		VALUES ($1, $2, 'user', 'complete', $3)
+		RETURNING id`,
+		tenantID, conversationID, content).Scan(&messageID); err != nil {
 		return domain.Message{}, err
+	}
+	for i, document := range documents {
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO chat_attachments (tenant_id, message_id, position, name, format, size_bytes, text)
+			VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+			tenantID, messageID, i+1, document.Name, string(document.Format), document.SizeBytes, document.Text); err != nil {
+			return domain.Message{}, err
+		}
 	}
 	var reply domain.Message
 	err := scanMessage(tx.QueryRow(ctx, `
@@ -341,11 +351,37 @@ func readMessages(ctx context.Context, tx pgx.Tx, tenantID, conversationID strin
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (domain.Message, error) {
+	messages, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (domain.Message, error) {
 		var message domain.Message
 		err := scanMessage(row, &message)
 		return message, err
 	})
+	if err != nil {
+		return nil, err
+	}
+	// The documents of the whole conversation come in one query, in the
+	// order of their messages.
+	index := make(map[int64]int, len(messages))
+	for i, message := range messages {
+		index[message.ID] = i
+	}
+	rows, err = tx.Query(ctx, `
+		SELECT a.message_id, a.name, a.format, a.size_bytes, a.text FROM chat_attachments a
+		JOIN chat_messages m ON m.tenant_id = a.tenant_id AND m.id = a.message_id
+		WHERE a.tenant_id = $1 AND m.conversation_id = $2
+		ORDER BY a.message_id, a.position`, tenantID, conversationID)
+	if err != nil {
+		return nil, err
+	}
+	var messageID int64
+	var document domain.Document
+	_, err = pgx.ForEachRow(rows, []any{&messageID, &document.Name, &document.Format, &document.SizeBytes, &document.Text}, func() error {
+		if i, ok := index[messageID]; ok {
+			messages[i].Documents = append(messages[i].Documents, document)
+		}
+		return nil
+	})
+	return messages, err
 }
 
 func scanMessage(row pgx.Row, message *domain.Message) error {

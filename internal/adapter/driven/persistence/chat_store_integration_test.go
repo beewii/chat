@@ -32,11 +32,11 @@ func TestChatStoreRepliesArePrivateClaimedOnceAndOrdered(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	first, pending, err := store.CreateConversation(ctx, alice, chat.NewConversation{Title: "First", Model: "acme/a"}, "Hello")
+	first, pending, err := store.CreateConversation(ctx, alice, chat.NewConversation{Title: "First", Model: "acme/a"}, "Hello", nil)
 	if err != nil || pending.Status != chat.StatusPending || pending.Role != chat.RoleAssistant || pending.ID == 0 {
 		t.Fatalf("CreateConversation() = %+v, %+v, %v", first, pending, err)
 	}
-	if _, err := store.SubmitMessage(ctx, alice, first.ID, "Too soon"); !errors.Is(err, chat.ErrReplyInProgress) {
+	if _, err := store.SubmitMessage(ctx, alice, first.ID, "Too soon", nil); !errors.Is(err, chat.ErrReplyInProgress) {
 		t.Fatalf("submit during a pending reply error = %v", err)
 	}
 
@@ -70,11 +70,11 @@ func TestChatStoreRepliesArePrivateClaimedOnceAndOrdered(t *testing.T) {
 		t.Fatalf("claim of a finished reply = %q, %v", token, err)
 	}
 
-	second, secondPending, err := store.CreateConversation(ctx, alice, chat.NewConversation{Title: "Second", Model: "acme/b"}, "Other")
+	second, secondPending, err := store.CreateConversation(ctx, alice, chat.NewConversation{Title: "Second", Model: "acme/b"}, "Other", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	next, err := store.SubmitMessage(ctx, alice, first.ID, "Again")
+	next, err := store.SubmitMessage(ctx, alice, first.ID, "Again", nil)
 	if err != nil || next.Status != chat.StatusPending {
 		t.Fatalf("SubmitMessage() = %+v, %v", next, err)
 	}
@@ -119,7 +119,7 @@ func TestChatStoreRepliesArePrivateClaimedOnceAndOrdered(t *testing.T) {
 		if _, _, err := store.Conversation(ctx, stranger, second.ID); !errors.Is(err, chat.ErrNotFound) {
 			t.Errorf("%s read error = %v", name, err)
 		}
-		if _, err := store.SubmitMessage(ctx, stranger, first.ID, "x"); !errors.Is(err, chat.ErrNotFound) {
+		if _, err := store.SubmitMessage(ctx, stranger, first.ID, "x", nil); !errors.Is(err, chat.ErrNotFound) {
 			t.Errorf("%s submit error = %v", name, err)
 		}
 		if _, _, _, err := store.ClaimReply(ctx, stranger, second.ID, secondPending.ID, 0); !errors.Is(err, chat.ErrNotFound) {
@@ -131,7 +131,7 @@ func TestChatStoreRepliesArePrivateClaimedOnceAndOrdered(t *testing.T) {
 		if listed, err := store.ListConversations(ctx, stranger, 10); err != nil || len(listed) != 0 {
 			t.Errorf("%s list = %+v, %v", name, listed, err)
 		}
-		if _, _, err := store.CreateConversation(ctx, stranger, chat.NewConversation{Title: "Stolen", Model: "acme/a"}, "x"); !errors.Is(err, chat.ErrNotFound) {
+		if _, _, err := store.CreateConversation(ctx, stranger, chat.NewConversation{Title: "Stolen", Model: "acme/a"}, "x", nil); !errors.Is(err, chat.ErrNotFound) {
 			t.Errorf("%s create error = %v, want refused without a membership", name, err)
 		}
 	}
@@ -147,7 +147,7 @@ func TestChatStoreRepliesArePrivateClaimedOnceAndOrdered(t *testing.T) {
 	}
 
 	// Constraints reject what the core never produces, without a partial write.
-	if _, _, err := store.CreateConversation(ctx, alice, chat.NewConversation{Title: strings.Repeat("t", 81), Model: "acme/a"}, "x"); err == nil || errors.Is(err, chat.ErrNotFound) {
+	if _, _, err := store.CreateConversation(ctx, alice, chat.NewConversation{Title: strings.Repeat("t", 81), Model: "acme/a"}, "x", nil); err == nil || errors.Is(err, chat.ErrNotFound) {
 		t.Fatalf("oversized title error = %v", err)
 	}
 	if _, err := store.FinishReply(ctx, alice, second.ID, secondPending.ID, "", chat.Reply{Status: chat.StatusComplete}); err == nil {
@@ -209,7 +209,7 @@ func TestChatStoreFollowsMembershipLifecycle(t *testing.T) {
 	}
 
 	leaving := member("70000000-0000-0000-0000-000000000100")
-	if _, _, err := store.CreateConversation(ctx, leaving, chat.NewConversation{Title: "Mine", Model: "acme/a"}, "Hello"); err != nil {
+	if _, _, err := store.CreateConversation(ctx, leaving, chat.NewConversation{Title: "Mine", Model: "acme/a"}, "Hello", nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := tenancy.DeleteMembership(ctx, journalActor, tenant.ID, organizationID, leaving.UserID, nil); err != nil {
@@ -220,7 +220,7 @@ func TestChatStoreFollowsMembershipLifecycle(t *testing.T) {
 	}
 
 	purged := member("70000000-0000-0000-0000-000000000101")
-	conversation, pending, err := store.CreateConversation(ctx, purged, chat.NewConversation{Title: "Mine", Model: "acme/a"}, "Hello")
+	conversation, pending, err := store.CreateConversation(ctx, purged, chat.NewConversation{Title: "Mine", Model: "acme/a"}, "Hello", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -270,7 +270,7 @@ func TestChatStoreRegeneratesOnlyTheLatestFinishedReply(t *testing.T) {
 	if err := owner.QueryRow(ctx, `SELECT o.id, u.id FROM organizations o JOIN users u ON u.tenant_id = o.tenant_id WHERE o.tenant_id = $1`, tenant.ID).Scan(&alice.OrganizationID, &alice.UserID); err != nil {
 		t.Fatal(err)
 	}
-	conversation, first, err := store.CreateConversation(ctx, alice, chat.NewConversation{Title: "Regen", Model: "acme/a"}, "Hello")
+	conversation, first, err := store.CreateConversation(ctx, alice, chat.NewConversation{Title: "Regen", Model: "acme/a"}, "Hello", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -294,7 +294,7 @@ func TestChatStoreRegeneratesOnlyTheLatestFinishedReply(t *testing.T) {
 	if _, err := store.FinishReply(ctx, alice, conversation.ID, regenerated.ID, "", chat.Reply{Status: chat.StatusComplete, Content: "Done"}); err != nil {
 		t.Fatal(err)
 	}
-	second, err := store.SubmitMessage(ctx, alice, conversation.ID, "Again")
+	second, err := store.SubmitMessage(ctx, alice, conversation.ID, "Again", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -331,7 +331,7 @@ func TestChatStoreSearchesRenamesAndDeletesConversations(t *testing.T) {
 	}
 	create := func(title string) chat.Conversation {
 		t.Helper()
-		conversation, _, err := store.CreateConversation(ctx, alice, chat.NewConversation{Title: title, Model: "acme/a"}, "Hello")
+		conversation, _, err := store.CreateConversation(ctx, alice, chat.NewConversation{Title: title, Model: "acme/a"}, "Hello", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -397,5 +397,91 @@ func TestChatStoreSearchesRenamesAndDeletesConversations(t *testing.T) {
 	}
 	if err := store.DeleteConversation(ctx, alice, discount.ID); !errors.Is(err, chat.ErrNotFound) {
 		t.Fatalf("second delete error = %v", err)
+	}
+}
+
+// Documents are kept with their message, in order, read back with the
+// conversation and its claim, private to the tenant, and removed with it.
+func TestChatStoreKeepsDocumentsWithTheirMessage(t *testing.T) {
+	f := newPlatformStoreFixture(t)
+	ctx := t.Context()
+	owner := journalPool(t, f, "chat")
+	app := journalPool(t, f, "chat_app")
+	store := NewChatStore(app)
+	tenant, err := f.store.CreateTenant(ctx, platform.Actor{PrincipalID: f.actor.ID, PlatformRole: "admin:platform"}, platform.CreateTenant{Slug: "chat-documents", Name: "Chat documents", Domain: "chat-documents.test", OwnerEmail: f.actor.Email})
+	if err != nil {
+		t.Fatal(err)
+	}
+	alice := chat.Owner{TenantID: tenant.ID}
+	if err := owner.QueryRow(ctx, `SELECT o.id, u.id FROM organizations o JOIN users u ON u.tenant_id = o.tenant_id WHERE o.tenant_id = $1`, tenant.ID).Scan(&alice.OrganizationID, &alice.UserID); err != nil {
+		t.Fatal(err)
+	}
+	documents := []chat.Document{
+		{Name: "notes.txt", Format: chat.DocumentText, SizeBytes: 12, Text: "Bonjour Jean"},
+		{Name: "clients.csv", Format: chat.DocumentCSV, SizeBytes: 9, Text: "nom\nJean"},
+	}
+	conversation, reply, err := store.CreateConversation(ctx, alice, chat.NewConversation{Title: "Docs", Model: "acme/a"}, "Résume", documents)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, claimed, token, err := store.ClaimReply(ctx, alice, conversation.ID, reply.ID, time.Hour)
+	if err != nil || token == "" || !reflect.DeepEqual(claimed[0].Documents, documents) || claimed[1].Documents != nil {
+		t.Fatalf("claimed messages = %+v, %v", claimed, err)
+	}
+	if _, err := store.FinishReply(ctx, alice, conversation.ID, reply.ID, token, chat.Reply{Status: chat.StatusComplete, Content: "Lu"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.SubmitMessage(ctx, alice, conversation.ID, "Sans document", nil); err != nil {
+		t.Fatal(err)
+	}
+	_, messages, err := store.Conversation(ctx, alice, conversation.ID)
+	if err != nil || len(messages) != 4 || !reflect.DeepEqual(messages[0].Documents, documents) || messages[2].Documents != nil {
+		t.Fatalf("Conversation() = %+v, %v", messages, err)
+	}
+
+	// The constraints refuse what the core never produces, without a partial
+	// write.
+	six := make([]chat.Document, 6)
+	for i := range six {
+		six[i] = chat.Document{Name: "a.txt", Format: chat.DocumentText, Text: "a"}
+	}
+	for name, invalid := range map[string][]chat.Document{
+		"sixth document": six,
+		"other format":   {{Name: "a.xlsx", Format: "xlsx", Text: "a"}},
+		"empty text":     {{Name: "a.txt", Format: chat.DocumentText}},
+		"empty name":     {{Format: chat.DocumentText, Text: "a"}},
+		"oversized text": {{Name: "a.txt", Format: chat.DocumentText, Text: strings.Repeat("a", 1048577)}},
+	} {
+		if _, _, err := store.CreateConversation(ctx, alice, chat.NewConversation{Title: "Refusé", Model: "acme/a"}, "x", invalid); err == nil {
+			t.Errorf("%s accepted", name)
+		}
+	}
+	if listed, _ := store.ListConversations(ctx, alice, 10); len(listed) != 1 {
+		t.Fatalf("refused documents left %d conversations", len(listed))
+	}
+
+	// Another tenant reads no document, and cannot attach one to this
+	// tenant's message.
+	other, err := f.store.CreateTenant(ctx, platform.Actor{PrincipalID: f.actor.ID, PlatformRole: "admin:platform"}, platform.CreateTenant{Slug: "chat-documents-other", Name: "Other", Domain: "chat-documents-other.test", OwnerEmail: f.actor.Email})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := withTenant(ctx, app, other.ID, func(tx pgx.Tx) error {
+		var count int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM chat_attachments`).Scan(&count); err != nil || count != 0 {
+			t.Errorf("another tenant reads %d documents, %v", count, err)
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO chat_attachments (tenant_id, message_id, position, name, format, size_bytes, text) VALUES ($1, $2, 3, 'x.txt', 'txt', 1, 'x')`, tenant.ID, messages[0].ID)
+		return err
+	}); err == nil {
+		t.Fatal("another tenant attached a document")
+	}
+
+	if err := store.DeleteConversation(ctx, alice, conversation.ID); err != nil {
+		t.Fatal(err)
+	}
+	var left int
+	if err := owner.QueryRow(ctx, `SELECT count(*) FROM chat_attachments WHERE tenant_id = $1`, tenant.ID).Scan(&left); err != nil || left != 0 {
+		t.Fatalf("documents left after delete = %d, %v", left, err)
 	}
 }

@@ -130,6 +130,7 @@ internal/core/accessmail/                     bounded access-email delivery
 internal/core/tenancy/                        tenants, domains, organizations, memberships, teams
 internal/core/chat/                           conversations, replies, gateway failure kinds
 internal/adapter/driven/persistence/          pgx stores, tenant transactions, embedded migrations
+internal/adapter/driven/documents/            text of attached TXT, Markdown and CSV documents
 internal/adapter/driven/github/               direct GitHub OAuth adapter
 internal/adapter/driven/oidc/                 Google and generic OIDC adapter
 internal/adapter/driven/smtp/                 informational access email
@@ -312,6 +313,18 @@ disabled. Without `CHAT_XOLO_API_TOKEN`, the chat pages say that no gateway is
 configured. Prompts and replies are never logged; logs carry conversation IDs,
 model names and gateway errors only.
 
+A message carries up to five documents: plain text (`.txt`), Markdown (`.md`,
+`.markdown`) or CSV (`.csv`), UTF-8, together at most
+`CHAT_MAX_ATTACHMENT_BYTES`, each read to at most `CHAT_MAX_DOCUMENT_TEXT_BYTES`
+of text. The model reads each document after its message as
+`<document index="1" format="csv">...</document>`, numbered in order, without
+its file name. The text read is kept with the message, and its name, format and
+size are shown on it; the file itself is never stored, nor written to disk: the
+composer routes read it in memory. A refused document is named, the message is
+given back and the files chosen are listed to attach again. Only the multipart
+posts of the two composer routes may send more than 1 MiB, and only once
+authorized do they get two minutes to send it.
+
 ## Branding
 
 One image serves any brand: the deployment names and styles the product at
@@ -396,6 +409,8 @@ Important variables:
 | `CHAT_XOLO_DEFAULT_MODEL` | empty; at most 200 bytes |
 | `CHAT_XOLO_RESPONSE_HEADER_TIMEOUT` | `30s`; one second to five minutes |
 | `CHAT_MAX_MESSAGE_BYTES` | `16384`; 1024 to 65536 |
+| `CHAT_MAX_ATTACHMENT_BYTES` | `10485760` (10 MiB), the files of one message together; 65536 to 52428800 |
+| `CHAT_MAX_DOCUMENT_TEXT_BYTES` | `131072`, the text read from one document; 4096 to 1048576 |
 
 Provider variables are listed in `.env.dist`. Empty complete credential sets
 disable providers; partial sets fail startup. Production requires HTTPS for
@@ -814,6 +829,8 @@ replica cannot create a tenant without `Home`.
 
 Migration `000018` adds the chat tables. Its rollback refuses while any
 conversation exists: export and delete them first, or prefer a forward fix.
+Migration `000019` adds the documents of chat messages; its rollback refuses
+while any document is stored.
 
 Rolling back 000006 discards new sessions, platform audit, and outbox history
 and expands global identity links back onto tenant accounts. Treat rollback as

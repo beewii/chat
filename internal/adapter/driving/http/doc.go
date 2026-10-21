@@ -73,6 +73,16 @@
 // redirects to the conversation at once; the composer form posts without
 // htmx.
 //
+// The composer posts multipart/form-data with up to five files in its
+// documents field. readComposerForm reads the parts as a stream, in memory,
+// never to disk, after the route's authorization, which extends the read and
+// write deadlines by two minutes; the body limit (bodyLimit) grows by
+// Options.MaxAttachmentBytes for the multipart posts of the two composer
+// routes only. A refusal of the files or of a document renders the composer
+// with the message and the names of the files chosen, to attach again, and
+// names the refused document. Sent documents show on their message by name,
+// format and size, never by their text.
+//
 // A pending reply follows GET .../replies/{rid}/stream with the htmx SSE
 // extension: "delta" events append escaped fragments, and one "done" event
 // replaces the reply with the conversation from it on and swaps in, out of

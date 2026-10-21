@@ -33,8 +33,9 @@
 // A non-empty XoloAPIToken enables the chat (ChatEnabled); XoloBaseURL is
 // then required, absolute, without credentials, query or fragment, and https
 // in production. XoloAuth accepts api_token only. The default model is
-// optional, the response header timeout is one second to five minutes and
-// MaxMessageBytes is 1024 to 65536.
+// optional, the response header timeout is one second to five minutes,
+// MaxMessageBytes is 1024 to 65536, MaxAttachmentBytes 64 KiB to 50 MiB and
+// MaxDocumentTextBytes 4 KiB to 1 MiB, the bound of the stored text.
 // DeletionRetention defaults to 30 days (one second through ten years); it is
 // persisted when deletion is scheduled. PurgePollInterval defaults to one minute
 // (one second through one hour). Expiry alone never authorizes a purge.

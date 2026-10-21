@@ -518,7 +518,8 @@ func TestChatDefaultsAndBounds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.ChatEnabled() || cfg.XoloAuth != XoloAuthAPIToken || cfg.XoloResponseHeaderTimeout != 30*time.Second || cfg.MaxMessageBytes != 16384 {
+	if cfg.ChatEnabled() || cfg.XoloAuth != XoloAuthAPIToken || cfg.XoloResponseHeaderTimeout != 30*time.Second || cfg.MaxMessageBytes != 16384 ||
+		cfg.MaxAttachmentBytes != 10485760 || cfg.MaxDocumentTextBytes != 131072 {
 		t.Fatalf("chat defaults = %+v", cfg)
 	}
 
@@ -527,6 +528,8 @@ func TestChatDefaultsAndBounds(t *testing.T) {
 	t.Setenv(Prefix+"XOLO_DEFAULT_MODEL", "acme/"+strings.Repeat("m", 195))
 	t.Setenv(Prefix+"XOLO_RESPONSE_HEADER_TIMEOUT", "5m")
 	t.Setenv(Prefix+"MAX_MESSAGE_BYTES", "65536")
+	t.Setenv(Prefix+"MAX_ATTACHMENT_BYTES", "52428800")
+	t.Setenv(Prefix+"MAX_DOCUMENT_TEXT_BYTES", "1048576")
 	if cfg, err := Load(); err != nil || !cfg.ChatEnabled() {
 		t.Fatalf("boundary chat settings rejected: %v", err)
 	}
@@ -545,6 +548,10 @@ func TestChatDefaultsAndBounds(t *testing.T) {
 		"header timeout long":    {"XOLO_RESPONSE_HEADER_TIMEOUT": "301s"},
 		"message bytes small":    {"MAX_MESSAGE_BYTES": "1023"},
 		"message bytes large":    {"MAX_MESSAGE_BYTES": "65537"},
+		"attachments small":      {"MAX_ATTACHMENT_BYTES": "65535"},
+		"attachments large":      {"MAX_ATTACHMENT_BYTES": "52428801"},
+		"document text small":    {"MAX_DOCUMENT_TEXT_BYTES": "4095"},
+		"document text large":    {"MAX_DOCUMENT_TEXT_BYTES": "1048577"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			for key, value := range values {

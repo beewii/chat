@@ -119,6 +119,10 @@ type Config struct {
 	XoloDefaultModel          string        `env:"XOLO_DEFAULT_MODEL" envDefault:""`
 	XoloResponseHeaderTimeout time.Duration `env:"XOLO_RESPONSE_HEADER_TIMEOUT" envDefault:"30s"`
 	MaxMessageBytes           int           `env:"MAX_MESSAGE_BYTES" envDefault:"16384"`
+	// MaxAttachmentBytes bounds the files attached to one message, all
+	// together; MaxDocumentTextBytes bounds the text read from one of them.
+	MaxAttachmentBytes   int64 `env:"MAX_ATTACHMENT_BYTES" envDefault:"10485760"`
+	MaxDocumentTextBytes int   `env:"MAX_DOCUMENT_TEXT_BYTES" envDefault:"131072"`
 }
 
 // XoloAuthAPIToken authenticates the chat to Xolo with one static token.
@@ -469,6 +473,12 @@ func (c Config) validateChat() []error {
 	}
 	if c.MaxMessageBytes < 1024 || c.MaxMessageBytes > 65536 {
 		errs = append(errs, errors.New("max message bytes must be between 1024 and 65536"))
+	}
+	if c.MaxAttachmentBytes < 65536 || c.MaxAttachmentBytes > 52428800 {
+		errs = append(errs, errors.New("max attachment bytes must be between 65536 and 52428800"))
+	}
+	if c.MaxDocumentTextBytes < 4096 || c.MaxDocumentTextBytes > 1048576 {
+		errs = append(errs, errors.New("max document text bytes must be between 4096 and 1048576"))
 	}
 	return errs
 }

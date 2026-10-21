@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/beewii/chat/internal/adapter/driven/documents"
 	"github.com/beewii/chat/internal/adapter/driven/xolo"
 	chatdomain "github.com/beewii/chat/internal/core/chat/domain"
 	chatservice "github.com/beewii/chat/internal/core/chat/service"
@@ -83,25 +84,25 @@ func (s *memoryChatStore) find(owner chatdomain.Owner, id string) (*memoryConver
 	return nil, chatdomain.ErrNotFound
 }
 
-func (s *memoryChatStore) turn(stored *memoryConversation, content string) chatdomain.Message {
+func (s *memoryChatStore) turn(stored *memoryConversation, content string, documents []chatdomain.Document) chatdomain.Message {
 	s.nextID += 2
 	stored.messages = append(stored.messages,
-		chatdomain.Message{ID: s.nextID - 1, Role: chatdomain.RoleUser, Status: chatdomain.StatusComplete, Content: content},
+		chatdomain.Message{ID: s.nextID - 1, Role: chatdomain.RoleUser, Status: chatdomain.StatusComplete, Content: content, Documents: documents},
 		chatdomain.Message{ID: s.nextID, Role: chatdomain.RoleAssistant, Status: chatdomain.StatusPending})
 	stored.conversation.UpdatedAt = time.Now()
 	return stored.messages[len(stored.messages)-1]
 }
 
-func (s *memoryChatStore) CreateConversation(_ context.Context, owner chatdomain.Owner, conversation chatdomain.NewConversation, content string) (chatdomain.Conversation, chatdomain.Message, error) {
+func (s *memoryChatStore) CreateConversation(_ context.Context, owner chatdomain.Owner, conversation chatdomain.NewConversation, content string, documents []chatdomain.Document) (chatdomain.Conversation, chatdomain.Message, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	stored := &memoryConversation{conversation: chatdomain.Conversation{ID: fmt.Sprintf("00000000-0000-0000-0000-%012d", len(s.conversations)+1), Title: conversation.Title, Model: conversation.Model}, owner: owner, claimed: map[int64]string{}}
 	s.conversations = append([]*memoryConversation{stored}, s.conversations...)
-	reply := s.turn(stored, content)
+	reply := s.turn(stored, content, documents)
 	return stored.conversation, reply, nil
 }
 
-func (s *memoryChatStore) SubmitMessage(_ context.Context, owner chatdomain.Owner, conversationID, content string) (chatdomain.Message, error) {
+func (s *memoryChatStore) SubmitMessage(_ context.Context, owner chatdomain.Owner, conversationID, content string, documents []chatdomain.Document) (chatdomain.Message, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	stored, err := s.find(owner, conversationID)
@@ -111,7 +112,7 @@ func (s *memoryChatStore) SubmitMessage(_ context.Context, owner chatdomain.Owne
 	if last := stored.messages[len(stored.messages)-1]; last.Status == chatdomain.StatusPending {
 		return chatdomain.Message{}, chatdomain.ErrReplyInProgress
 	}
-	return s.turn(stored, content), nil
+	return s.turn(stored, content, documents), nil
 }
 
 func (s *memoryChatStore) ClaimReply(_ context.Context, owner chatdomain.Owner, conversationID string, replyID int64, _ time.Duration) (chatdomain.Conversation, []chatdomain.Message, string, error) {
@@ -334,13 +335,13 @@ func newChatFixture(t *testing.T) chatFixture {
 	logger := slog.New(slog.NewTextHandler(logs, nil))
 	client := xolo.New(server.URL+"/api/v1", "token", server.Client(), time.Second)
 	store := &memoryChatStore{}
-	chat := chatservice.New(client, client, store, chatservice.Options{DefaultModel: "acme/large", MaxMessageBytes: 1024, Logger: logger})
+	chat := chatservice.New(client, client, store, chatservice.Options{DefaultModel: "acme/large", MaxMessageBytes: 1024, TextExtractor: documents.Extractor{}, MaxDocumentTextBytes: 4096, Logger: logger})
 	t.Cleanup(func() { _ = chat.Close(context.Background()) })
 	auth, tenancy := defaultFakes()
 	handler := NewHandler(Options{
 		Logger: logger, Readiness: fakeReadiness{}, Auth: auth, Tenancy: tenancy, BaseURL: "http://app.localhost:8080",
 		SessionTTL: time.Hour, AuthRequestTTL: 10 * time.Minute, AuthHandoffTTL: time.Minute, AuthRateLimitPerClient: 30, AuthRateLimitGlobal: 100, Development: true,
-		Chat: chat,
+		Chat: chat, MaxAttachmentBytes: testAttachmentBytes,
 	})
 	return chatFixture{handler: handler, xolo: gateway, store: store, logs: logs}
 }
@@ -544,7 +545,7 @@ func TestPendingReplyCanBeResumed(t *testing.T) {
 	path := f.start(t, "Bonjour")
 	conversationID := strings.TrimPrefix(path, "/o/main/chat/")
 	owner := f.store.conversations[0].owner
-	reply, err := f.store.SubmitMessage(context.Background(), owner, conversationID, "Resté sans réponse")
+	reply, err := f.store.SubmitMessage(context.Background(), owner, conversationID, "Resté sans réponse", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

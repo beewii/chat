@@ -60,6 +60,9 @@ type Options struct {
 	// Replies is cancelled at shutdown: it ends the reply streams, which
 	// graceful shutdown would otherwise wait for. Replies keep generating.
 	Replies context.Context
+	// MaxAttachmentBytes bounds the files of one message, all together;
+	// zero means 10 MiB.
+	MaxAttachmentBytes int64
 }
 
 type handler struct {
@@ -85,9 +88,13 @@ type handler struct {
 	brand                 appcomponents.Brand
 	chat                  chatService
 	replies               context.Context
-	globalMux             *http.ServeMux
-	baseMux               *http.ServeMux
-	tenantMux             *http.ServeMux
+	// maxAttachmentBytes bounds the files of one message; uploads matches
+	// the composer routes that may send them.
+	maxAttachmentBytes int64
+	uploads            *http.ServeMux
+	globalMux          *http.ServeMux
+	baseMux            *http.ServeMux
+	tenantMux          *http.ServeMux
 }
 
 func NewHandler(options Options) http.Handler {
@@ -122,6 +129,11 @@ func NewHandler(options Options) http.Handler {
 		brand:                 options.Brand.Brand(),
 		chat:                  options.Chat,
 		replies:               options.Replies,
+		maxAttachmentBytes:    options.MaxAttachmentBytes,
+		uploads:               uploadRoutes(),
+	}
+	if h.maxAttachmentBytes <= 0 {
+		h.maxAttachmentBytes = defaultMaxAttachmentBytes
 	}
 	if h.replies == nil {
 		h.replies = context.Background()
@@ -175,7 +187,7 @@ func NewHandler(options Options) http.Handler {
 
 	var result http.Handler = http.HandlerFunc(h.dispatch)
 	result = http.NewCrossOriginProtection().Handler(result)
-	result = maxBody(result, maxRequestBody)
+	result = maxBody(result, h.bodyLimit)
 	result = requestLogging(logger, result)
 	result = recoverPanic(logger, result)
 	result = requestID(result)

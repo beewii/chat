@@ -130,4 +130,9 @@
 // that took over. A title search escapes the LIKE wildcards of the query,
 // and renaming leaves updated_at, so the list keeps its order. Message
 // content stays in these tables. Rollback refuses while conversations exist.
+// Migration 000019 adds chat_attachments: the text read from up to five
+// documents of a member message, with their name, format and size, stored
+// in the transaction of their message and read back with the conversation
+// in one query. They go with their message by cascade. Rollback refuses
+// while documents exist.
 package persistence
