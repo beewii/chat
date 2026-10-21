@@ -25,3 +25,11 @@ func currentPage(current bool) templ.Attributes {
 	}
 	return nil
 }
+
+// searchLinkAttributes announce Ctrl K on the search link, which chat.js
+// follows on that shortcut.
+func searchLinkAttributes(current bool) templ.Attributes {
+	attributes := templ.Attributes{"aria-keyshortcuts": "Control+K", "data-open-search": true}
+	maps.Copy(attributes, currentPage(current))
+	return attributes
+}

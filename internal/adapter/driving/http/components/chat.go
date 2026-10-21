@@ -29,6 +29,11 @@ func failureNoticeOf(failure chatdomain.Failure) failureNotice {
 	}
 }
 
+// FailureTitle names why a reply failed, as its notice does.
+func FailureTitle(failure chatdomain.Failure) string {
+	return failureNoticeOf(failure).Title
+}
+
 // Composer is the message form of a new or open conversation.
 type Composer struct {
 	Action string

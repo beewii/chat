@@ -48,4 +48,12 @@ type ConversationStore interface {
 	// ListConversations returns the most recently active conversations
 	// first.
 	ListConversations(ctx context.Context, owner domain.Owner, limit int) ([]domain.Conversation, error)
+	// SearchConversations returns the conversations whose title contains
+	// query, ignoring case, the most recently active first.
+	SearchConversations(ctx context.Context, owner domain.Owner, query string, limit int) ([]domain.Conversation, error)
+	// RenameConversation sets the title of a conversation without changing
+	// its activity, so it keeps its place in the list.
+	RenameConversation(ctx context.Context, owner domain.Owner, conversationID, title string) error
+	// DeleteConversation deletes a conversation and its messages.
+	DeleteConversation(ctx context.Context, owner domain.Owner, conversationID string) error
 }

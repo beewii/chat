@@ -1,29 +1,39 @@
 package httpadapter
 
 import (
+	"strconv"
+	"strings"
+
 	"github.com/beewii/chat/internal/adapter/driving/http/ui/alert"
+	"github.com/beewii/chat/internal/adapter/driving/http/ui/button"
 	"github.com/beewii/chat/internal/adapter/driving/http/ui/icon"
+	"github.com/beewii/chat/internal/adapter/driving/http/ui/input"
 
 	appcomponents "github.com/beewii/chat/internal/adapter/driving/http/components"
 )
 
 // chatFrame is the full-height column of the chat pages: a header naming the
 // page, the region that scrolls, then the composer.
-templ chatFrame(shell appcomponents.Shell, title, subtitle string) {
+templ chatFrame(shell appcomponents.Shell, heading templ.Component) {
 	@appcomponents.AppShell(shell) {
 		<div class="flex h-full min-h-0 flex-col">
 			<header class="flex min-h-14 flex-none items-center gap-1.5 border-b border-border px-[clamp(8px,2vw,16px)] py-1.5">
 				@appcomponents.SidebarOpenButton()
-				<div class="mx-1 flex min-w-0 flex-1 flex-col">
-					<h1 class="m-0 truncate text-[15px] font-semibold">{ title }</h1>
-					if subtitle != "" {
-						<span class="truncate text-[12px] text-muted-foreground">{ subtitle }</span>
-					}
-				</div>
+				@heading
 			</header>
 			{ children... }
 		</div>
 	}
+}
+
+// chatHeading names a chat page, with an optional subtitle.
+templ chatHeading(title, subtitle string) {
+	<div class="mx-1 flex min-w-0 flex-1 flex-col">
+		<h1 id="page-heading" class="m-0 truncate text-[15px] font-semibold">{ title }</h1>
+		if subtitle != "" {
+			<span class="truncate text-[12px] text-muted-foreground">{ subtitle }</span>
+		}
+	</div>
 }
 
 templ chatPage(state chatState) {
@@ -34,7 +44,7 @@ templ chatPage(state chatState) {
 
 templ chatMain(state chatState) {
 	<title>{ appcomponents.PageTitle(ctx, "Nouvelle conversation - "+state.Organization.Name) }</title>
-	@chatFrame(state.Shell, "Nouvelle conversation", state.Organization.Name) {
+	@chatFrame(state.Shell, chatHeading("Nouvelle conversation", state.Organization.Name)) {
 		<div class="min-h-0 flex-1 overflow-y-auto">
 			<div class="mx-auto grid w-full max-w-[760px] gap-6 px-[clamp(16px,4vw,40px)] py-8">
 				if state.Problem != chatProblemNone {
@@ -86,7 +96,10 @@ templ conversationPage(state conversationState) {
 templ conversationMain(state conversationState) {
 	<title>{ appcomponents.PageTitle(ctx, state.Conversation.Title+" - "+state.Organization.Name) }</title>
 	{{ label := appcomponents.ModelLabel(state.Conversation.Model, state.Models) }}
-	@chatFrame(state.Shell, state.Conversation.Title, label) {
+	@chatFrame(state.Shell, conversationHeading(state, label)) {
+		if state.Mode == conversationDelete {
+			@deleteConfirmation(state)
+		}
 		if state.modelUnavailable() {
 			<div role="status" class="flex flex-none flex-wrap items-center gap-x-3.5 gap-y-2 border-b border-border bg-warning-soft px-[clamp(12px,3vw,24px)] py-2.5 text-foreground">
 				@icon.CircleAlert(icon.Props{Class: "text-warning", Attributes: templ.Attributes{"aria-hidden": "true"}})
@@ -103,6 +116,148 @@ templ conversationMain(state conversationState) {
 	}
 }
 
+// conversationHeading names the conversation and offers its actions, or the
+// form that renames it. Every action is a link or a form, so it works without
+// JavaScript.
+templ conversationHeading(state conversationState, label string) {
+	{{ path := conversationPath(state.Organization.Slug, state.Conversation.ID) }}
+	if state.Mode == conversationRename {
+		<h1 id="page-heading" class="sr-text">{ state.Conversation.Title }</h1>
+		<form method="post" action={ templ.SafeURL(path + "/title") } hx-boost="false" novalidate class="mx-1 flex min-w-0 flex-1 flex-wrap items-center gap-2">
+			<label for="conversation-title" class="sr-text">Titre de la conversation</label>
+			@input.Input(input.Props{ID: "conversation-title", Name: "title", Value: state.Title.Draft, Class: "h-9 min-w-[200px] flex-1", Attributes: titleAttributes(state.Title.Error)})
+			@button.Button(button.Props{Type: button.TypeSubmit, Size: button.SizeSm}) {
+				Enregistrer
+			}
+			@appcomponents.LinkButton(button.Props{Href: path, Variant: button.VariantGhost, Size: button.SizeSm}) {
+				Annuler
+			}
+			if state.Title.Error != "" {
+				<p id="conversation-title-error" role="alert" class="m-0 w-full text-[13px] text-pretty text-destructive">{ state.Title.Error }</p>
+			}
+		</form>
+	} else {
+		@chatHeading(state.Conversation.Title, label)
+		<nav aria-label="Actions sur la conversation" class="flex flex-none items-center gap-0.5">
+			@conversationAction(path+"/rename", "Renommer", false) {
+				@icon.Pencil(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
+			}
+			@conversationAction(path+"/export", "Exporter en Markdown", true) {
+				@icon.Download(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
+			}
+			@conversationAction(path+"/delete", "Supprimer", false) {
+				@icon.Trash2(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
+			}
+		</nav>
+	}
+}
+
+// conversationAction is an icon link to one action on the conversation. A
+// download is a plain link: htmx would swap the file into the page.
+templ conversationAction(href, label string, download bool) {
+	<a
+		href={ templ.SafeURL(href) }
+		aria-label={ label }
+		title={ label }
+		if download {
+			download
+			hx-boost="false"
+		}
+		class={ "inline-flex size-9 items-center justify-center rounded-[8px] text-muted-foreground hover:bg-accent hover:text-foreground [&_svg]:size-[17px] " + appcomponents.FocusOutline }
+	>
+		{ children... }
+	</a>
+}
+
+// deleteConfirmation asks before deleting the conversation. chat.js defers
+// the deletion so that it can be undone for a few seconds.
+templ deleteConfirmation(state conversationState) {
+	{{ path := conversationPath(state.Organization.Slug, state.Conversation.ID) }}
+	<section role="alertdialog" aria-labelledby="delete-title" aria-describedby="delete-description" class="flex flex-none flex-wrap items-center gap-x-4 gap-y-2.5 border-b border-border bg-danger-soft px-[clamp(12px,3vw,24px)] py-3">
+		<div class="grid min-w-[220px] flex-1 gap-0.5">
+			<h2 id="delete-title" class="m-0 text-[15px] font-semibold">{ "Supprimer « " + state.Conversation.Title + " » ?" }</h2>
+			<p id="delete-description" class="m-0 text-[14px] text-pretty">La conversation et tous ses messages seront supprimés définitivement.</p>
+		</div>
+		<form method="post" action={ templ.SafeURL(path + "/delete") } hx-boost="false" class="flex items-center gap-2" data-delete-form>
+			@appcomponents.LinkButton(button.Props{Href: path, Variant: button.VariantOutline, Size: button.SizeSm, Attributes: templ.Attributes{"autofocus": true}}) {
+				Annuler
+			}
+			@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantDestructive, Size: button.SizeSm}) {
+				Supprimer
+			}
+		</form>
+	</section>
+}
+
+templ searchPage(state searchState) {
+	@layout("Rechercher - " + state.Organization.Name) {
+		@searchMain(state)
+	}
+}
+
+// searchMain searches the member's conversations by title. The form works as
+// a plain GET; with htmx, the results follow the typing.
+templ searchMain(state searchState) {
+	<title>{ appcomponents.PageTitle(ctx, "Rechercher - "+state.Organization.Name) }</title>
+	@chatFrame(state.Shell, chatHeading("Rechercher", state.Organization.Name)) {
+		<div class="min-h-0 flex-1 overflow-y-auto">
+			<div class="mx-auto grid w-full max-w-[760px] gap-5 px-[clamp(16px,4vw,40px)] py-8">
+				<form method="get" action={ templ.SafeURL(searchPath(state.Organization.Slug)) } role="search" class="flex flex-wrap items-center gap-2">
+					<label for="search-query" class="sr-text">Rechercher dans les titres des conversations</label>
+					@input.Input(input.Props{
+						ID:          "search-query",
+						Name:        "q",
+						Type:        "search",
+						Value:       state.Query,
+						Placeholder: "Rechercher dans les titres",
+						Class:       "h-10 min-w-[220px] flex-1",
+						Attributes: templ.Attributes{
+							"autofocus":     true,
+							"autocomplete":  "off",
+							"maxlength":     "200",
+							"hx-get":        searchPath(state.Organization.Slug),
+							"hx-trigger":    "input changed delay:250ms, search",
+							"hx-target":     "#" + searchResultsID,
+							"hx-push-url":   "true",
+							"hx-sync":       "this:replace",
+							"aria-controls": searchResultsID,
+						},
+					})
+					@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline}) {
+						@icon.Search(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
+						Rechercher
+					}
+				</form>
+				@searchResults(state)
+			</div>
+		</div>
+	}
+}
+
+// searchResults lists the conversations found, most recent first, and
+// announces their count.
+templ searchResults(state searchState) {
+	<section id={ searchResultsID } aria-live="polite" aria-label="Résultats de la recherche" class="grid gap-2">
+		if !state.Searched {
+			<p class="m-0 text-[14px] text-pretty text-muted-foreground">Saisissez un mot du titre d'une conversation.</p>
+		} else if len(state.Results) == 0 {
+			<p class="m-0 text-[14px] text-pretty text-muted-foreground">{ "Aucune conversation ne correspond à « " + strings.TrimSpace(state.Query) + " »." }</p>
+		} else {
+			<p class="m-0 text-[13px] text-muted-foreground">{ searchCount(len(state.Results)) }</p>
+			<ul class="m-0 grid list-none gap-1 p-0">
+				for _, result := range state.Results {
+					<li>
+						<a href={ templ.SafeURL(result.Href) } class={ "flex flex-wrap items-baseline justify-between gap-x-3 rounded-[8px] px-3 py-2.5 hover:bg-accent " + appcomponents.FocusOutline }>
+							<span class="min-w-0 font-semibold [overflow-wrap:anywhere]">{ result.Title }</span>
+							<span class="text-[13px] text-muted-foreground">{ result.Date }</span>
+						</a>
+					</li>
+				}
+			</ul>
+		}
+	</section>
+}
+
 // chatComposerHelp says why the composer refuses input; empty when it takes
 // it.
 func chatComposerHelp(noModel, modelGone, pending bool) string {
@@ -116,4 +271,21 @@ func chatComposerHelp(noModel, modelGone, pending bool) string {
 	default:
 		return ""
 	}
+}
+
+// titleAttributes ties the title field to its error.
+func titleAttributes(problem string) templ.Attributes {
+	attributes := templ.Attributes{"autofocus": true, "maxlength": "80", "autocomplete": "off"}
+	if problem != "" {
+		attributes["aria-invalid"] = "true"
+		attributes["aria-describedby"] = "conversation-title-error"
+	}
+	return attributes
+}
+
+func searchCount(count int) string {
+	if count == 1 {
+		return "1 conversation trouvée"
+	}
+	return strconv.Itoa(count) + " conversations trouvées"
 }

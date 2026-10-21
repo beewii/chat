@@ -26,16 +26,19 @@ type Shell struct {
 	// ChatHref starts a conversation, empty without the chat permission.
 	HomeHref string
 	ChatHref string
-	// Conversations are the member's most recent ones; ActiveConversation is
-	// the href of the conversation the page shows.
-	Conversations      []ConversationLink
+	// ConversationGroups are the member's most recent conversations by
+	// recency; ActiveConversation is the href of the conversation the page
+	// shows. SearchHref searches them all, empty without the chat.
+	ConversationGroups []ConversationGroup
 	ActiveConversation string
+	SearchHref         string
 	Collapsed          bool
 	User               UserMenu
 }
 
 // ConversationLink is one conversation of the sidebar.
 type ConversationLink struct {
+	ID    string
 	Href  string
 	Title string
 }

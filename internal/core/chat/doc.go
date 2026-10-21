@@ -47,6 +47,12 @@
 // reads. The history is sent whole, never truncated behind the member's back:
 // a conversation too long for its model asks for a new one.
 //
+// A member renames a conversation with a title of 1 to 80 characters,
+// whitespace collapsed, which keeps its place in the list; searches titles,
+// ignoring case, where a blank query or one longer than any title finds
+// nothing without asking the store; and deletes a conversation, which first
+// stops the replies this process generates for it.
+//
 // Message content is personal data: the core never logs it, and logs carry
 // conversation identifiers, model names and gateway errors only.
 package chat

@@ -1,11 +1,94 @@
-// Behavior of the chat pages: copy buttons, Enter to send, and a transcript
-// that follows a streamed reply while the member reads its end. Forms and
+// Behavior of the chat pages: copy buttons, Enter to send, a transcript that
+// follows a streamed reply while the member reads its end, Ctrl K to search,
+// a draft kept per conversation and a deletion that can be undone. Forms and
 // links still work without it.
 (function () {
   "use strict";
 
   // How close to the end the transcript must be to follow new text.
   var FOLLOW_MARGIN = 80;
+  // Drafts stay in this browser only, by composer action, until sent.
+  var DRAFTS_KEY = "chat-drafts";
+  // How long a deletion can be undone before it is sent.
+  var UNDO_DELAY = 8000;
+
+  // Storage can throw when the browser blocks it: drafts are then not kept.
+  function readDrafts() {
+    try {
+      return JSON.parse(window.localStorage.getItem(DRAFTS_KEY) || "{}") || {};
+    } catch (error) {
+      return {};
+    }
+  }
+
+  function writeDrafts(drafts) {
+    try {
+      if (Object.keys(drafts).length === 0) {
+        window.localStorage.removeItem(DRAFTS_KEY);
+      } else {
+        window.localStorage.setItem(DRAFTS_KEY, JSON.stringify(drafts));
+      }
+    } catch (error) {
+      // Blocked storage keeps no draft.
+    }
+  }
+
+  function draftKey(textarea) {
+    return textarea.form ? textarea.form.getAttribute("action") : null;
+  }
+
+  function saveDraft(textarea) {
+    var key = draftKey(textarea);
+    if (!key) {
+      return;
+    }
+    var drafts = readDrafts();
+    if (textarea.value.trim() === "") {
+      delete drafts[key];
+    } else {
+      drafts[key] = textarea.value;
+    }
+    writeDrafts(drafts);
+  }
+
+  function forgetDraft(key) {
+    var drafts = readDrafts();
+    delete drafts[key];
+    writeDrafts(drafts);
+  }
+
+  // A draft the server gave back, after a refusal, wins over the stored one.
+  function restoreDraft(root) {
+    root.querySelectorAll("[data-composer] textarea").forEach(function (textarea) {
+      var draft = readDrafts()[draftKey(textarea)];
+      if (draft && textarea.value === "" && !textarea.disabled) {
+        textarea.value = draft;
+      }
+    });
+  }
+
+  function toast(text, action) {
+    if (!window.templ || !window.templ.toast) {
+      return;
+    }
+    var options = { title: text, timeout: 4500 };
+    if (action) {
+      options.timeout = UNDO_DELAY;
+      options.actionProps = { children: action.label, onClick: action.run };
+    }
+    window.templ.toast.add(options);
+  }
+
+  // A boosted link keeps this script's state, which a pending deletion needs;
+  // without one, the page loads in full.
+  function navigate(href) {
+    var link = document.querySelector('[data-slot="sidebar"] a[href="' + href + '"]');
+    if (link) {
+      link.click();
+    } else {
+      window.location.assign(href);
+    }
+  }
 
   function announce(text) {
     var region = document.querySelector("[data-live-polite]");
@@ -130,10 +213,123 @@
     }
   });
 
+  document.addEventListener("input", function (event) {
+    if (event.target.matches("[data-composer] textarea")) {
+      saveDraft(event.target);
+    }
+  });
+
+  // A sent message is no draft anymore; Stop keeps it.
+  document.addEventListener("submit", function (event) {
+    var form = event.target;
+    if (!form.matches("[data-composer]")) {
+      return;
+    }
+    var submitter = event.submitter;
+    if (!submitter || !submitter.hasAttribute("formaction")) {
+      forgetDraft(form.getAttribute("action"));
+    }
+  });
+
+  // Signing out leaves no draft in this browser.
+  document.addEventListener("click", function (event) {
+    if (event.target instanceof Element && event.target.closest("[data-sign-out]")) {
+      writeDrafts({});
+    }
+  });
+
+  // Ctrl K, or Cmd K, opens the search.
+  document.addEventListener("keydown", function (event) {
+    if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "k") {
+      var search = document.querySelector("[data-open-search]");
+      if (search) {
+        event.preventDefault();
+        search.click();
+      }
+    }
+  });
+
+  // A confirmed deletion waits UNDO_DELAY with the conversation hidden, then
+  // is posted; leaving the page posts it at once.
+  var pendingDelete = null;
+
+  function hidePendingDelete() {
+    if (pendingDelete) {
+      document.querySelectorAll('[data-conversation-item="' + pendingDelete.id + '"]').forEach(function (item) {
+        item.hidden = true;
+      });
+    }
+  }
+
+  function sendDelete(keepalive) {
+    if (!pendingDelete) {
+      return;
+    }
+    var deletion = pendingDelete;
+    pendingDelete = null;
+    window.clearTimeout(deletion.timer);
+    fetch(deletion.action, { method: "POST", credentials: "same-origin", keepalive: keepalive === true, redirect: "manual" }).then(
+      function (response) {
+        if (response.type !== "opaqueredirect" && !response.ok) {
+          throw new Error(String(response.status));
+        }
+        forgetDraft(deletion.conversation + "/messages");
+        document.querySelectorAll('[data-conversation-item="' + deletion.id + '"]').forEach(function (item) {
+          item.remove();
+        });
+      }
+    ).catch(function () {
+      document.querySelectorAll('[data-conversation-item="' + deletion.id + '"]').forEach(function (item) {
+        item.hidden = false;
+      });
+      toast("La conversation n'a pas pu être supprimée. Réessayez.");
+    });
+  }
+
+  document.addEventListener("submit", function (event) {
+    var form = event.target;
+    if (!form.matches("[data-delete-form]") || !window.fetch) {
+      return;
+    }
+    event.preventDefault();
+    sendDelete();
+    var action = form.getAttribute("action");
+    var conversation = action.replace(/\/delete$/, "");
+    pendingDelete = {
+      action: action,
+      conversation: conversation,
+      id: conversation.split("/").pop(),
+      timer: window.setTimeout(sendDelete, UNDO_DELAY)
+    };
+    hidePendingDelete();
+    navigate(conversation.replace(/\/[^/]+$/, ""));
+    toast("Conversation supprimée", {
+      label: "Annuler",
+      run: function () {
+        if (!pendingDelete || pendingDelete.conversation !== conversation) {
+          return;
+        }
+        window.clearTimeout(pendingDelete.timer);
+        var id = pendingDelete.id;
+        pendingDelete = null;
+        document.querySelectorAll('[data-conversation-item="' + id + '"]').forEach(function (item) {
+          item.hidden = false;
+        });
+        navigate(conversation);
+      }
+    });
+  });
+
+  window.addEventListener("pagehide", function () {
+    sendDelete(true);
+  });
+
   // A boosted navigation loads a conversation without a page load: it opens
   // at its end as well.
   document.addEventListener("htmx:load", function (event) {
     showCopyButtons(event.target);
+    restoreDraft(event.target);
+    hidePendingDelete();
     if (event.target.matches("[data-thread]") || event.target.querySelector("[data-thread]")) {
       scrollToEnd();
     }
@@ -141,6 +337,7 @@
 
   function start() {
     showCopyButtons(document);
+    restoreDraft(document);
     scrollToEnd();
   }
 

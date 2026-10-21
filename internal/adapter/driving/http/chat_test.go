@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -182,6 +183,40 @@ func (s *memoryChatStore) ListConversations(_ context.Context, owner chatdomain.
 		}
 	}
 	return conversations, nil
+}
+
+func (s *memoryChatStore) SearchConversations(_ context.Context, owner chatdomain.Owner, query string, limit int) ([]chatdomain.Conversation, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var conversations []chatdomain.Conversation
+	for _, stored := range s.conversations {
+		if stored.owner == owner && len(conversations) < limit && strings.Contains(strings.ToLower(stored.conversation.Title), strings.ToLower(query)) {
+			conversations = append(conversations, stored.conversation)
+		}
+	}
+	return conversations, nil
+}
+
+func (s *memoryChatStore) RenameConversation(_ context.Context, owner chatdomain.Owner, conversationID, title string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	stored, err := s.find(owner, conversationID)
+	if err != nil {
+		return err
+	}
+	stored.conversation.Title = title
+	return nil
+}
+
+func (s *memoryChatStore) DeleteConversation(_ context.Context, owner chatdomain.Owner, conversationID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	stored, err := s.find(owner, conversationID)
+	if err != nil {
+		return err
+	}
+	s.conversations = slices.DeleteFunc(s.conversations, func(c *memoryConversation) bool { return c == stored })
+	return nil
 }
 
 // fakeXolo serves a model list and streamed completions. A non-zero
@@ -365,7 +400,8 @@ func TestNewChatOffersTheGatewayModels(t *testing.T) {
 			"Comparer les modèles disponibles", "Rapide et économe", "Utilise des outils", "32 000 tokens", "0,10 € / 0,30 € par million de tokens (entrée / sortie)", "Non communiqué par la passerelle",
 			`href="/o/main/chat"`, ">Nouvelle conversation<",
 		)
-		refuteContains(t, body, ` href="/o/main/"`, "Conversations récentes")
+		assertContains(t, body, "Aucune conversation pour l'instant.", `href="/o/main/chat/search"`, `aria-keyshortcuts="Control+K"`)
+		refuteContains(t, body, ` href="/o/main/"`, `id="conversations-today"`)
 	}
 }
 
@@ -385,7 +421,7 @@ func TestConversationGetsItsReplyAndKeepsItsHistory(t *testing.T) {
 		assertContains(t, body,
 			"<title>Bonjour &lt;b&gt;le&lt;/b&gt; monde - Main - Chat</title>", `aria-label="Votre message"`, "Bonjour &lt;b&gt;le&lt;/b&gt; monde",
 			`aria-label="Réponse de Small"`, "Bonjour, que puis-je faire ?", `action="`+path+`/messages"`,
-			"Conversations récentes", `href="`+path+`"`, `aria-current="page"`,
+			`aria-label="Historique des conversations"`, `id="conversations-today"`, "Aujourd&#39;hui", `href="`+path+`"`, `aria-current="page"`,
 		)
 		refuteContains(t, body, "<b>le</b>", `name="model"`, "Relancer la réponse")
 	}

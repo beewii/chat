@@ -178,6 +178,21 @@ func NormalizeMessage(content string, maxBytes int) (string, error) {
 	return content, nil
 }
 
+// NormalizeTitle collapses the whitespace of a title the member chose and
+// enforces a non-empty, valid UTF-8 title of at most 80 characters.
+func NormalizeTitle(title string) (string, error) {
+	title = strings.Join(strings.Fields(title), " ")
+	switch {
+	case !utf8.ValidString(title) || strings.ContainsRune(title, 0):
+		return "", &ValidationError{Field: "title", Message: "must be valid text"}
+	case title == "":
+		return "", &ValidationError{Field: "title", Message: "must not be empty"}
+	case utf8.RuneCountInString(title) > maxTitleRunes:
+		return "", &ValidationError{Field: "title", Message: fmt.Sprintf("must be at most %d characters", maxTitleRunes)}
+	}
+	return title, nil
+}
+
 // TitleFrom derives a single-line conversation title of at most 80
 // characters from its first message.
 func TitleFrom(content string) string {

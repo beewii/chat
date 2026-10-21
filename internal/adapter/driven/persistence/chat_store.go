@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -219,6 +220,74 @@ func (s *ChatStore) ListConversations(ctx context.Context, owner domain.Owner, l
 		return nil, chatError("list conversations", err)
 	}
 	return conversations, nil
+}
+
+func (s *ChatStore) SearchConversations(ctx context.Context, owner domain.Owner, query string, limit int) ([]domain.Conversation, error) {
+	var conversations []domain.Conversation
+	err := withTenantReadOnly(ctx, s.pool, owner.TenantID, func(tx pgx.Tx) error {
+		// The query is matched literally: its LIKE wildcards are escaped.
+		pattern := "%" + likeEscaper.Replace(query) + "%"
+		rows, err := tx.Query(ctx, `
+			SELECT `+conversationColumns+` FROM chat_conversations
+			WHERE tenant_id = $1 AND organization_id = $2 AND user_id = $3 AND title ILIKE $4 ESCAPE '\'
+			ORDER BY updated_at DESC, id LIMIT $5`,
+			owner.TenantID, owner.OrganizationID, owner.UserID, pattern, limit)
+		if err != nil {
+			return err
+		}
+		conversations, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (domain.Conversation, error) {
+			var conversation domain.Conversation
+			err := scanConversation(row, &conversation)
+			return conversation, err
+		})
+		return err
+	})
+	if err != nil {
+		return nil, chatError("search conversations", err)
+	}
+	return conversations, nil
+}
+
+var likeEscaper = strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`)
+
+func (s *ChatStore) RenameConversation(ctx context.Context, owner domain.Owner, conversationID, title string) error {
+	err := withTenant(ctx, s.pool, owner.TenantID, func(tx pgx.Tx) error {
+		if err := requireLiveOwner(ctx, tx, owner); err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, `
+			UPDATE chat_conversations SET title = $5
+			WHERE tenant_id = $1 AND id = $2 AND organization_id = $3 AND user_id = $4`,
+			owner.TenantID, conversationID, owner.OrganizationID, owner.UserID, title)
+		if err == nil && tag.RowsAffected() == 0 {
+			return domain.ErrNotFound
+		}
+		return err
+	})
+	if err != nil {
+		return chatError("rename conversation", err)
+	}
+	return nil
+}
+
+func (s *ChatStore) DeleteConversation(ctx context.Context, owner domain.Owner, conversationID string) error {
+	err := withTenant(ctx, s.pool, owner.TenantID, func(tx pgx.Tx) error {
+		if err := requireLiveOwner(ctx, tx, owner); err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, `
+			DELETE FROM chat_conversations
+			WHERE tenant_id = $1 AND id = $2 AND organization_id = $3 AND user_id = $4`,
+			owner.TenantID, conversationID, owner.OrganizationID, owner.UserID)
+		if err == nil && tag.RowsAffected() == 0 {
+			return domain.ErrNotFound
+		}
+		return err
+	})
+	if err != nil {
+		return chatError("delete conversation", err)
+	}
+	return nil
 }
 
 func requireLiveOwner(ctx context.Context, tx pgx.Tx, owner domain.Owner) error {
