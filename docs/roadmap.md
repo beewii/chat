@@ -226,8 +226,9 @@ one regenerated, and render as sanitized Markdown.
 - Check: stream, stop, cancel and regenerate tests; CSP unchanged.
 - Differences from the plan: the reply generates in the core, in the
   background, whether or not anyone follows it; the stream follows it instead
-  of driving it, so closing the page no longer stops a reply, and any number
-  of tabs of the same member follow one reply. Stop is a form post. A stream
+  of driving it, so closing the page no longer stops a reply, and several
+  tabs of the same member follow one reply, up to 16 followed replies per
+  member. Stop is a form post. A stream
   reconnection replays the text from its start, in place of the text shown.
   Regenerate replaces the reply with a new one, with its own ID, so a
   generation still holding the old reply cannot finish it. Another instance's reply is awaited without its fragments, and

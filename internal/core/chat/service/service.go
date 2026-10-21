@@ -25,6 +25,10 @@ const (
 	// claimInterval paces a generation waiting for a reply that another
 	// instance generates, until it finishes or its lease expires.
 	claimInterval = 2 * time.Second
+	// maxFollowsPerOwner bounds the replies one member follows at once, each
+	// holding a connection for up to ReplyTimeout; it leaves room for one tab
+	// per conversation generating.
+	maxFollowsPerOwner = 16
 )
 
 // errReplyTooLarge stops a reply at the stored size limit: the gateway
@@ -51,9 +55,11 @@ type Service struct {
 	running sync.WaitGroup
 
 	// active holds the replies this process generates, so followers attach
-	// to them and Stop reaches them.
-	mu     sync.Mutex
-	active map[replyKey]*activeReply
+	// to them and Stop reaches them. follows counts the replies each member
+	// follows.
+	mu      sync.Mutex
+	active  map[replyKey]*activeReply
+	follows map[domain.Owner]int
 }
 
 func New(catalog driven.ModelCatalog, completer driven.Completer, store driven.ConversationStore, options Options) *Service {
@@ -61,7 +67,7 @@ func New(catalog driven.ModelCatalog, completer driven.Completer, store driven.C
 		options.Logger = slog.Default()
 	}
 	base, closing := context.WithCancel(context.Background())
-	return &Service{catalog: catalog, completer: completer, store: store, options: options, base: base, closing: closing, active: map[replyKey]*activeReply{}}
+	return &Service{catalog: catalog, completer: completer, store: store, options: options, base: base, closing: closing, active: map[replyKey]*activeReply{}, follows: map[domain.Owner]int{}}
 }
 
 // Close stops the replies being generated, which end as stopped, and waits

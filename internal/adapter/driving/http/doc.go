@@ -77,9 +77,10 @@
 // event renews the write deadline, a comment keeps idle proxies open, and
 // Options.Replies ends the streams at shutdown. A reconnection follows the
 // reply from its start, and chat.js clears the text shown when the stream
-// opens again. A stream that fails once started still ends with "done",
-// carrying a notice instead of the message, so the browser does not
-// reconnect to the same failure. Without
+// opens again, and keeps the draft of the composer swapped in by "done". A
+// stream that fails, even before its first event, ends with "done" carrying
+// a notice instead of the message, so the browser does not reconnect to the
+// same failure; one the member leaves ends quietly. Without
 // JavaScript the page refreshes while a reply is pending, and offers to
 // resume one whose generation vanished. Stop and Regenerate are form posts.
 // Replies render as Markdown converted by goldmark, which shows raw HTML as

@@ -34,7 +34,9 @@ func (s *eventStream) write(frame string) error {
 		header.Set("X-Accel-Buffering", "no")
 		s.started = true
 	}
-	_ = s.controller.SetWriteDeadline(time.Now().Add(chatStreamWriteWindow))
+	if err := s.controller.SetWriteDeadline(time.Now().Add(chatStreamWriteWindow)); err != nil && !errors.Is(err, http.ErrNotSupported) {
+		return err
+	}
 	if _, err := s.w.Write([]byte(frame)); err != nil {
 		return err
 	}
@@ -52,12 +54,6 @@ func (s *eventStream) send(event, data string) error {
 	}
 	frame.WriteString("\n")
 	return s.write(frame.String())
-}
-
-func (s *eventStream) hasStarted() bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.started
 }
 
 // streamReply streams a reply as server-sent events: "delta" events carry
@@ -108,19 +104,20 @@ func (h *handler) streamReply(w http.ResponseWriter, r *http.Request) {
 	})
 	slug := organizationAccessFromRequest(r).Organization.Slug
 	if err != nil {
-		if !stream.hasStarted() {
-			h.chatFailure(w, r, "stream reply", err)
-			return
-		}
 		if ctx.Err() != nil {
 			// The member left, or shutdown ends the stream.
 			return
 		}
-		if !errors.Is(err, chatdomain.ErrNotFound) {
+		switch {
+		case errors.Is(err, chatdomain.ErrNotFound), errors.Is(err, chatdomain.ErrReplyInProgress):
+		case errors.Is(err, chatdomain.ErrTooManyFollows):
+			h.logger.WarnContext(r.Context(), "stream reply", "error", err)
+		default:
 			h.logger.ErrorContext(r.Context(), "stream reply", "error", err)
 		}
-		// A started stream ends with "done", or the client would reconnect
-		// to the same failure.
+		// Every failure ends with "done", even before the first event, or the
+		// client would reconnect to it in a loop: a regenerated reply, for
+		// one, is gone for good.
 		var lost bytes.Buffer
 		if appcomponents.StreamLost(chatdomain.Message{ID: replyID}, conversationPath(slug, conversationID)).Render(r.Context(), &lost) == nil {
 			_ = stream.send("done", lost.String())

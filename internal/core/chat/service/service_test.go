@@ -567,3 +567,81 @@ func TestStopDuringTheClaimStopsTheReply(t *testing.T) {
 		t.Fatalf("the stopped reply was generated %d times", calls)
 	}
 }
+
+// A Stop that ends the wait for a reply another instance holds leaves the
+// reply pending: its follower gets no final state to render.
+func TestStoppedWaitForAnotherInstanceIsNoFinalState(t *testing.T) {
+	store := newFakeStore()
+	var logs bytes.Buffer
+	service := newService(t, &fakeCompleter{deltas: []string{"Bonjour"}}, store, &logs)
+	conversation, reply, _ := service.StartConversation(context.Background(), owner, "acme/small", "Salut")
+	follow(t, service, conversation.ID, reply.ID)
+	pending, err := store.SubmitMessage(context.Background(), owner, conversation.ID, "Encore")
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.mu.Lock()
+	store.conversations[conversation.ID].claimed[pending.ID] = "elsewhere"
+	store.mu.Unlock()
+
+	followed := make(chan error, 1)
+	go func() {
+		_, err := service.FollowReply(context.Background(), owner, conversation.ID, pending.ID, func(string) error { return nil })
+		followed <- err
+	}()
+	key := replyKey{owner: owner, conversationID: conversation.ID, replyID: pending.ID}
+	waitFor(t, func() bool {
+		service.mu.Lock()
+		defer service.mu.Unlock()
+		_, ok := service.active[key]
+		return ok
+	})
+	if err := service.Stop(context.Background(), owner, conversation.ID, pending.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-followed; !errors.Is(err, domain.ErrReplyInProgress) {
+		t.Fatalf("follow error = %v", err)
+	}
+	if strings.Contains(logs.String(), "level=ERROR") {
+		t.Fatalf("logs = %s", logs.String())
+	}
+}
+
+func TestAMemberFollowsABoundedNumberOfReplies(t *testing.T) {
+	hold := make(chan struct{})
+	service := newService(t, &fakeCompleter{deltas: []string{"Long"}, hold: hold}, newFakeStore(), nil)
+	conversation, reply, _ := service.StartConversation(context.Background(), owner, "acme/small", "Salut")
+	ctx, cancel := context.WithCancel(context.Background())
+	var followers sync.WaitGroup
+	for range maxFollowsPerOwner {
+		followers.Go(func() {
+			_, _ = service.FollowReply(ctx, owner, conversation.ID, reply.ID, func(string) error { return nil })
+		})
+	}
+	follows := func() int {
+		service.mu.Lock()
+		defer service.mu.Unlock()
+		return service.follows[owner]
+	}
+	waitFor(t, func() bool { return follows() == maxFollowsPerOwner })
+	if _, err := service.FollowReply(context.Background(), owner, conversation.ID, reply.ID, func(string) error { return nil }); !errors.Is(err, domain.ErrTooManyFollows) {
+		t.Fatalf("follow beyond the bound error = %v", err)
+	}
+	stranger := domain.Owner{TenantID: "tenant", OrganizationID: "organization", UserID: "someone-else"}
+	if _, err := service.FollowReply(context.Background(), stranger, conversation.ID, reply.ID, func(string) error { return nil }); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("another member's follow error = %v", err)
+	}
+
+	// Followers that leave free their place.
+	cancel()
+	followers.Wait()
+	close(hold)
+	if final, _ := follow(t, service, conversation.ID, reply.ID); final.Status != domain.StatusComplete {
+		t.Fatalf("final = %+v", final)
+	}
+	service.mu.Lock()
+	defer service.mu.Unlock()
+	if len(service.follows) != 0 {
+		t.Fatalf("follows = %v", service.follows)
+	}
+}

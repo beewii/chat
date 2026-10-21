@@ -685,10 +685,73 @@ func TestReplyStreamsItsFragmentsThenTheFinishedMessage(t *testing.T) {
 	if again := f.streamEvents(t, stream, "done"); len(again) != 1 {
 		t.Fatalf("finished reply events = %q", again)
 	}
-	for _, invalid := range []string{"/replies/0/stream", fmt.Sprintf("/replies/%d/stream", replyID+100)} {
-		if rec := pageRequest(t, f.handler, "/o/main/chat/"+conversationID+invalid, false); rec.Code != http.StatusNotFound {
+	for _, invalid := range []string{"/o/main/chat/" + conversationID + "/replies/0/stream", fmt.Sprintf("/o/main/chat/missing/replies/%d/stream", replyID)} {
+		if rec := pageRequest(t, f.handler, invalid, false); rec.Code != http.StatusNotFound {
 			t.Errorf("GET %s status=%d", invalid, rec.Code)
 		}
+	}
+}
+
+// A reply that is gone before its stream connects, such as one regenerated
+// from another tab, ends the stream with a notice: a plain 404 would make
+// the browser reconnect to it in a loop.
+func TestStreamOfAReplacedReplyEndsWithANotice(t *testing.T) {
+	f := newChatFixture(t)
+	path := f.start(t, "Bonjour")
+	f.store.mu.Lock()
+	replyID := f.store.conversations[0].messages[1].ID
+	f.store.mu.Unlock()
+	if rec := f.post(t, fmt.Sprintf("%s/replies/%d/regenerate", path, replyID), nil); rec.Code != http.StatusSeeOther {
+		t.Fatalf("regenerate status=%d", rec.Code)
+	}
+	f.settle(t, path)
+
+	events := f.streamEvents(t, fmt.Sprintf("%s/replies/%d/stream", path, replyID), "done")
+	if len(events) != 1 {
+		t.Fatalf("events = %q", events)
+	}
+	assertContains(t, events[0], fmt.Sprintf(`id="message-%d"`, replyID), "La réponse n'a pas pu être suivie.", `href="`+path+`"`)
+	if strings.Contains(f.logs.String(), "level=ERROR") {
+		t.Fatalf("logs = %s", f.logs.String())
+	}
+}
+
+// A member who leaves before the first event ends the stream quietly: the
+// cancelled request is no server error.
+func TestStreamLeftBeforeItsFirstEventIsNoError(t *testing.T) {
+	f := newChatFixture(t)
+	hold := make(chan struct{})
+	defer close(hold)
+	f.xolo.update(func(x *fakeXolo) { x.reply, x.hold = "", hold })
+	rec := f.post(t, "/o/main/chat", url.Values{"model": {"acme/small"}, "message": {"Bonjour"}})
+	path := rec.Header().Get("Location")
+	f.store.mu.Lock()
+	replyID := f.store.conversations[0].messages[1].ID
+	f.store.mu.Unlock()
+
+	entered := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		close(entered)
+		f.handler.ServeHTTP(w, r)
+	}))
+	ctx, cancel := context.WithCancel(context.Background())
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("%s%s/replies/%d/stream", server.URL, path, replyID), nil)
+	req.Host = "demo.localhost"
+	req.AddCookie(session())
+	requested := make(chan struct{})
+	go func() {
+		defer close(requested)
+		if response, err := server.Client().Do(req); err == nil {
+			_ = response.Body.Close()
+		}
+	}()
+	<-entered
+	cancel()
+	<-requested
+	// Close waits for the stream handler to return.
+	server.Close()
+	if logs := f.logs.String(); strings.Contains(logs, "level=ERROR") {
+		t.Fatalf("logs = %s", logs)
 	}
 }
 

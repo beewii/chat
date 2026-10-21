@@ -56,6 +56,13 @@
     return scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < FOLLOW_MARGIN;
   }
 
+  function scrollToEnd() {
+    var scroller = transcript();
+    if (scroller) {
+      scroller.scrollTop = scroller.scrollHeight;
+    }
+  }
+
   document.addEventListener("click", function (event) {
     var button = event.target.closest("[data-copy-message], [data-copy-code]");
     if (button) {
@@ -84,9 +91,8 @@
     following = scroller !== null && nearEnd(scroller);
   });
   document.addEventListener("htmx:sseMessage", function () {
-    var scroller = transcript();
-    if (scroller && following) {
-      scroller.scrollTop = scroller.scrollHeight;
+    if (following) {
+      scrollToEnd();
     }
   });
 
@@ -98,16 +104,31 @@
     }
   });
 
+  // A finished stream swaps the idle composer in; it keeps the draft the
+  // member could not send while the reply generated.
+  document.addEventListener("htmx:oobBeforeSwap", function (event) {
+    if (!event.target.matches("[data-composer]")) {
+      return;
+    }
+    var draft = event.target.querySelector("textarea");
+    var textarea = event.detail.fragment.querySelector("textarea");
+    if (draft && textarea && draft.value !== "") {
+      textarea.textContent = draft.value;
+    }
+  });
+
+  // A boosted navigation loads a conversation without a page load: it opens
+  // at its end as well.
   document.addEventListener("htmx:load", function (event) {
     showCopyButtons(event.target);
+    if (event.target.matches("[data-thread]") || event.target.querySelector("[data-thread]")) {
+      scrollToEnd();
+    }
   });
 
   function start() {
     showCopyButtons(document);
-    var scroller = transcript();
-    if (scroller) {
-      scroller.scrollTop = scroller.scrollHeight;
-    }
+    scrollToEnd();
   }
 
   if (document.readyState === "loading") {
