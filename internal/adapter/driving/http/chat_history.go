@@ -1,0 +1,206 @@
+package httpadapter
+
+import (
+	"errors"
+	"mime"
+	"net/http"
+	"strings"
+	"time"
+	"unicode"
+
+	appcomponents "github.com/beewii/chat/internal/adapter/driving/http/components"
+	chatdomain "github.com/beewii/chat/internal/core/chat/domain"
+	tenantdomain "github.com/beewii/chat/internal/core/tenancy/domain"
+)
+
+// conversationMode is what the conversation page offers besides the thread:
+// renaming the conversation or confirming its deletion.
+type conversationMode string
+
+const (
+	conversationRead   conversationMode = ""
+	conversationRename conversationMode = "rename"
+	conversationDelete conversationMode = "delete"
+)
+
+// titleState is the rename form: the title submitted and why it was refused.
+type titleState struct {
+	Draft string
+	Error string
+}
+
+type searchState struct {
+	Organization tenantdomain.Organization
+	Shell        appcomponents.Shell
+	Query        string
+	// Searched is false until the member types a query.
+	Searched bool
+	Results  []searchResult
+}
+
+type searchResult struct {
+	Href  string
+	Title string
+	Date  string
+}
+
+// searchConversations finds the member's conversations by title. The search
+// field asks for its results alone (HX-Target) as the member types; a page
+// or boosted navigation gets the whole page.
+func (h *handler) searchConversations(w http.ResponseWriter, r *http.Request) {
+	if h.chat == nil {
+		h.renderNewChat(w, r, http.StatusServiceUnavailable, chatState{})
+		return
+	}
+	access := organizationAccessFromRequest(r)
+	state := searchState{Organization: access.Organization, Shell: h.shell(r, access), Query: r.URL.Query().Get("q")}
+	state.Shell.ActiveConversation = searchPath(access.Organization.Slug)
+	state.Searched = strings.TrimSpace(state.Query) != ""
+	if state.Searched {
+		conversations, err := h.chat.SearchConversations(r.Context(), chatOwner(r), state.Query)
+		if err != nil {
+			h.chatFailure(w, r, "search conversations", err)
+			return
+		}
+		now := time.Now()
+		for _, conversation := range conversations {
+			state.Results = append(state.Results, searchResult{
+				Href:  conversationPath(access.Organization.Slug, conversation.ID),
+				Title: conversation.Title,
+				Date:  appcomponents.ConversationDate(conversation.UpdatedAt, now),
+			})
+		}
+	}
+	if isHTMX(r) && r.Header.Get("HX-Target") == searchResultsID {
+		h.render(w, r, http.StatusOK, searchResults(state))
+		return
+	}
+	h.renderPageOrFragment(w, r, http.StatusOK, searchPage(state), searchMain(state))
+}
+
+func (h *handler) renameConversationForm(w http.ResponseWriter, r *http.Request) {
+	h.renderConversationMode(w, r, http.StatusOK, composerState{}, conversationRename, titleState{})
+}
+
+func (h *handler) renameConversation(w http.ResponseWriter, r *http.Request) {
+	if h.chat == nil {
+		h.notFound(w, r)
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		h.renderConversationMode(w, r, http.StatusBadRequest, composerState{}, conversationRename, titleState{Error: formUnreadable})
+		return
+	}
+	title, conversationID := r.PostFormValue("title"), r.PathValue("conversationID")
+	err := h.chat.RenameConversation(r.Context(), chatOwner(r), conversationID, title)
+	var validation *chatdomain.ValidationError
+	switch {
+	case err == nil:
+		h.redirectToConversation(w, r, conversationID)
+	case errors.As(err, &validation):
+		h.renderConversationMode(w, r, http.StatusUnprocessableEntity, composerState{}, conversationRename, titleState{Draft: title, Error: titleError(validation)})
+	default:
+		h.chatFailure(w, r, "rename conversation", err)
+	}
+}
+
+func (h *handler) deleteConversationForm(w http.ResponseWriter, r *http.Request) {
+	h.renderConversationMode(w, r, http.StatusOK, composerState{}, conversationDelete, titleState{})
+}
+
+// deleteConversation deletes at once. chat.js defers the post, so the member
+// can undo for a few seconds, and asks for a 204 (HX-Request) to tell a
+// deletion from a redirect to sign in; without JavaScript the confirmation
+// is the last step.
+func (h *handler) deleteConversation(w http.ResponseWriter, r *http.Request) {
+	if h.chat == nil {
+		h.notFound(w, r)
+		return
+	}
+	if err := h.chat.DeleteConversation(r.Context(), chatOwner(r), r.PathValue("conversationID")); err != nil {
+		h.chatFailure(w, r, "delete conversation", err)
+		return
+	}
+	if isHTMX(r) {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	http.Redirect(w, r, chatPath(organizationAccessFromRequest(r).Organization.Slug), http.StatusSeeOther)
+}
+
+// exportConversation downloads the conversation as Markdown: its title, then
+// each message as it reads in the thread. The content is the member's own,
+// so it is written as stored.
+func (h *handler) exportConversation(w http.ResponseWriter, r *http.Request) {
+	if h.chat == nil {
+		h.notFound(w, r)
+		return
+	}
+	conversation, messages, err := h.chat.Conversation(r.Context(), chatOwner(r), r.PathValue("conversationID"))
+	if err != nil {
+		h.chatFailure(w, r, "export conversation", err)
+		return
+	}
+	label := appcomponents.ModelLabel(conversation.Model, h.servedModels(r.Context()))
+	parts := []string{"# " + conversation.Title}
+	for _, message := range messages {
+		switch {
+		case message.Role == chatdomain.RoleUser:
+			parts = append(parts, "**Vous :**\n\n"+message.Content)
+		case message.Status == chatdomain.StatusPending:
+			parts = append(parts, "**"+label+" :**\n\n> Réponse en cours de génération.")
+		default:
+			reply := "**" + label + " :**"
+			if message.Content != "" {
+				reply += "\n\n" + message.Content
+			}
+			switch message.Status {
+			case chatdomain.StatusStopped:
+				reply += "\n\n> Génération interrompue : la réponse est partielle."
+			case chatdomain.StatusFailed:
+				reply += "\n\n> " + appcomponents.FailureTitle(message.Failure)
+			}
+			parts = append(parts, reply)
+		}
+	}
+	header := w.Header()
+	header.Set("Content-Type", "text/markdown; charset=utf-8")
+	header.Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": exportFileName(conversation.Title)}))
+	header.Set("Cache-Control", "no-store")
+	if _, err := w.Write([]byte(strings.Join(parts, "\n\n") + "\n")); err != nil {
+		h.logger.WarnContext(r.Context(), "write conversation export", "error", err)
+	}
+}
+
+// exportFileName keeps the letters, digits, single spaces, hyphens and
+// underscores of a title, so the name is safe on every file system.
+func exportFileName(title string) string {
+	name := strings.Join(strings.Fields(strings.Map(func(r rune) rune {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) || r == ' ' || r == '-' || r == '_' {
+			return r
+		}
+		return -1
+	}, title)), " ")
+	if name == "" {
+		name = "conversation"
+	}
+	return name + ".md"
+}
+
+func titleError(err *chatdomain.ValidationError) string {
+	switch {
+	case err.Message == "must not be empty":
+		return "Saisissez un titre."
+	case strings.HasPrefix(err.Message, "must be at most"):
+		return "Saisissez un titre de 80 caractères au plus."
+	default:
+		return "Saisissez un titre en texte valide."
+	}
+}
+
+// searchResultsID is the region the search field refreshes.
+const searchResultsID = "search-results"
+
+func searchPath(organizationSlug string) string {
+	return chatPath(organizationSlug) + "/search"
+}

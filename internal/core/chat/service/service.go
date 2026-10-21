@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -156,6 +157,55 @@ func (s *Service) ListConversations(ctx context.Context, owner domain.Owner) ([]
 		return nil, fmt.Errorf("list conversations: %w", err)
 	}
 	return conversations, nil
+}
+
+// SearchConversations returns the member's conversations whose title
+// contains the query, ignoring case and runs of whitespace. A query that is
+// blank, or longer than any title, finds nothing.
+func (s *Service) SearchConversations(ctx context.Context, owner domain.Owner, query string) ([]domain.Conversation, error) {
+	query = strings.Join(strings.Fields(query), " ")
+	if _, err := domain.NormalizeTitle(query); err != nil {
+		return nil, nil
+	}
+	conversations, err := s.store.SearchConversations(ctx, owner, query, conversationListLimit)
+	if err != nil {
+		return nil, fmt.Errorf("search conversations: %w", err)
+	}
+	return conversations, nil
+}
+
+// RenameConversation gives a conversation the title the member chose.
+func (s *Service) RenameConversation(ctx context.Context, owner domain.Owner, conversationID, title string) error {
+	title, err := domain.NormalizeTitle(title)
+	if err != nil {
+		return err
+	}
+	if err := s.store.RenameConversation(ctx, owner, conversationID, title); err != nil {
+		return fmt.Errorf("rename conversation: %w", err)
+	}
+	return nil
+}
+
+// DeleteConversation deletes a conversation with its messages, then stops
+// the replies this process generates for it, including one that started
+// during the deletion; their final state finds the conversation gone. A
+// failed deletion leaves them running.
+func (s *Service) DeleteConversation(ctx context.Context, owner domain.Owner, conversationID string) error {
+	if err := s.store.DeleteConversation(ctx, owner, conversationID); err != nil {
+		return fmt.Errorf("delete conversation: %w", err)
+	}
+	s.stopConversation(owner, conversationID)
+	return nil
+}
+
+func (s *Service) stopConversation(owner domain.Owner, conversationID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for key, active := range s.active {
+		if key.owner == owner && key.conversationID == conversationID {
+			active.stop(errStopped)
+		}
+	}
 }
 
 func (s *Service) Conversation(ctx context.Context, owner domain.Owner, conversationID string) (domain.Conversation, []domain.Message, error) {

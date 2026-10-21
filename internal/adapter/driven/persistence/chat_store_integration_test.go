@@ -231,6 +231,12 @@ func TestChatStoreFollowsMembershipLifecycle(t *testing.T) {
 	if _, err := store.FinishReply(ctx, purged, conversation.ID, pending.ID, "", chat.Reply{Status: chat.StatusStopped}); !errors.Is(err, chat.ErrNotFound) {
 		t.Fatalf("write for a deleted member error = %v", err)
 	}
+	if err := store.RenameConversation(ctx, purged, conversation.ID, "Changed"); !errors.Is(err, chat.ErrNotFound) {
+		t.Fatalf("rename for a deleted member error = %v", err)
+	}
+	if err := store.DeleteConversation(ctx, purged, conversation.ID); !errors.Is(err, chat.ErrNotFound) {
+		t.Fatalf("delete for a deleted member error = %v", err)
+	}
 	if err := withTenant(ctx, journalPool(t, f, "chat_app"), tenant.ID, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `UPDATE chat_conversations SET title = 'Changed' WHERE id = $1`, conversation.ID)
 		return err
@@ -304,5 +310,92 @@ func TestChatStoreRegeneratesOnlyTheLatestFinishedReply(t *testing.T) {
 	stranger := chat.Owner{TenantID: alice.TenantID, OrganizationID: alice.OrganizationID, UserID: "70000000-0000-0000-0000-000000000077"}
 	if _, err := store.RegenerateReply(ctx, stranger, conversation.ID, second.ID); !errors.Is(err, chat.ErrNotFound) {
 		t.Fatalf("stranger regenerate error = %v", err)
+	}
+}
+
+// Search matches titles literally, ignoring case; rename keeps the place of a
+// conversation in the list; delete removes its messages. Each is private to
+// its owner.
+func TestChatStoreSearchesRenamesAndDeletesConversations(t *testing.T) {
+	f := newPlatformStoreFixture(t)
+	ctx := t.Context()
+	owner := journalPool(t, f, "chat")
+	store := NewChatStore(journalPool(t, f, "chat_app"))
+	tenant, err := f.store.CreateTenant(ctx, platform.Actor{PrincipalID: f.actor.ID, PlatformRole: "admin:platform"}, platform.CreateTenant{Slug: "chat-history", Name: "Chat history", Domain: "chat-history.test", OwnerEmail: f.actor.Email})
+	if err != nil {
+		t.Fatal(err)
+	}
+	alice := chat.Owner{TenantID: tenant.ID}
+	if err := owner.QueryRow(ctx, `SELECT o.id, u.id FROM organizations o JOIN users u ON u.tenant_id = o.tenant_id WHERE o.tenant_id = $1`, tenant.ID).Scan(&alice.OrganizationID, &alice.UserID); err != nil {
+		t.Fatal(err)
+	}
+	create := func(title string) chat.Conversation {
+		t.Helper()
+		conversation, _, err := store.CreateConversation(ctx, alice, chat.NewConversation{Title: title, Model: "acme/a"}, "Hello")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return conversation
+	}
+	budget, discount, underscore, backslash := create("Budget ÉTÉ 2026"), create("Remise de 50% sur tout"), create("snake_case"), create(`C:\temp`)
+	titles := func(conversations []chat.Conversation) []string {
+		names := make([]string, len(conversations))
+		for i, conversation := range conversations {
+			names[i] = conversation.Title
+		}
+		return names
+	}
+	for query, want := range map[string][]string{
+		"budget été": {budget.Title},
+		"50%":        {discount.Title},
+		"%":          {discount.Title},
+		"_":          {underscore.Title},
+		`\`:          {backslash.Title},
+		"absent":     {},
+	} {
+		found, err := store.SearchConversations(ctx, alice, query, 10)
+		if err != nil || !reflect.DeepEqual(titles(found), want) && !(len(found) == 0 && len(want) == 0) {
+			t.Errorf("SearchConversations(%q) = %q, %v, want %q", query, titles(found), err, want)
+		}
+	}
+	if found, err := store.SearchConversations(ctx, alice, "e", 2); err != nil || len(found) != 2 || found[0].ID != backslash.ID {
+		t.Fatalf("bounded search = %q, %v, want the 2 most recent first", titles(found), err)
+	}
+
+	before, _ := store.ListConversations(ctx, alice, 10)
+	if err := store.RenameConversation(ctx, alice, budget.ID, "Budget renommé"); err != nil {
+		t.Fatal(err)
+	}
+	after, _ := store.ListConversations(ctx, alice, 10)
+	if len(after) != len(before) || after[len(after)-1].ID != budget.ID || after[len(after)-1].Title != "Budget renommé" || !after[len(after)-1].UpdatedAt.Equal(before[len(before)-1].UpdatedAt) {
+		t.Fatalf("list after rename = %+v, want the renamed conversation kept in place", after)
+	}
+
+	stranger := chat.Owner{TenantID: alice.TenantID, OrganizationID: alice.OrganizationID, UserID: "70000000-0000-0000-0000-000000000077"}
+	if found, err := store.SearchConversations(ctx, stranger, "Budget", 10); err != nil || len(found) != 0 {
+		t.Fatalf("stranger search = %q, %v", titles(found), err)
+	}
+	if err := store.RenameConversation(ctx, stranger, discount.ID, "Volé"); !errors.Is(err, chat.ErrNotFound) {
+		t.Fatalf("stranger rename error = %v", err)
+	}
+	if err := store.DeleteConversation(ctx, stranger, discount.ID); !errors.Is(err, chat.ErrNotFound) {
+		t.Fatalf("stranger delete error = %v", err)
+	}
+	if err := store.RenameConversation(ctx, alice, discount.ID, strings.Repeat("t", 81)); err == nil {
+		t.Fatal("oversized title accepted")
+	}
+
+	if err := store.DeleteConversation(ctx, alice, discount.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := store.Conversation(ctx, alice, discount.ID); !errors.Is(err, chat.ErrNotFound) {
+		t.Fatalf("deleted conversation read error = %v", err)
+	}
+	var messages int
+	if err := owner.QueryRow(ctx, `SELECT count(*) FROM chat_messages WHERE conversation_id = $1`, discount.ID).Scan(&messages); err != nil || messages != 0 {
+		t.Fatalf("messages left after delete = %d, %v", messages, err)
+	}
+	if err := store.DeleteConversation(ctx, alice, discount.ID); !errors.Is(err, chat.ErrNotFound) {
+		t.Fatalf("second delete error = %v", err)
 	}
 }

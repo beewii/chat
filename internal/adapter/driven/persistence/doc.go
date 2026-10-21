@@ -127,6 +127,7 @@
 // writes to a conversation by touching its row first. Each claim of a reply
 // sets a new claim token; only its holder, or no one for an unclaimed reply,
 // finishes it, so a generation whose lease expired cannot overwrite the one
-// that took over. Message content stays in
-// these tables. Rollback refuses while conversations exist.
+// that took over. A title search escapes the LIKE wildcards of the query,
+// and renaming leaves updated_at, so the list keeps its order. Message
+// content stays in these tables. Rollback refuses while conversations exist.
 package persistence

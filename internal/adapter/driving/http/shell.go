@@ -3,6 +3,7 @@ package httpadapter
 import (
 	"net/http"
 	"strings"
+	"time"
 
 	appcomponents "github.com/beewii/chat/internal/adapter/driving/http/components"
 	chatdomain "github.com/beewii/chat/internal/core/chat/domain"
@@ -27,6 +28,7 @@ func (h *handler) shell(r *http.Request, access tenantdomain.OrganizationAccess)
 	shell := appcomponents.Shell{
 		Collapsed: collapsed,
 		User: appcomponents.UserMenu{
+			ID:            identity.ID,
 			Name:          displayName(identity.DisplayName, identity.Email),
 			Email:         identity.Email,
 			TenantConsole: actorFromRequest(r).TenantRole.Permits(tenantdomain.PermissionManageOrganizations),
@@ -44,7 +46,8 @@ func (h *handler) shell(r *http.Request, access tenantdomain.OrganizationAccess)
 		if h.chat != nil {
 			// The organization home leads to the chat.
 			shell.HomeHref = ""
-			shell.Conversations = h.conversationLinks(r, access)
+			shell.SearchHref = searchPath(access.Organization.Slug)
+			shell.ConversationGroups = h.conversationGroups(r, access)
 		}
 	}
 	if access.Role.Permits(tenantdomain.PermissionManageOrganizationMembers) {
@@ -56,21 +59,19 @@ func (h *handler) shell(r *http.Request, access tenantdomain.OrganizationAccess)
 	return shell
 }
 
-// conversationLinks lists the member's recent conversations for the sidebar.
-// The list is a convenience: the page renders without it when it cannot be
-// read.
-func (h *handler) conversationLinks(r *http.Request, access tenantdomain.OrganizationAccess) []appcomponents.ConversationLink {
+// conversationGroups lists the member's recent conversations for the
+// sidebar, grouped by recency in the server's time zone. The list is a
+// convenience: the page renders without it when it cannot be read.
+func (h *handler) conversationGroups(r *http.Request, access tenantdomain.OrganizationAccess) []appcomponents.ConversationGroup {
 	owner := chatdomain.Owner{TenantID: tenantFromRequest(r).ID, OrganizationID: access.Organization.ID, UserID: identityFromRequest(r).ID}
 	conversations, err := h.chat.ListConversations(r.Context(), owner)
 	if err != nil {
 		h.logger.WarnContext(r.Context(), "list conversations for the sidebar", "error", err)
 		return nil
 	}
-	links := make([]appcomponents.ConversationLink, len(conversations))
-	for i, conversation := range conversations {
-		links[i] = appcomponents.ConversationLink{Href: conversationPath(access.Organization.Slug, conversation.ID), Title: conversation.Title}
-	}
-	return links
+	return appcomponents.GroupConversations(conversations, time.Now(), func(id string) string {
+		return conversationPath(access.Organization.Slug, id)
+	})
 }
 
 // organizationOptions lists the member's organizations with their role in

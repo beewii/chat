@@ -86,13 +86,31 @@
 // for a conversation that is gone, ends with "done" carrying a notice instead
 // of the message, and the composer when the conversation can be read, never
 // with an HTTP error status, so the browser does not
-// reconnect to the same failure; one the member leaves, or too slow to
-// read it, ends quietly. A stream for a reply already finished sends it as
+// reconnect to the same failure; one the member leaves, or is too slow to
+// read, ends quietly. A stream for a reply already finished sends it as
 // stored. Without JavaScript the page refreshes while a reply is pending,
 // except when it gives back a refused draft, and offers to resume one whose
 // generation vanished. Stop and Regenerate are form posts. While a reply
 // generates, the composer keeps a draft refused meanwhile read-only, so Stop
 // posts it and the conversation is rendered with it instead of redirecting.
+// A reply action whose form cannot be read is refused before it runs.
+//
+// The sidebar groups the 50 most recent conversations by calendar day in the
+// server's time zone (components.GroupConversations). GET .../chat/search
+// finds conversations by title: its field refreshes only the results region
+// (HX-Target search-results) as the member types, and the page works as a
+// plain GET form. Rename and delete are modes of the conversation page
+// (GET .../rename, GET .../delete) with forms that post without htmx, so a
+// refused title renders with its 422. chat.js defers a confirmed deletion
+// behind an Annuler toast and posts it when the toast closes, or when the
+// page is left, with HX-Request: the server then answers 204, so a redirect
+// to sign in is never taken for a deletion.
+// GET .../export downloads the conversation as Markdown with a file name
+// reduced to letters, digits, spaces, hyphens and underscores. chat.js keeps
+// unsent drafts in localStorage by account (data-account on the shell) and
+// composer action, removes one only when its post redirects with the #sent
+// fragment, which the server adds once it stored the message, clears them all
+// at sign-out, and opens the search on Ctrl K.
 //
 // Replies render as Markdown converted by goldmark, which shows raw HTML as
 // text, then sanitized by an allowlist (components.RenderMarkdown): no

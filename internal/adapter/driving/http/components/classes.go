@@ -27,3 +27,10 @@ const (
 	// menuSeparator is the 1 px rule between menu groups.
 	menuSeparator = "mx-0 my-1 h-px bg-border"
 )
+
+// organizationLinkClass styles the links of the sidebar.
+const organizationLinkClass = "h-auto min-h-[38px] gap-2 rounded-[8px] px-2.5 py-0 text-[14px] leading-[1.45] font-normal text-foreground hover:bg-accent hover:text-foreground active:bg-accent active:text-foreground data-active:bg-accent data-active:font-semibold ring-0 " + focusOutline
+
+// FocusOutline is the focus indicator of the design system, for the links the
+// pages style themselves.
+const FocusOutline = focusOutline

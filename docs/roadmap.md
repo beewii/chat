@@ -248,6 +248,20 @@ search, rename, delete and Markdown export.
   with an 8-second undo in the browser, draft per conversation, `GET
   .../export` as Markdown.
 - Check: full document and fragment tests for each action and empty states.
+- Differences from the plan: the title search runs on the server
+  (`GET .../chat/search?q=`, ILIKE with the LIKE wildcards escaped) over all
+  of the member's conversations, not only the 50 in the sidebar, and works
+  without JavaScript; `Ctrl K` opens it and htmx refreshes the results as the
+  member types. Rename and delete are modes of the conversation page with
+  plain forms rather than dialogs, so they work without JavaScript; the
+  undo stays in the browser, which posts the deletion after eight seconds or
+  when the page is left, and the server deletes at once. Groups are today,
+  the previous seven days and older, in the server's time zone (`TZ`).
+  Drafts are kept in `localStorage` by account and composer action, removed
+  once the server accepts the message and at sign-out. The export writes stopped and failed replies with their notice.
+  No migration: the slice 3 index on `updated_at` serves the list and the
+  order of the search results; the title filter scans the member's
+  conversations.
 
 ## Slice 6: text documents (1.5 days)
 

@@ -187,6 +187,10 @@ Tenant routes:
 | `GET /o/{organizationSlug}/chat/{conversationID}`, `POST .../messages` | a member's own conversation and its next message, for `use_chat` |
 | `GET /o/{organizationSlug}/chat/{conversationID}/replies/{replyID}/stream` | server-sent events of a reply as it generates |
 | `POST .../replies/{replyID}/stop`, `.../regenerate`, `.../generate` | stop a reply, regenerate the latest one, resume one whose generation vanished |
+| `GET /o/{organizationSlug}/chat/search?q=` | search the member's conversations by title |
+| `GET .../{conversationID}/rename`, `POST .../title` | rename a conversation (80 characters at most) |
+| `GET` and `POST .../{conversationID}/delete` | confirm, then delete a conversation and its messages |
+| `GET .../{conversationID}/export` | download a conversation as Markdown |
 | `GET` and `POST /o/{organizationSlug}/members` | organization member list and changes, for `org:owner` and `org:admin` |
 | `GET` and `POST /o/{organizationSlug}/teams`, `/teams/{teamSlug}`, plus `POST .../status`, `.../delete`, `.../members` and `.../members/{userID}/delete` | flat teams of organization members, for `org:owner` and `org:admin` |
 | `GET /admin` | tenant console: organizations, for `tenant:owner` |
@@ -266,8 +270,19 @@ Every organization role holds the `use_chat` permission. A member opens
 `/o/{slug}/chat`, picks one of the chat models Xolo lists (with its declared
 description, capabilities, context and price; `CHAT_XOLO_DEFAULT_MODEL` is
 preselected when listed), and sends a message. Conversations are private to
-one member of one organization and are kept across reloads; the sidebar lists
-the 50 most recent.
+one member of one organization and are kept across reloads.
+
+The sidebar lists the member's 50 most recent conversations, grouped as today,
+the previous seven days and older, by calendar day in the server's time zone
+(set `TZ`, for example `TZ=Europe/Paris`; the image holds the time zone
+database). The search page (`Ctrl K`) finds conversations by title, ignoring
+case, among all of the member's conversations, and lists the 50 most recent
+that match; it follows the typing with htmx. A conversation can be renamed, which
+keeps its place in the list, exported as Markdown, or deleted with its
+messages after a confirmation; with JavaScript, the deletion waits eight
+seconds and can be undone from a notification. The composer keeps an unsent
+draft per account and conversation in the browser's `localStorage`, removed
+once the server accepts the message and at sign-out.
 
 The server stores the message with a pending reply, redirects to the
 conversation and generates the reply in the background: it asks Xolo

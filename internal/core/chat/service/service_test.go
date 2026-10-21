@@ -81,10 +81,16 @@ type storedConversation struct {
 // ClaimReply until it is closed; claimErr fails it. beforeClaim runs once,
 // at the start of the next ClaimReply. finishErr fails FinishReply.
 type fakeStore struct {
-	claimGate     chan struct{}
-	mu            sync.Mutex
-	claimErr      error
-	finishErr     error
+	claimGate chan struct{}
+	mu        sync.Mutex
+	claimErr  error
+	finishErr error
+	// beforeDelete runs once, at the start of the next DeleteConversation;
+	// deleteErr fails it.
+	beforeDelete func()
+	deleteErr    error
+	// searched records the queries that reached the store.
+	searched      []string
 	beforeClaim   func()
 	conversations map[string]*storedConversation
 	nextID        int64
@@ -214,6 +220,50 @@ func (s *fakeStore) ListConversations(_ context.Context, owner domain.Owner, lim
 		}
 	}
 	return conversations, nil
+}
+
+func (s *fakeStore) SearchConversations(_ context.Context, owner domain.Owner, query string, limit int) ([]domain.Conversation, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.searched = append(s.searched, query)
+	var conversations []domain.Conversation
+	for _, stored := range s.conversations {
+		if stored.owner == owner && len(conversations) < limit && strings.Contains(strings.ToLower(stored.conversation.Title), strings.ToLower(query)) {
+			conversations = append(conversations, stored.conversation)
+		}
+	}
+	return conversations, nil
+}
+
+func (s *fakeStore) RenameConversation(_ context.Context, owner domain.Owner, conversationID, title string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	stored, err := s.owned(owner, conversationID)
+	if err != nil {
+		return err
+	}
+	stored.conversation.Title = title
+	return nil
+}
+
+func (s *fakeStore) DeleteConversation(_ context.Context, owner domain.Owner, conversationID string) error {
+	s.mu.Lock()
+	beforeDelete := s.beforeDelete
+	s.beforeDelete = nil
+	s.mu.Unlock()
+	if beforeDelete != nil {
+		beforeDelete()
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.deleteErr != nil {
+		return s.deleteErr
+	}
+	if _, err := s.owned(owner, conversationID); err != nil {
+		return err
+	}
+	delete(s.conversations, conversationID)
+	return nil
 }
 
 var models = []domain.Model{{ID: "acme/small", Name: "small"}, {ID: "acme/large", Name: "large"}}
@@ -898,4 +948,124 @@ func TestStopReachesAGenerationThatClaimedTheReplyMeanwhile(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("the reply kept generating after Stop")
 	}
+}
+
+func TestRenameConversationNormalizesTheTitle(t *testing.T) {
+	store := newFakeStore()
+	service := newService(t, &fakeCompleter{deltas: []string{"Bonjour"}}, store, nil)
+	conversation, reply, _ := service.StartConversation(context.Background(), owner, "acme/small", "Salut")
+	follow(t, service, conversation.ID, reply.ID)
+
+	if err := service.RenameConversation(context.Background(), owner, conversation.ID, "  Projet \n  été  "); err != nil {
+		t.Fatal(err)
+	}
+	if got, _, _ := store.Conversation(context.Background(), owner, conversation.ID); got.Title != "Projet été" {
+		t.Fatalf("title = %q", got.Title)
+	}
+	for title, message := range map[string]string{
+		"   ":                   "must not be empty",
+		strings.Repeat("é", 81): "must be at most 80 characters",
+		"bad\xff":               "must be valid text",
+		"a\x00b":                "must be valid text",
+	} {
+		var validation *domain.ValidationError
+		if err := service.RenameConversation(context.Background(), owner, conversation.ID, title); !errors.As(err, &validation) || validation.Message != message {
+			t.Errorf("RenameConversation(%q) error = %v, want %q", title, err, message)
+		}
+	}
+	if err := service.RenameConversation(context.Background(), owner, conversation.ID, strings.Repeat("é", 80)); err != nil {
+		t.Fatalf("80 characters: %v", err)
+	}
+	stranger := owner
+	stranger.UserID = "someone-else"
+	if err := service.RenameConversation(context.Background(), stranger, conversation.ID, "Volé"); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("stranger rename error = %v", err)
+	}
+}
+
+func TestSearchConversationsMatchesTitles(t *testing.T) {
+	store := newFakeStore()
+	service := newService(t, &fakeCompleter{deltas: []string{"Bonjour"}}, store, nil)
+	for _, title := range []string{"Budget 2026", "Recette de crêpes"} {
+		conversation, reply, _ := service.StartConversation(context.Background(), owner, "acme/small", title)
+		follow(t, service, conversation.ID, reply.ID)
+	}
+	found, err := service.SearchConversations(context.Background(), owner, "  BUDGET  ")
+	if err != nil || len(found) != 1 || found[0].Title != "Budget 2026" {
+		t.Fatalf("found = %+v, err = %v", found, err)
+	}
+	// A query no title can match never reaches the store.
+	for _, query := range []string{"", "   ", strings.Repeat("a", 81), "bad\xff"} {
+		if found, err := service.SearchConversations(context.Background(), owner, query); err != nil || found != nil {
+			t.Errorf("SearchConversations(%q) = %+v, %v", query, found, err)
+		}
+	}
+	if len(store.searched) != 1 || store.searched[0] != "BUDGET" {
+		t.Fatalf("queries sent to the store = %q", store.searched)
+	}
+}
+
+func TestDeleteConversationStopsItsReply(t *testing.T) {
+	store := newFakeStore()
+	completer := &fakeCompleter{deltas: []string{"Une partie"}, hold: make(chan struct{})}
+	service := newService(t, completer, store, nil)
+	conversation, reply, _ := service.StartConversation(context.Background(), owner, "acme/small", "Salut")
+	waitFor(t, func() bool { return service.activeContent(conversation.ID, reply.ID) == "Une partie" })
+
+	stranger := owner
+	stranger.UserID = "someone-else"
+	if err := service.DeleteConversation(context.Background(), stranger, conversation.ID); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("stranger delete error = %v", err)
+	}
+	if service.activeStopped(conversation.ID, reply.ID) {
+		t.Fatal("a stranger's delete stopped the reply")
+	}
+	// A deletion the store refuses leaves the reply generating.
+	unavailable := errors.New("database unavailable")
+	store.mu.Lock()
+	store.deleteErr = unavailable
+	store.mu.Unlock()
+	if err := service.DeleteConversation(context.Background(), owner, conversation.ID); !errors.Is(err, unavailable) {
+		t.Fatalf("failed delete error = %v", err)
+	}
+	if service.activeStopped(conversation.ID, reply.ID) {
+		t.Fatal("a failed delete stopped the reply")
+	}
+	store.mu.Lock()
+	store.deleteErr = nil
+	store.mu.Unlock()
+	if err := service.DeleteConversation(context.Background(), owner, conversation.ID); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool { return service.activeContent(conversation.ID, reply.ID) == "" })
+	if _, _, err := store.Conversation(context.Background(), owner, conversation.ID); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("deleted conversation read error = %v", err)
+	}
+}
+
+// A reply that starts generating while its conversation is being deleted is
+// stopped too.
+func TestDeleteConversationStopsAReplyStartedMeanwhile(t *testing.T) {
+	store := newFakeStore()
+	completer := &fakeCompleter{deltas: []string{"Bonjour"}}
+	service := newService(t, completer, store, nil)
+	conversation, reply, _ := service.StartConversation(context.Background(), owner, "acme/small", "Salut")
+	follow(t, service, conversation.ID, reply.ID)
+	pending, err := store.SubmitMessage(context.Background(), owner, conversation.ID, "Encore")
+	if err != nil {
+		t.Fatal(err)
+	}
+	completer.mu.Lock()
+	completer.deltas, completer.hold = []string{"Début"}, make(chan struct{})
+	completer.mu.Unlock()
+	store.beforeDelete = func() {
+		go func() {
+			_, _ = service.FollowReply(context.Background(), owner, conversation.ID, pending.ID, func(string) error { return nil })
+		}()
+		waitFor(t, func() bool { return service.activeContent(conversation.ID, pending.ID) == "Début" })
+	}
+	if err := service.DeleteConversation(context.Background(), owner, conversation.ID); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool { return service.activeContent(conversation.ID, pending.ID) == "" })
 }

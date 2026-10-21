@@ -1,11 +1,155 @@
-// Behavior of the chat pages: copy buttons, Enter to send, and a transcript
-// that follows a streamed reply while the member reads its end. Forms and
+// Behavior of the chat pages: copy buttons, Enter to send, a transcript that
+// follows a streamed reply while the member reads its end, Ctrl K to search,
+// a draft kept per conversation and a deletion that can be undone. Forms and
 // links still work without it.
 (function () {
   "use strict";
 
   // How close to the end the transcript must be to follow new text.
   var FOLLOW_MARGIN = 80;
+  // Drafts stay in this browser only, by account and composer action, until
+  // the server accepts them. SENT_KEY names the draft a composer just posted.
+  var DRAFTS_KEY = "chat-drafts";
+  var SENT_KEY = "chat-draft-sent";
+  // How long a deletion can be undone before it is sent.
+  var UNDO_DELAY = 8000;
+
+  // Storage can throw when the browser blocks it: drafts are then not kept.
+  function readDrafts() {
+    try {
+      return JSON.parse(window.localStorage.getItem(DRAFTS_KEY) || "{}") || {};
+    } catch (error) {
+      return {};
+    }
+  }
+
+  function writeDrafts(drafts) {
+    try {
+      if (Object.keys(drafts).length === 0) {
+        window.localStorage.removeItem(DRAFTS_KEY);
+      } else {
+        window.localStorage.setItem(DRAFTS_KEY, JSON.stringify(drafts));
+      }
+    } catch (error) {
+      // Blocked storage keeps no draft.
+    }
+  }
+
+  // A draft belongs to the signed-in account, so another account of this
+  // browser never finds it.
+  function accountKey(action) {
+    var account = document.querySelector("[data-account]");
+    return account && action ? account.getAttribute("data-account") + " " + action : null;
+  }
+
+  function draftKey(textarea) {
+    return textarea.form ? accountKey(textarea.form.getAttribute("action")) : null;
+  }
+
+  // The marker keeps the text posted, so a newer draft typed meanwhile, in
+  // another tab, is not taken for it.
+  function markSent(key, text) {
+    try {
+      window.sessionStorage.setItem(SENT_KEY, JSON.stringify({ key: key, text: text }));
+    } catch (error) {
+      // The draft is then kept until the member clears the field.
+    }
+  }
+
+  function takeSent() {
+    try {
+      var sent = JSON.parse(window.sessionStorage.getItem(SENT_KEY) || "null");
+      window.sessionStorage.removeItem(SENT_KEY);
+      return sent;
+    } catch (error) {
+      return null;
+    }
+  }
+
+  function saveDraft(textarea) {
+    var key = draftKey(textarea);
+    if (!key) {
+      return;
+    }
+    var drafts = readDrafts();
+    if (textarea.value.trim() === "") {
+      delete drafts[key];
+    } else {
+      drafts[key] = textarea.value;
+    }
+    writeDrafts(drafts);
+  }
+
+  function forgetDraft(key) {
+    if (!key) {
+      return;
+    }
+    var drafts = readDrafts();
+    delete drafts[key];
+    writeDrafts(drafts);
+  }
+
+  // A draft the server gave back, after a refusal, wins over the stored one
+  // and is stored in its place.
+  function restoreDraft(root) {
+    root.querySelectorAll("[data-composer] textarea").forEach(function (textarea) {
+      if (textarea.value !== "") {
+        saveDraft(textarea);
+        return;
+      }
+      var draft = readDrafts()[draftKey(textarea)];
+      if (draft && !textarea.disabled) {
+        textarea.value = draft;
+      }
+    });
+  }
+
+  // The composer posts without htmx. The server redirects an accepted
+  // message to its conversation with the #sent fragment, which is the only
+  // sign that the posted draft was stored; an error, a lost connection or a
+  // new sign-in keeps the draft.
+  function settleSentDraft() {
+    var sent = takeSent();
+    if (window.location.hash !== "#sent") {
+      return;
+    }
+    window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+    if (sent && readDrafts()[sent.key] === sent.text) {
+      forgetDraft(sent.key);
+    }
+  }
+
+  // toast shows a notice. One with an action stays UNDO_DELAY, paused while
+  // hovered or focused, and calls action.close when it closes for any reason;
+  // it returns false when no toast can be shown.
+  function toast(text, action) {
+    if (!window.templ || !window.templ.toast) {
+      return false;
+    }
+    var options = { title: text, timeout: 4500 };
+    if (action) {
+      options.timeout = UNDO_DELAY;
+      options.actionProps = { children: action.label, onClick: action.run };
+      options.onClose = action.close;
+    }
+    action = action || {};
+    action.id = window.templ.toast.add(options);
+    return true;
+  }
+
+  // A boosted link keeps this script's state, which a pending deletion needs;
+  // without one, the page loads in full. Below md the sidebar links live in
+  // its sheet, so the link is looked up in the whole page.
+  function navigate(href) {
+    var links = document.querySelectorAll('a[href="' + href + '"]');
+    for (var i = 0; i < links.length; i++) {
+      if (!links[i].closest('[hx-boost="false"]')) {
+        links[i].click();
+        return;
+      }
+    }
+    window.location.assign(href);
+  }
 
   function announce(text) {
     var region = document.querySelector("[data-live-polite]");
@@ -130,10 +274,157 @@
     }
   });
 
+  document.addEventListener("input", function (event) {
+    if (event.target.matches("[data-composer] textarea")) {
+      saveDraft(event.target);
+    }
+  });
+
+  // A sent message stays a draft until the next page shows the server
+  // accepted it; Stop keeps it.
+  document.addEventListener("submit", function (event) {
+    var form = event.target;
+    if (form.matches("[data-composer]")) {
+      var submitter = event.submitter;
+      var key = accountKey(form.getAttribute("action"));
+      var textarea = form.querySelector("textarea");
+      if (key && textarea && (!submitter || !submitter.hasAttribute("formaction"))) {
+        markSent(key, textarea.value);
+      }
+    } else if (form.getAttribute("action") === "/sign-out") {
+      writeDrafts({});
+    }
+  });
+
+  // Signing out leaves no draft in this browser; the account menu submits
+  // its form from a script, which raises no submit event.
+  document.addEventListener("click", function (event) {
+    if (event.target instanceof Element && event.target.closest("[data-sign-out]")) {
+      writeDrafts({});
+    }
+  });
+
+  // Ctrl K, or Cmd K, opens the search.
+  document.addEventListener("keydown", function (event) {
+    if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "k") {
+      var search = document.querySelector("[data-open-search]");
+      if (search) {
+        event.preventDefault();
+        search.click();
+      }
+    }
+  });
+
+  // A confirmed deletion hides the conversation behind an undo notice and is
+  // posted when the notice closes, so it is never sent while Annuler is still
+  // shown; leaving the page posts it at once.
+  var pendingDelete = null;
+
+  function deletionItems(deletion) {
+    return document.querySelectorAll('[data-conversation-item="' + deletion.id + '"]');
+  }
+
+  function hidePendingDelete() {
+    if (pendingDelete) {
+      deletionItems(pendingDelete).forEach(function (item) {
+        item.hidden = true;
+      });
+    }
+  }
+
+  // sendDelete posts the pending deletion. The server answers 204 to this
+  // request; a redirect, such as to sign in again, is no deletion. A 404
+  // means the conversation is already gone.
+  function sendDelete(keepalive) {
+    if (!pendingDelete) {
+      return;
+    }
+    var deletion = pendingDelete;
+    pendingDelete = null;
+    window.clearTimeout(deletion.timer);
+    fetch(deletion.action, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "HX-Request": "true" },
+      keepalive: keepalive === true,
+      redirect: "manual"
+    }).then(
+      function (response) {
+        if (response.status !== 204 && response.status !== 404) {
+          throw new Error(String(response.status));
+        }
+        forgetDraft(deletion.draftKey);
+        deletionItems(deletion).forEach(function (item) {
+          item.remove();
+        });
+      }
+    ).catch(function () {
+      deletionItems(deletion).forEach(function (item) {
+        item.hidden = false;
+      });
+      toast("La conversation n'a pas pu être supprimée. Réessayez.");
+    });
+  }
+
+  document.addEventListener("submit", function (event) {
+    var form = event.target;
+    if (!form.matches("[data-delete-form]") || !window.fetch) {
+      return;
+    }
+    event.preventDefault();
+    // A deletion still pending is posted before this one replaces it.
+    sendDelete();
+    var action = form.getAttribute("action");
+    var conversation = action.replace(/\/delete$/, "");
+    var deletion = {
+      action: action,
+      draftKey: accountKey(conversation + "/messages"),
+      id: conversation.split("/").pop()
+    };
+    pendingDelete = deletion;
+    hidePendingDelete();
+    navigate(conversation.replace(/\/[^/]+$/, ""));
+    var undo = {
+      label: "Annuler",
+      run: function () {
+        if (pendingDelete !== deletion) {
+          return;
+        }
+        pendingDelete = null;
+        window.clearTimeout(deletion.timer);
+        window.templ.toast.close(undo.id);
+        deletionItems(deletion).forEach(function (item) {
+          item.hidden = false;
+        });
+        navigate(conversation);
+      },
+      close: function () {
+        if (pendingDelete === deletion) {
+          sendDelete();
+        }
+      }
+    };
+    var shown = toast("Conversation supprimée", undo);
+    // Without a notice to undo from, the deletion waits UNDO_DELAY alone.
+    if (!shown) {
+      deletion.timer = window.setTimeout(function () {
+        if (pendingDelete === deletion) {
+          sendDelete();
+        }
+      }, UNDO_DELAY);
+    }
+  });
+
+  window.addEventListener("pagehide", function () {
+    sendDelete(true);
+  });
+
   // A boosted navigation loads a conversation without a page load: it opens
   // at its end as well.
   document.addEventListener("htmx:load", function (event) {
     showCopyButtons(event.target);
+    restoreDraft(event.target);
+    hidePendingDelete();
     if (event.target.matches("[data-thread]") || event.target.querySelector("[data-thread]")) {
       scrollToEnd();
     }
@@ -141,6 +432,8 @@
 
   function start() {
     showCopyButtons(document);
+    settleSentDraft();
+    restoreDraft(document);
     scrollToEnd();
   }
 

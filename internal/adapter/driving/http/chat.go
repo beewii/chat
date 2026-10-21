@@ -25,6 +25,9 @@ const chatStreamHeartbeat = 15 * time.Second
 type chatService interface {
 	ModelChoice(context.Context) (chatdomain.ModelChoice, error)
 	ListConversations(context.Context, chatdomain.Owner) ([]chatdomain.Conversation, error)
+	SearchConversations(ctx context.Context, owner chatdomain.Owner, query string) ([]chatdomain.Conversation, error)
+	RenameConversation(ctx context.Context, owner chatdomain.Owner, conversationID, title string) error
+	DeleteConversation(ctx context.Context, owner chatdomain.Owner, conversationID string) error
 	Conversation(context.Context, chatdomain.Owner, string) (chatdomain.Conversation, []chatdomain.Message, error)
 	StartConversation(ctx context.Context, owner chatdomain.Owner, model, content string) (chatdomain.Conversation, chatdomain.Message, error)
 	SendMessage(ctx context.Context, owner chatdomain.Owner, conversationID, content string) (chatdomain.Message, error)
@@ -52,7 +55,13 @@ func (h *handler) registerChatRoutes(mux *http.ServeMux) {
 	}
 	mux.HandleFunc("GET /o/{organizationSlug}/chat", chat(h.newChat))
 	mux.HandleFunc("POST /o/{organizationSlug}/chat", chat(h.startChat))
+	mux.HandleFunc("GET /o/{organizationSlug}/chat/search", chat(h.searchConversations))
 	mux.HandleFunc("GET /o/{organizationSlug}/chat/{conversationID}", chat(h.conversation))
+	mux.HandleFunc("GET /o/{organizationSlug}/chat/{conversationID}/rename", chat(h.renameConversationForm))
+	mux.HandleFunc("POST /o/{organizationSlug}/chat/{conversationID}/title", chat(h.renameConversation))
+	mux.HandleFunc("GET /o/{organizationSlug}/chat/{conversationID}/delete", chat(h.deleteConversationForm))
+	mux.HandleFunc("POST /o/{organizationSlug}/chat/{conversationID}/delete", chat(h.deleteConversation))
+	mux.HandleFunc("GET /o/{organizationSlug}/chat/{conversationID}/export", chat(h.exportConversation))
 	mux.HandleFunc("POST /o/{organizationSlug}/chat/{conversationID}/messages", chat(h.sendChatMessage))
 	mux.HandleFunc("GET /o/{organizationSlug}/chat/{conversationID}/replies/{replyID}/stream", chat(h.streamReply))
 	mux.HandleFunc("POST /o/{organizationSlug}/chat/{conversationID}/replies/{replyID}/generate", chat(h.resumeReply))
@@ -77,6 +86,8 @@ type chatState struct {
 
 type conversationState struct {
 	composerState
+	Mode         conversationMode
+	Title        titleState
 	Organization tenantdomain.Organization
 	Shell        appcomponents.Shell
 	Conversation chatdomain.Conversation
@@ -179,7 +190,7 @@ func (h *handler) startChat(w http.ResponseWriter, r *http.Request) {
 	var validation *chatdomain.ValidationError
 	switch {
 	case err == nil:
-		h.redirectToConversation(w, r, conversation.ID)
+		h.redirectToSentMessage(w, r, conversation.ID)
 	case errors.As(err, &validation):
 		refused(http.StatusUnprocessableEntity, messageError(validation), chatProblemNone)
 	case errors.Is(err, chatdomain.ErrUnknownModel):
@@ -199,6 +210,12 @@ func (h *handler) conversation(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *handler) renderConversation(w http.ResponseWriter, r *http.Request, status int, composer composerState) {
+	h.renderConversationMode(w, r, status, composer, conversationRead, titleState{})
+}
+
+// renderConversationMode renders the conversation with its rename form or
+// its deletion to confirm. The rename form starts from the current title.
+func (h *handler) renderConversationMode(w http.ResponseWriter, r *http.Request, status int, composer composerState, mode conversationMode, title titleState) {
 	if h.chat == nil {
 		h.renderNewChat(w, r, http.StatusServiceUnavailable, chatState{})
 		return
@@ -209,7 +226,10 @@ func (h *handler) renderConversation(w http.ResponseWriter, r *http.Request, sta
 		return
 	}
 	access := organizationAccessFromRequest(r)
-	state := conversationState{composerState: composer, Organization: access.Organization, Shell: h.shell(r, access), Conversation: conversation, Messages: messages}
+	state := conversationState{composerState: composer, Mode: mode, Title: title, Organization: access.Organization, Shell: h.shell(r, access), Conversation: conversation, Messages: messages}
+	if mode == conversationRename && title.Error == "" {
+		state.Title.Draft = conversation.Title
+	}
 	state.Shell.ActiveConversation = conversationPath(access.Organization.Slug, conversation.ID)
 	// The served models only name the model and mark one that is gone; the
 	// conversation stays readable when the gateway cannot list them.
@@ -232,7 +252,7 @@ func (h *handler) sendChatMessage(w http.ResponseWriter, r *http.Request) {
 	var validation *chatdomain.ValidationError
 	switch {
 	case err == nil:
-		h.redirectToConversation(w, r, conversationID)
+		h.redirectToSentMessage(w, r, conversationID)
 	case errors.As(err, &validation):
 		h.renderConversation(w, r, http.StatusUnprocessableEntity, composerState{Draft: message, FieldError: messageError(validation)})
 	case errors.Is(err, chatdomain.ErrReplyInProgress):
@@ -282,6 +302,10 @@ func (h *handler) replyAction(w http.ResponseWriter, r *http.Request, operation 
 		h.notFound(w, r)
 		return
 	}
+	if err := r.ParseForm(); err != nil {
+		h.renderConversation(w, r, http.StatusBadRequest, composerState{FieldError: formUnreadable})
+		return
+	}
 	conversationID := r.PathValue("conversationID")
 	draft := r.PostFormValue("message")
 	switch err := action(chatOwner(r), conversationID, replyID); {
@@ -294,6 +318,12 @@ func (h *handler) replyAction(w http.ResponseWriter, r *http.Request, operation 
 	default:
 		h.redirectToConversation(w, r, conversationID)
 	}
+}
+
+// redirectToSentMessage shows the conversation of an accepted message. The
+// #sent fragment tells chat.js that the server stored the posted draft.
+func (h *handler) redirectToSentMessage(w http.ResponseWriter, r *http.Request, conversationID string) {
+	http.Redirect(w, r, conversationPath(organizationAccessFromRequest(r).Organization.Slug, conversationID)+"#sent", http.StatusSeeOther)
 }
 
 func (h *handler) redirectToConversation(w http.ResponseWriter, r *http.Request, conversationID string) {

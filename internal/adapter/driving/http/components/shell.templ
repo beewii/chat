@@ -12,7 +12,8 @@ import (
 // Below md the sidebar becomes a sheet opened from the page header
 // (SidebarOpenButton).
 templ AppShell(shell Shell) {
-	@sidebar.Provider(sidebar.ProviderProps{DisableDefaultOpen: shell.Collapsed, Class: "h-svh min-h-0 overflow-hidden bg-background"}) {
+	// data-account scopes the drafts chat.js keeps in this browser.
+	@sidebar.Provider(sidebar.ProviderProps{DisableDefaultOpen: shell.Collapsed, Class: "h-svh min-h-0 overflow-hidden bg-background", Attributes: templ.Attributes{"data-account": shell.User.ID}}) {
 		@sidebar.Sidebar(sidebar.Props{
 			ID:          SidebarID,
 			Collapsible: sidebar.CollapsibleOffcanvas,
@@ -154,6 +155,19 @@ templ organizationLinks(shell Shell) {
 		if shell.ChatHref != "" {
 			@organizationLink(shell.ChatHref, "Nouvelle conversation", false)
 		}
+		if shell.SearchHref != "" {
+			@sidebar.MenuItem() {
+				@sidebar.MenuButton(sidebar.MenuButtonProps{
+					Href:       shell.SearchHref,
+					IsActive:   shell.SearchHref == shell.ActiveConversation,
+					Class:      organizationLinkClass,
+					Attributes: searchLinkAttributes(shell.SearchHref == shell.ActiveConversation),
+				}) {
+					<span class="min-w-0 flex-1 truncate">Rechercher</span>
+					<kbd aria-hidden="true" class="font-sans text-[11px] text-muted-foreground">Ctrl K</kbd>
+				}
+			}
+		}
 		if shell.HomeHref != "" {
 			@organizationLink(shell.HomeHref, "Accueil", false)
 		}
@@ -164,16 +178,38 @@ templ organizationLinks(shell Shell) {
 			@organizationLink(shell.User.TeamsHref, "Équipes", false)
 		}
 	}
-	if len(shell.Conversations) > 0 {
-		@sidebar.Group(sidebar.GroupProps{Class: "p-0"}) {
-			@sidebar.GroupLabel(sidebar.GroupLabelProps{Class: "h-7 px-2.5 text-[12px] font-semibold text-muted-foreground"}) {
-				Conversations récentes
-			}
-			@sidebar.Menu(sidebar.MenuProps{Class: "gap-px", Attributes: templ.Attributes{"aria-label": "Conversations récentes"}}) {
-				for _, conversation := range shell.Conversations {
-					@organizationLink(conversation.Href, conversation.Title, conversation.Href == shell.ActiveConversation)
+	if shell.SearchHref != "" {
+		<nav aria-label="Historique des conversations" class="grid gap-2">
+			for _, group := range shell.ConversationGroups {
+				@sidebar.Group(sidebar.GroupProps{Class: "p-0"}) {
+					@sidebar.GroupLabel(sidebar.GroupLabelProps{ID: "conversations-" + group.Key, Class: "h-7 px-2.5 text-[12px] font-semibold text-muted-foreground"}) {
+						{ group.Label }
+					}
+					@sidebar.Menu(sidebar.MenuProps{Class: "gap-px", Attributes: templ.Attributes{"aria-labelledby": "conversations-" + group.Key}}) {
+						for _, conversation := range group.Conversations {
+							@conversationLink(conversation, conversation.Href == shell.ActiveConversation)
+						}
+					}
 				}
 			}
+			if len(shell.ConversationGroups) == 0 {
+				<p class="m-0 px-2.5 text-[13px] text-pretty text-muted-foreground">Aucune conversation pour l'instant.</p>
+			}
+		</nav>
+	}
+}
+
+// conversationLink is one conversation of the sidebar; chat.js hides it
+// while its deletion can still be undone.
+templ conversationLink(conversation ConversationLink, current bool) {
+	@sidebar.MenuItem(sidebar.MenuItemProps{Attributes: templ.Attributes{"data-conversation-item": conversation.ID}}) {
+		@sidebar.MenuButton(sidebar.MenuButtonProps{
+			Href:       conversation.Href,
+			IsActive:   current,
+			Class:      organizationLinkClass,
+			Attributes: currentPage(current),
+		}) {
+			<span class="min-w-0 flex-1 truncate">{ conversation.Title }</span>
 		}
 	}
 }
@@ -183,7 +219,7 @@ templ organizationLink(href, label string, current bool) {
 		@sidebar.MenuButton(sidebar.MenuButtonProps{
 			Href:       href,
 			IsActive:   current,
-			Class:      "h-auto min-h-[38px] gap-2 rounded-[8px] px-2.5 py-0 text-[14px] leading-[1.45] font-normal text-foreground hover:bg-accent hover:text-foreground active:bg-accent active:text-foreground data-active:bg-accent data-active:font-semibold ring-0 " + focusOutline,
+			Class:      organizationLinkClass,
 			Attributes: currentPage(current),
 		}) {
 			<span class="min-w-0 flex-1 truncate">{ label }</span>
@@ -251,8 +287,13 @@ templ accountFallback(shell Shell) {
 		if shell.ChatHref != "" {
 			<li><a href={ templ.SafeURL(shell.ChatHref) }>Nouvelle conversation</a></li>
 		}
-		for _, conversation := range shell.Conversations {
-			<li><a href={ templ.SafeURL(conversation.Href) } { currentPage(conversation.Href == shell.ActiveConversation)... }>{ conversation.Title }</a></li>
+		if shell.SearchHref != "" {
+			<li><a href={ templ.SafeURL(shell.SearchHref) }>Rechercher</a></li>
+		}
+		for _, group := range shell.ConversationGroups {
+			for _, conversation := range group.Conversations {
+				<li><a href={ templ.SafeURL(conversation.Href) } { currentPage(conversation.Href == shell.ActiveConversation)... }>{ conversation.Title }</a></li>
+			}
 		}
 		if shell.HomeHref != "" {
 			<li><a href={ templ.SafeURL(shell.HomeHref) }>Accueil</a></li>
