@@ -82,6 +82,23 @@ func (a *activeReply) follow(ctx context.Context, onDelta func(string) error) (d
 	}
 }
 
+// wait returns once the reply reaches its final state, or when ctx ends.
+func (a *activeReply) wait(ctx context.Context) error {
+	for {
+		a.mu.Lock()
+		changed, done := a.changed, a.done
+		a.mu.Unlock()
+		if done {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-changed:
+		}
+	}
+}
+
 // start generates the reply in the background unless this process already
 // does, and returns its active entry. The generation holds one of the
 // member's places: the caller's when it reserved one, otherwise a free one;
@@ -164,12 +181,12 @@ func (s *Service) FollowReply(ctx context.Context, owner domain.Owner, conversat
 }
 
 // Stop ends a reply this process generates as stopped, with its partial
-// text, or marks an unclaimed pending reply as stopped. A reply another
-// instance generates is left to finish there.
+// text, and returns once it is stored, or marks an unclaimed pending reply as
+// stopped. A reply another instance generates is left to finish there.
 func (s *Service) Stop(ctx context.Context, owner domain.Owner, conversationID string, replyID int64) error {
 	key := replyKey{owner: owner, conversationID: conversationID, replyID: replyID}
-	if s.stopActive(key) {
-		return nil
+	if active, ok := s.stopActive(key); ok {
+		return s.awaitStopped(ctx, active)
 	}
 	reply, err := s.store.FinishReply(ctx, owner, conversationID, replyID, "", domain.Reply{Status: domain.StatusStopped})
 	if err != nil {
@@ -178,20 +195,31 @@ func (s *Service) Stop(ctx context.Context, owner domain.Owner, conversationID s
 	// Still pending, the reply was claimed after the lookup: a generation of
 	// this process registers before it claims, so it is found now.
 	if reply.Status == domain.StatusPending {
-		s.stopActive(key)
+		if active, ok := s.stopActive(key); ok {
+			return s.awaitStopped(ctx, active)
+		}
+	}
+	return nil
+}
+
+// awaitStopped waits for a stopped generation to store its final state,
+// which takes at most finishTimeout once its gateway call ends.
+func (s *Service) awaitStopped(ctx context.Context, active *activeReply) error {
+	if err := active.wait(ctx); err != nil {
+		return fmt.Errorf("stop reply: %w", err)
 	}
 	return nil
 }
 
 // stopActive stops the reply if this process generates it.
-func (s *Service) stopActive(key replyKey) bool {
+func (s *Service) stopActive(key replyKey) (*activeReply, bool) {
 	s.mu.Lock()
 	active, ok := s.active[key]
 	s.mu.Unlock()
 	if ok {
 		active.stop(errStopped)
 	}
-	return ok
+	return active, ok
 }
 
 // generate claims the reply and streams it from the gateway, or waits while

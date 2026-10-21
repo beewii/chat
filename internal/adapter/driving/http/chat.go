@@ -265,6 +265,9 @@ func (h *handler) regenerateReply(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// stopReply stops a reply. The composer posts the draft it kept while the
+// reply generated: the conversation is rendered with it instead of losing it
+// to a redirect.
 func (h *handler) stopReply(w http.ResponseWriter, r *http.Request) {
 	h.replyAction(w, r, "stop reply", func(owner chatdomain.Owner, conversationID string, replyID int64) error {
 		return h.chat.Stop(r.Context(), owner, conversationID, replyID)
@@ -272,7 +275,7 @@ func (h *handler) stopReply(w http.ResponseWriter, r *http.Request) {
 }
 
 // replyAction runs a form action on one reply, then returns to its
-// conversation.
+// conversation, rendered with the draft the form carries, if any.
 func (h *handler) replyAction(w http.ResponseWriter, r *http.Request, operation string, action func(chatdomain.Owner, string, int64) error) {
 	replyID, ok := replyIDFrom(r)
 	if !ok || h.chat == nil {
@@ -280,15 +283,17 @@ func (h *handler) replyAction(w http.ResponseWriter, r *http.Request, operation 
 		return
 	}
 	conversationID := r.PathValue("conversationID")
+	draft := r.PostFormValue("message")
 	switch err := action(chatOwner(r), conversationID, replyID); {
 	case errors.Is(err, chatdomain.ErrTooManyReplies):
-		h.renderConversation(w, r, http.StatusTooManyRequests, composerState{FieldError: tooManyReplies})
-		return
+		h.renderConversation(w, r, http.StatusTooManyRequests, composerState{Draft: draft, FieldError: tooManyReplies})
 	case err != nil:
 		h.chatFailure(w, r, operation, err)
-		return
+	case strings.TrimSpace(draft) != "":
+		h.renderConversation(w, r, http.StatusOK, composerState{Draft: draft})
+	default:
+		h.redirectToConversation(w, r, conversationID)
 	}
-	h.redirectToConversation(w, r, conversationID)
 }
 
 func (h *handler) redirectToConversation(w http.ResponseWriter, r *http.Request, conversationID string) {

@@ -808,8 +808,48 @@ func TestStopKeepsThePartialReply(t *testing.T) {
 	if rec := f.post(t, fmt.Sprintf("%s/replies/%d/stop", path, replyID), nil); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != path {
 		t.Fatalf("stop status=%d location=%q", rec.Code, rec.Header().Get("Location"))
 	}
-	f.settle(t, path)
+	// Stop returns once the stopped reply is stored.
+	if f.store.pending(strings.TrimPrefix(path, "/o/main/chat/")) {
+		t.Fatal("the reply is still pending after Stop")
+	}
 	assertContains(t, pageRequest(t, f.handler, path, false).Body.String(), "Début de réponse", "Génération interrompue : la réponse est partielle.", "Régénérer")
+}
+
+// A send refused while a reply generates keeps the draft read-only, so Stop
+// posts it and the conversation gives it back, ready to send.
+func TestStopAfterARefusedSendKeepsTheDraft(t *testing.T) {
+	f := newChatFixture(t)
+	path := f.start(t, "Bonjour")
+	hold := make(chan struct{})
+	defer close(hold)
+	f.xolo.update(func(x *fakeXolo) { x.hold = hold })
+	if rec := f.post(t, path+"/messages", url.Values{"message": {"Encore"}}); rec.Code != http.StatusSeeOther {
+		t.Fatalf("send status=%d", rec.Code)
+	}
+	f.store.mu.Lock()
+	replyID := f.store.conversations[0].messages[3].ID
+	f.store.mu.Unlock()
+
+	rec := f.post(t, path+"/messages", url.Values{"message": {"Brouillon gardé"}})
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("refused send status=%d", rec.Code)
+	}
+	readOnly, disabled := regexp.MustCompile(`<textarea[^>]*\sreadonly[\s>]`), regexp.MustCompile(`<textarea[^>]*\sdisabled[\s>]`)
+	if body := rec.Body.String(); !readOnly.MatchString(body) || disabled.MatchString(body) {
+		t.Fatalf("pending composer textarea = %s", regexp.MustCompile(`<textarea[^>]*>`).FindString(body))
+	}
+	assertContains(t, rec.Body.String(), ">Brouillon gardé</textarea>", fmt.Sprintf(`formaction="%s/replies/%d/stop"`, path, replyID))
+
+	rec = f.post(t, fmt.Sprintf("%s/replies/%d/stop", path, replyID), url.Values{"message": {"Brouillon gardé"}})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("stop status=%d location=%q", rec.Code, rec.Header().Get("Location"))
+	}
+	body := rec.Body.String()
+	assertContains(t, body, ">Brouillon gardé</textarea>", "Génération interrompue : la réponse est partielle.", "data-send")
+	refuteContains(t, body, "/stop", `http-equiv="refresh"`)
+	if readOnly.MatchString(body) || disabled.MatchString(body) {
+		t.Fatalf("composer textarea after Stop = %s", regexp.MustCompile(`<textarea[^>]*>`).FindString(body))
+	}
 }
 
 func TestRegenerateReplacesTheLatestReply(t *testing.T) {

@@ -90,7 +90,9 @@
 // read it, ends quietly. A stream for a reply already finished sends it as
 // stored. Without JavaScript the page refreshes while a reply is pending,
 // except when it gives back a refused draft, and offers to resume one whose
-// generation vanished. Stop and Regenerate are form posts.
+// generation vanished. Stop and Regenerate are form posts. While a reply
+// generates, the composer keeps a draft refused meanwhile read-only, so Stop
+// posts it and the conversation is rendered with it instead of redirecting.
 //
 // Replies render as Markdown converted by goldmark, which shows raw HTML as
 // text, then sanitized by an allowlist (components.RenderMarkdown): no

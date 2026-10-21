@@ -398,6 +398,10 @@ func TestStopKeepsThePartialReply(t *testing.T) {
 	if err := service.Stop(context.Background(), owner, conversation.ID, reply.ID); err != nil {
 		t.Fatal(err)
 	}
+	// Stop returns once the stopped reply is stored.
+	if _, messages, _ := store.Conversation(context.Background(), owner, conversation.ID); messages[1].Status != domain.StatusStopped || messages[1].Content != "Une partie" {
+		t.Fatalf("stored reply = %+v", messages[1])
+	}
 	final, _ := follow(t, service, conversation.ID, reply.ID)
 	if final.Status != domain.StatusStopped || final.Content != "Une partie" {
 		t.Fatalf("stopped reply = %+v", final)
@@ -545,6 +549,15 @@ func waitFor(t *testing.T, condition func() bool) {
 	}
 }
 
+// activeStopped reports that a reply this process generates was asked to
+// stop.
+func (s *Service) activeStopped(conversationID string, replyID int64) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	active, ok := s.active[replyKey{owner: owner, conversationID: conversationID, replyID: replyID}]
+	return ok && active.ctx.Err() != nil
+}
+
 // activeContent is the text generated so far by a reply this process
 // generates, empty when it is not generating.
 func (s *Service) activeContent(conversationID string, replyID int64) string {
@@ -571,10 +584,15 @@ func TestStopDuringTheClaimStopsTheReply(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := service.Stop(context.Background(), owner, conversation.ID, reply.ID); err != nil {
+	// Stop returns once the reply is stored, so the claim is let through
+	// after the Stop lands.
+	stopped := make(chan error, 1)
+	go func() { stopped <- service.Stop(context.Background(), owner, conversation.ID, reply.ID) }()
+	waitFor(t, func() bool { return service.activeStopped(conversation.ID, reply.ID) })
+	close(store.claimGate)
+	if err := <-stopped; err != nil {
 		t.Fatal(err)
 	}
-	close(store.claimGate)
 	final, _ := follow(t, service, conversation.ID, reply.ID)
 	if final.Status != domain.StatusStopped || final.Content != "" {
 		t.Fatalf("final = %+v", final)

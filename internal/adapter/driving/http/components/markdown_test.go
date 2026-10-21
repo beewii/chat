@@ -57,6 +57,38 @@ func TestRenderMarkdownNeutralizesActiveContent(t *testing.T) {
 	}
 }
 
+// fuzzActiveMarkup is activeMarkup without div, which the trusted table
+// frame uses; copyIcon is the icon of the trusted copy button.
+var (
+	copyIcon         = regexp.MustCompile(`(?s)<svg[^>]*class="lucide lucide-copy"[^>]*>.*?</svg>`)
+	fuzzActiveMarkup = regexp.MustCompile(`<(script|img|iframe|style|input|object|embed|form|svg|math|link|meta|base)\b|<[a-z][^>]*\s(on[a-z]+|style|src|srcdoc|formaction)=|href="\s*(javascript|data|vbscript):`)
+)
+
+// FuzzRenderMarkdown checks that no model reply renders active markup,
+// whatever goldmark, the sanitizer policy or the frames become.
+func FuzzRenderMarkdown(f *testing.F) {
+	for _, seed := range []string{
+		"# Title\n\n**bold** [docs](https://example.com)",
+		"```go\nfmt.Println(\"<hi>\")\n```",
+		"| a | b |\n|---|---|\n| <script>x</script> | `<img src=x onerror=alert(1)>` |",
+		"<script>alert(1)</script>",
+		"<img src=x onerror=alert(1)>",
+		"[click](javascript:alert(1))",
+		"[click](JaVaScRiPt&#58;alert(1))",
+		"<a href=\"https://example.com\" onclick=\"alert(1)\">x</a>",
+		"```\n</code></pre><script>alert(1)</script>\n```",
+		"<svg onload=alert(1)>",
+		"<iframe srcdoc=\"<script>alert(1)</script>\"></iframe>",
+	} {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, source string) {
+		if got := copyIcon.ReplaceAllString(strings.ToLower(RenderMarkdown(source)), ""); fuzzActiveMarkup.MatchString(got) {
+			t.Errorf("Markdown %q rendered active markup: %q", source, got)
+		}
+	})
+}
+
 func TestRenderMarkdownShowsHTMLAsText(t *testing.T) {
 	tests := map[string]string{
 		"Use the <div> element.":                 "Use the &lt;div&gt; element.",
