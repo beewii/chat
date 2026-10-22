@@ -9,6 +9,7 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"net/url"
 	"regexp"
 	"slices"
 	"strings"
@@ -20,6 +21,7 @@ import (
 
 const (
 	maxModelsResponse = 1 << 20
+	maxQuotaResponse  = 64 << 10
 	maxStreamLine     = 1 << 20
 	maxErrorBody      = 64 << 10
 )
@@ -27,6 +29,7 @@ const (
 var (
 	_ driven.ModelCatalog = (*Client)(nil)
 	_ driven.Completer    = (*Client)(nil)
+	_ driven.QuotaReader  = (*Client)(nil)
 )
 
 type Client struct {
@@ -36,9 +39,9 @@ type Client struct {
 	modelsTimeout time.Duration
 }
 
-// New returns a client of the gateway at baseURL. modelsTimeout bounds a
-// whole model list request, body included; completions are bounded by their
-// caller.
+// New returns a client of the gateway at baseURL, reached with token for a
+// zero access. modelsTimeout bounds a whole model list or quota request, body
+// included; completions are bounded by their caller.
 func New(baseURL, token string, httpClient *http.Client, modelsTimeout time.Duration) *Client {
 	return &Client{baseURL: strings.TrimSuffix(baseURL, "/"), token: token, httpClient: httpClient, modelsTimeout: modelsTimeout}
 }
@@ -97,19 +100,29 @@ func validPrice(price float64) bool {
 	return !math.IsNaN(price) && price >= 0 && price <= maxPrice
 }
 
-func (c *Client) newRequest(ctx context.Context, method, path string, body io.Reader) (*http.Request, error) {
-	request, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, body)
+// newRequest targets the application's gateway for a zero access, otherwise
+// the tenant's gateway with the member's token. The tenant host goes in the
+// Host header while the request dials BaseURL, so no resolver has to know it.
+func (c *Client) newRequest(ctx context.Context, access domain.GatewayAccess, method, path string, body io.Reader) (*http.Request, error) {
+	baseURL, token := c.baseURL, c.token
+	if access.BaseURL != "" {
+		baseURL, token = strings.TrimSuffix(access.BaseURL, "/"), access.Token
+	}
+	request, err := http.NewRequestWithContext(ctx, method, baseURL+path, body)
 	if err != nil {
 		return nil, err
 	}
-	request.Header.Set("Authorization", "Bearer "+c.token)
+	if access.Host != "" {
+		request.Host = access.Host
+	}
+	request.Header.Set("Authorization", "Bearer "+token)
 	return request, nil
 }
 
-func (c *Client) ListModels(ctx context.Context) ([]domain.Model, error) {
+func (c *Client) ListModels(ctx context.Context, access domain.GatewayAccess) ([]domain.Model, error) {
 	ctx, cancel := context.WithTimeout(ctx, c.modelsTimeout)
 	defer cancel()
-	request, err := c.newRequest(ctx, http.MethodGet, "/models", nil)
+	request, err := c.newRequest(ctx, access, http.MethodGet, "/models", nil)
 	if err != nil {
 		return nil, fmt.Errorf("build models request: %w", err)
 	}
@@ -150,6 +163,70 @@ func (c *Client) ListModels(ctx context.Context) ([]domain.Model, error) {
 	return models, nil
 }
 
+type quotaPeriod struct {
+	Budget   *int64    `json:"budget"`
+	Spent    int64     `json:"spent"`
+	ResetsAt time.Time `json:"resets_at"`
+}
+
+type quotaResponse struct {
+	Source   string `json:"source"`
+	Currency string `json:"currency"`
+	Periods  struct {
+		Daily   quotaPeriod `json:"daily"`
+		Monthly quotaPeriod `json:"monthly"`
+		Yearly  quotaPeriod `json:"yearly"`
+	} `json:"periods"`
+}
+
+// currencyPattern accepts an ISO 4217 code, the only currency Xolo reports.
+var currencyPattern = regexp.MustCompile(`^[A-Z]{3}$`)
+
+// Quota reads GET /quota, the budget of the member the access authenticates
+// inside organizationID. A 404 means the gateway does not know the endpoint
+// or the organization.
+func (c *Client) Quota(ctx context.Context, access domain.GatewayAccess, organizationID string) (domain.Quota, error) {
+	ctx, cancel := context.WithTimeout(ctx, c.modelsTimeout)
+	defer cancel()
+	request, err := c.newRequest(ctx, access, http.MethodGet, "/quota?organization="+url.QueryEscape(organizationID), nil)
+	if err != nil {
+		return domain.Quota{}, fmt.Errorf("build quota request: %w", err)
+	}
+	request.Header.Set("Accept", "application/json")
+	response, err := c.httpClient.Do(request)
+	if err != nil {
+		return domain.Quota{}, fmt.Errorf("%w: read quota: %w", domain.ErrGatewayUnavailable, err)
+	}
+	defer response.Body.Close()
+	if err := statusError(response, domain.ErrQuotaUnavailable); err != nil {
+		return domain.Quota{}, fmt.Errorf("read quota: %w", err)
+	}
+
+	var body quotaResponse
+	if err := json.NewDecoder(io.LimitReader(response.Body, maxQuotaResponse)).Decode(&body); err != nil {
+		return domain.Quota{}, fmt.Errorf("%w: malformed quota", domain.ErrGatewayUnavailable)
+	}
+	source := domain.QuotaSource(body.Source)
+	switch source {
+	case domain.QuotaPersonal, domain.QuotaShared, domain.QuotaNone:
+	default:
+		return domain.Quota{}, fmt.Errorf("%w: unknown quota source %s", domain.ErrGatewayUnavailable, errorCode(body.Source))
+	}
+	if !currencyPattern.MatchString(body.Currency) {
+		return domain.Quota{}, fmt.Errorf("%w: quota without a currency", domain.ErrGatewayUnavailable)
+	}
+	periods := []quotaPeriod{body.Periods.Daily, body.Periods.Monthly, body.Periods.Yearly}
+	for _, period := range periods {
+		if period.Spent < 0 || (period.Budget != nil && *period.Budget < 0) || period.ResetsAt.IsZero() {
+			return domain.Quota{}, fmt.Errorf("%w: malformed quota period", domain.ErrGatewayUnavailable)
+		}
+	}
+	period := func(p quotaPeriod) domain.QuotaPeriod {
+		return domain.QuotaPeriod{Budget: p.Budget, Spent: p.Spent, ResetsAt: p.ResetsAt}
+	}
+	return domain.Quota{Source: source, Currency: body.Currency, Daily: period(body.Periods.Daily), Monthly: period(body.Periods.Monthly), Yearly: period(body.Periods.Yearly)}, nil
+}
+
 type chatMessage struct {
 	Role    string `json:"role"`
 	Content string `json:"content"`
@@ -177,7 +254,7 @@ type streamChunk struct {
 // Stream reads the OpenAI-compatible event stream until [DONE]. A stream that
 // ends without it is a gateway failure, so a cut connection never passes for a
 // complete reply.
-func (c *Client) Stream(ctx context.Context, model string, turns []domain.Turn, onDelta func(string) error) error {
+func (c *Client) Stream(ctx context.Context, access domain.GatewayAccess, model string, turns []domain.Turn, onDelta func(string) error) error {
 	payload := completionRequest{Model: model, Messages: make([]chatMessage, len(turns)), Stream: true}
 	for i, turn := range turns {
 		payload.Messages[i] = chatMessage{Role: string(turn.Role), Content: turn.Content}
@@ -186,7 +263,7 @@ func (c *Client) Stream(ctx context.Context, model string, turns []domain.Turn, 
 	if err != nil {
 		return fmt.Errorf("encode completion request: %w", err)
 	}
-	request, err := c.newRequest(ctx, http.MethodPost, "/chat/completions", bytes.NewReader(body))
+	request, err := c.newRequest(ctx, access, http.MethodPost, "/chat/completions", bytes.NewReader(body))
 	if err != nil {
 		return fmt.Errorf("build completion request: %w", err)
 	}
@@ -267,7 +344,8 @@ type errorBody struct {
 
 // statusError keeps the status and the error code of the gateway's error
 // body, never its message, which may quote the request. A 404 means notFound:
-// an unknown model for completions, a wrong base URL for the model list.
+// an unknown model for completions, an unknown organization for the quota, a
+// wrong base URL for the model list.
 func statusError(response *http.Response, notFound error) error {
 	if response.StatusCode == http.StatusOK {
 		return nil

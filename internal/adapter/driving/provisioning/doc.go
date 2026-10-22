@@ -59,7 +59,8 @@
 // ownership, event vocabulary and authorization catalogues. The default response
 // preserves the strict common draft. Resources injected through Options use
 // typed PUT/GET/list transport within the same middleware; descriptors and routes
-// are registered together. Product examples remain test-only. Duplicate types
+// are registered together; the chat's tenant gateway is the one product
+// resource, registered by the CLI. Duplicate types
 // and conflicting route patterns are composition errors. Core contexts never
 // import this adapter to implement their use cases.
 // Ownership applies to PUT and leaf DELETE before input decoding or service

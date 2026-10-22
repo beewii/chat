@@ -202,6 +202,7 @@ func (p *Provider) Exchange(ctx context.Context, code, codeVerifier, nonce strin
 		EmailVerified:       payload.EmailVerified,
 		DisplayName:         displayName(payload.Name, payload.PreferredUsername, payload.Email),
 		PlatformPermissions: platformPermissions,
+		IDToken:             domain.IDToken{Raw: rawIDToken, ExpiresAt: idToken.Expiry},
 	}, nil
 }
 

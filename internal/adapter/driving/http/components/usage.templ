@@ -1,0 +1,30 @@
+package components
+
+import "github.com/beewii/chat/internal/adapter/driving/http/ui/progress"
+
+// UsagePeriods lists the member's budget per day, month and year.
+templ UsagePeriods(b UsageBudget) {
+	<p class="m-0 text-[14px] font-semibold">{ b.SourceLabel() }</p>
+	<ul class="m-0 grid list-none gap-2.5 p-0">
+		for _, period := range b.Periods() {
+			<li class="grid gap-1.5 rounded-[8px] border border-border p-3">
+				<span class="flex flex-wrap items-baseline justify-between gap-x-2 text-[13px] text-muted-foreground">
+					<span class="font-semibold text-foreground">{ period.Label }</span>
+					<span>{ period.Resets }</span>
+				</span>
+				if period.Limited {
+					<span><strong class="whitespace-nowrap">{ period.Spent }</strong> <span class="whitespace-nowrap text-muted-foreground">{ "sur " + period.Budget }</span></span>
+					@progress.Progress(progress.Props{Value: period.Value, Max: period.Max, Attributes: templ.Attributes{"aria-label": period.Label + " : " + period.Spent + " sur " + period.Budget}})
+					if period.Exceeded {
+						<span class="text-[13px] text-destructive-text">Limite atteinte : les nouvelles demandes sont refusées jusqu'au renouvellement.</span>
+					} else {
+						<span class="text-[13px] text-muted-foreground">{ "Reste " + period.Remains }</span>
+					}
+				} else {
+					<span><strong class="whitespace-nowrap">{ period.Spent }</strong> <span class="text-muted-foreground">dépensés, sans limite personnelle</span></span>
+				}
+			</li>
+		}
+	</ul>
+	<p class="m-0 text-[13px] text-pretty text-muted-foreground">Le budget de l'organisation peut aussi bloquer vos demandes avant que le vôtre soit atteint.</p>
+}

@@ -128,13 +128,13 @@ internal/core/auth/                           tenant accounts, provider flows, h
 internal/core/platform/                       standalone tenant lifecycle
 internal/core/accessmail/                     bounded access-email delivery
 internal/core/tenancy/                        tenants, domains, organizations, memberships, teams
-internal/core/chat/                           conversations, replies, gateway failure kinds
+internal/core/chat/                           conversations, replies, tenant gateways, member budget, gateway failure kinds
 internal/adapter/driven/persistence/          pgx stores, tenant transactions, embedded migrations
 internal/adapter/driven/documents/            text of attached text, Markdown, CSV, Word, OpenDocument and PDF documents
 internal/adapter/driven/github/               direct GitHub OAuth adapter
 internal/adapter/driven/oidc/                 Google and generic OIDC adapter
 internal/adapter/driven/smtp/                 informational access email
-internal/adapter/driven/xolo/                 Xolo model list and streamed completions
+internal/adapter/driven/xolo/                 Xolo model list, streamed completions and member quota
 internal/adapter/driving/http/                public host routing and server-rendered pages
 internal/adapter/driving/http/components/     application shell and page building blocks
 internal/adapter/driving/http/ui/             shadcn-templ primitives copied by its CLI
@@ -155,7 +155,7 @@ Every tenant-scoped store operation begins a pgx transaction, calls
 then commits or rolls back. The value is transaction-local and cannot leak to
 a reused pooled connection. PostgreSQL enables and forces RLS on accounts,
 organizations, memberships, teams, team memberships, chat conversations and
-messages, and tenant audit events. Missing context denies
+messages, tenant gateways, and tenant audit events. Missing context denies
 access. Global identity tables are reached through narrow principal-scoped
 functions and never expose organization data.
 
@@ -189,6 +189,7 @@ Tenant routes:
 | `GET /o/{organizationSlug}/chat/{conversationID}/replies/{replyID}/stream` | server-sent events of a reply as it generates |
 | `POST .../replies/{replyID}/stop`, `.../regenerate`, `.../generate` | stop a reply, regenerate the latest one, resume one whose generation vanished |
 | `GET /o/{organizationSlug}/chat/search?q=` | search the member's conversations by title |
+| `GET /o/{organizationSlug}/chat/usage` | the member's own budget, in `id_token` mode only |
 | `GET .../{conversationID}/rename`, `POST .../title` | rename a conversation (80 characters at most) |
 | `GET` and `POST .../{conversationID}/delete` | confirm, then delete a conversation and its messages |
 | `GET .../{conversationID}/export` | download a conversation as Markdown |
@@ -313,6 +314,22 @@ disabled. Without `CHAT_XOLO_API_TOKEN`, the chat pages say that no gateway is
 configured. Prompts and replies are never logged; logs carry conversation IDs,
 model names and gateway errors only.
 
+With `CHAT_XOLO_AUTH=id_token` (managed mode only), the chat has no gateway of
+its own: each tenant reaches the gateway the control plane provisioned through
+the `gateway` resource (`PUT /v1/tenants/{tenantID}/gateways/{gatewayID}`:
+`base_url`, `tenant_host`, `auth: id_token`, `status`), with the signed-in
+member's own ID token, so Xolo applies that member's rights and quotas. The
+request dials the base URL and names the tenant host in `Host`. A tenant
+without an active gateway, or a session without a token Xolo accepts, is
+explained in the chat pages; the conversations stay readable. See
+[Authentication](docs/authentication.md#gateway-id-token-relay-deviation) for
+the stored token. In this mode only, the account menu leads to
+`/o/{slug}/chat/usage`: the member's own budget in the organization per day,
+month and year, read from Xolo's `GET /quota` each time the page opens. It is
+the personal budget or the member's share of the organization's, never the
+organization's whole budget; with the application token, Xolo would report the
+token's owner, so the page does not exist.
+
 A message carries up to five documents: plain text (`.txt`), Markdown (`.md`,
 `.markdown`) or CSV (`.csv`) in UTF-8, Word (`.docx`), OpenDocument text
 (`.odt`) or PDF, together at most `CHAT_MAX_ATTACHMENT_BYTES`, each read to at
@@ -409,9 +426,9 @@ Important variables:
 | `CHAT_BRAND_STYLESHEET_FILE` | empty; CSS, at most 64 KiB |
 | `CHAT_BRAND_ASSETS_DIR` | empty; flat directory of fonts and images |
 | `CHAT_SOURCE_URL` | `https://github.com/beewii/chat`; `https` only |
-| `CHAT_XOLO_API_TOKEN` | empty (chat disabled); no whitespace |
-| `CHAT_XOLO_BASE_URL` | empty; required with a token, `https` in production |
-| `CHAT_XOLO_AUTH` | `api_token` (the only mode yet) |
+| `CHAT_XOLO_API_TOKEN` | empty (chat disabled); no whitespace; empty in `id_token` mode |
+| `CHAT_XOLO_BASE_URL` | empty; required with a token, `https` in production; empty in `id_token` mode |
+| `CHAT_XOLO_AUTH` | `api_token`; or `id_token`: managed mode, the generic OIDC provider alone, each tenant's provisioned gateway |
 | `CHAT_XOLO_DEFAULT_MODEL` | empty; at most 200 bytes |
 | `CHAT_XOLO_RESPONSE_HEADER_TIMEOUT` | `30s`; one second to five minutes |
 | `CHAT_MAX_MESSAGE_BYTES` | `16384`; 1024 to 65536 |
@@ -480,7 +497,9 @@ The default manifest stays compatible with the strict common draft. Product
 adapters can register typed PUT/GET/list resources from the composition root;
 migration `000014_resource_publication` lets their writes publish through the
 existing transactional audit, feed and webhooks without importing tenancy into
-the product core. The example resource exists only in tests. See
+the product core. The chat registers the `gateway` resource, owned by the
+control plane in managed mode and read-only (`local`) in standalone mode; the
+example resource exists only in tests. See
 [Provisioning discovery and resource extensions](docs/provisioning-resources.md)
 for the profile, registration contract, migration and rollback boundaries.
 The application supports per-resource ownership, authenticated reads before

@@ -1,9 +1,25 @@
 // Package chat owns the LLM chat product. Models and completions come from an
 // external gateway reached through consumer-owned driven ports; the core never
-// sees transport details or gateway credentials. Gateway failures surface as
-// domain.ErrGatewayUnavailable, ErrGatewayRejected, ErrGatewayRateLimited or
-// ErrModelUnavailable, so callers can explain them without parsing transport
-// errors.
+// sees transport details or the application's gateway credentials. Gateway
+// failures surface as domain.ErrGatewayUnavailable, ErrGatewayRejected,
+// ErrGatewayRateLimited or ErrModelUnavailable, so callers can explain them
+// without parsing transport errors.
+//
+// Without Options.Gateways, every call reaches the gateway configured for the
+// whole application (a zero domain.GatewayAccess). With it, id_token mode,
+// each call of a member reaches the gateway the control plane configured for
+// their tenant (GatewayDirectory) with the member's ID token, an opaque
+// credential the core only relays and never logs: a tenant without an active
+// gateway fails with domain.ErrGatewayNotConfigured, and a session without a
+// token with domain.ErrGatewayRejected, both before the gateway is called. A
+// reply generates with the token of the request that started it. Quota
+// reads the member's own budget in the organization, and fails with
+// domain.ErrQuotaUnavailable outside id_token mode, where the gateway would
+// report the application's owner instead. The control plane's gateway
+// configuration is validated by NormalizeGatewayConfiguration: an absolute
+// base URL without credentials, query or fragment, https when required, a
+// lowercase DNS tenant host, id_token authentication and an active or
+// suspended status.
 //
 // A new conversation offers the gateway's chat models and preselects the
 // configured default when the gateway lists it, otherwise the first model.

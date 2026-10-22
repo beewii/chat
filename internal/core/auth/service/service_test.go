@@ -119,11 +119,12 @@ type fakeHandoffs struct {
 	tenantID, hostname, userID, providerID string
 	tokenHash, bindingHash                 []byte
 	expires                                time.Time
+	idToken                                domain.IDToken
 	consumed                               bool
 }
 
-func (f *fakeHandoffs) Create(_ context.Context, tenantID, hostname, userID, provider string, tokenHash, bindingHash []byte, expires, _ time.Time) error {
-	f.tenantID, f.hostname, f.userID, f.providerID = tenantID, hostname, userID, provider
+func (f *fakeHandoffs) Create(_ context.Context, tenantID, hostname, userID, provider string, tokenHash, bindingHash []byte, expires, _ time.Time, idToken domain.IDToken) error {
+	f.tenantID, f.hostname, f.userID, f.providerID, f.idToken = tenantID, hostname, userID, provider, idToken
 	f.tokenHash = append([]byte(nil), tokenHash...)
 	f.bindingHash = append([]byte(nil), bindingHash...)
 	f.expires = expires

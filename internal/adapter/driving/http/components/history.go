@@ -1,7 +1,6 @@
 package components
 
 import (
-	"strconv"
 	"time"
 
 	chatdomain "github.com/beewii/chat/internal/core/chat/domain"
@@ -61,13 +60,5 @@ func ConversationDate(at, now time.Time) string {
 	case !at.Before(today.AddDate(0, 0, -6)):
 		return frenchWeekdays[at.Weekday()] + ", " + at.Format("15:04")
 	}
-	day := strconv.Itoa(at.Day())
-	if at.Day() == 1 {
-		day = "1er"
-	}
-	date := day + " " + frenchMonths[at.Month()-1]
-	if at.Year() != now.Year() {
-		date += " " + strconv.Itoa(at.Year())
-	}
-	return date
+	return frenchDate(at, now)
 }

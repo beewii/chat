@@ -113,7 +113,7 @@ func (h *handler) streamReply(w http.ResponseWriter, r *http.Request) {
 		err = chatdomain.ErrNotFound
 	case messages[i].Status != chatdomain.StatusPending:
 	default:
-		_, err = h.chat.FollowReply(ctx, owner, conversationID, replyID, func(delta string) error {
+		_, err = h.chat.FollowReply(ctx, owner, gatewayToken(r), conversationID, replyID, func(delta string) error {
 			if err := stream.send("delta", "<span>"+templ.EscapeString(delta)+"</span>"); err != nil {
 				// The member is gone or too slow: the stream ends quietly.
 				cancel()
@@ -153,7 +153,7 @@ func (h *handler) streamReply(w http.ResponseWriter, r *http.Request) {
 		// swapped too when the conversation can be read.
 		if loaded {
 			if state.Conversation, state.Messages, err = h.chat.Conversation(r.Context(), owner, conversationID); err == nil {
-				state.Models = h.servedModels(r.Context())
+				state.Models = h.servedModels(r)
 				if err := h.renderStreamComposer(ctxWithBrand, state, &done); err != nil {
 					return
 				}
@@ -163,7 +163,7 @@ func (h *handler) streamReply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	state.Models = h.servedModels(r.Context())
+	state.Models = h.servedModels(r)
 	label := appcomponents.ModelLabel(state.Conversation.Model, state.Models)
 	// The reply's article gives way to the conversation from the reply on:
 	// another tab may have sent a newer message, whose pending reply then

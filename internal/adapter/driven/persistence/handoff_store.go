@@ -19,7 +19,7 @@ var _ driven.HandoffStore = (*HandoffStore)(nil)
 
 func NewHandoffStore(pool *pgxpool.Pool) *HandoffStore { return &HandoffStore{pool: pool} }
 
-func (s *HandoffStore) Create(ctx context.Context, tenantID, hostname, principalID, providerID string, tokenHash, bindingHash []byte, expiresAt, startedAt time.Time) error {
+func (s *HandoffStore) Create(ctx context.Context, tenantID, hostname, principalID, providerID string, tokenHash, bindingHash []byte, expiresAt, startedAt time.Time, idToken domain.IDToken) error {
 	if _, err := s.pool.Exec(ctx, `DELETE FROM session_handoffs WHERE expires_at <= statement_timestamp()`); err != nil {
 		return fmt.Errorf("purge session handoffs: %w", err)
 	}
@@ -36,7 +36,11 @@ func (s *HandoffStore) Create(ctx context.Context, tenantID, hostname, principal
 		return domain.ErrNotFound
 	}
 
-	if _, err := tx.Exec(ctx, `INSERT INTO session_handoffs (active_tenant_id, target_hostname, principal_id, provider_id, token_hash, browser_binding_hash, expires_at) VALUES (NULLIF($1, '')::uuid,$2,$3,$4,$5,$6,$7)`, tenantID, hostname, principalID, providerID, tokenHash, bindingHash, expiresAt); err != nil {
+	var rawIDToken, idTokenExpiry any
+	if idToken.Raw != "" {
+		rawIDToken, idTokenExpiry = idToken.Raw, idToken.ExpiresAt
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO session_handoffs (active_tenant_id, target_hostname, principal_id, provider_id, token_hash, browser_binding_hash, expires_at, id_token, id_token_expires_at) VALUES (NULLIF($1, '')::uuid,$2,$3,$4,$5,$6,$7,$8,$9)`, tenantID, hostname, principalID, providerID, tokenHash, bindingHash, expiresAt, rawIDToken, idTokenExpiry); err != nil {
 		return fmt.Errorf("insert session handoff: %w", err)
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -66,8 +70,10 @@ func (s *HandoffStore) Complete(ctx context.Context, input domain.HandoffComplet
 		return fmt.Errorf("lock session principal: %w", err)
 	}
 	var providerID string
+	var idToken *string
+	var idTokenExpiry *time.Time
 	// Re-read after the principal lock: logout or another completion may have won.
-	err = tx.QueryRow(ctx, `DELETE FROM session_handoffs WHERE token_hash=$1 AND expires_at>clock_timestamp() RETURNING provider_id`, input.CodeHash).Scan(&providerID)
+	err = tx.QueryRow(ctx, `DELETE FROM session_handoffs WHERE token_hash=$1 AND expires_at>clock_timestamp() RETURNING provider_id, id_token, id_token_expires_at`, input.CodeHash).Scan(&providerID, &idToken, &idTokenExpiry)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.ErrNotFound
 	}
@@ -77,7 +83,8 @@ func (s *HandoffStore) Complete(ctx context.Context, input domain.HandoffComplet
 	if _, err := tx.Exec(ctx, `DELETE FROM sessions WHERE hostname=$1 AND token_hash=$2`, input.Hostname, input.PreviousTokenHash); err != nil {
 		return fmt.Errorf("delete previous session: %w", err)
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO sessions(principal_id,hostname,active_tenant_id,provider_id,token_hash,expires_at) VALUES ($1,$2,NULLIF($3,'')::uuid,$4,$5,$6)`, principalID, input.Hostname, input.TenantID, providerID, input.TokenHash, input.ExpiresAt); err != nil {
+	// A session that keeps an ID token ends with it.
+	if _, err := tx.Exec(ctx, `INSERT INTO sessions(principal_id,hostname,active_tenant_id,provider_id,token_hash,expires_at,id_token,id_token_expires_at) VALUES ($1,$2,NULLIF($3,'')::uuid,$4,$5,LEAST($6::timestamptz,COALESCE($8::timestamptz,$6::timestamptz)),$7,$8)`, principalID, input.Hostname, input.TenantID, providerID, input.TokenHash, input.ExpiresAt, idToken, idTokenExpiry); err != nil {
 		return fmt.Errorf("insert handoff session: %w", err)
 	}
 	if err := tx.Commit(ctx); err != nil {

@@ -23,17 +23,18 @@ const chatStreamWriteWindow = time.Minute
 const chatStreamHeartbeat = 15 * time.Second
 
 type chatService interface {
-	ModelChoice(context.Context) (chatdomain.ModelChoice, error)
+	ModelChoice(ctx context.Context, tenantID, gatewayToken string) (chatdomain.ModelChoice, error)
+	Quota(ctx context.Context, owner chatdomain.Owner, gatewayToken string) (chatdomain.Quota, error)
 	ListConversations(context.Context, chatdomain.Owner) ([]chatdomain.Conversation, error)
 	SearchConversations(ctx context.Context, owner chatdomain.Owner, query string) ([]chatdomain.Conversation, error)
 	RenameConversation(ctx context.Context, owner chatdomain.Owner, conversationID, title string) error
 	DeleteConversation(ctx context.Context, owner chatdomain.Owner, conversationID string) error
 	Conversation(context.Context, chatdomain.Owner, string) (chatdomain.Conversation, []chatdomain.Message, error)
-	StartConversation(ctx context.Context, owner chatdomain.Owner, model, content string, uploads []chatdomain.Upload) (chatdomain.Conversation, chatdomain.Message, error)
-	SendMessage(ctx context.Context, owner chatdomain.Owner, conversationID, content string, uploads []chatdomain.Upload) (chatdomain.Message, error)
-	FollowReply(ctx context.Context, owner chatdomain.Owner, conversationID string, replyID int64, onDelta func(string) error) (chatdomain.Message, error)
-	ResumeReply(ctx context.Context, owner chatdomain.Owner, conversationID string, replyID int64) error
-	RegenerateReply(ctx context.Context, owner chatdomain.Owner, conversationID string, replyID int64) (chatdomain.Message, error)
+	StartConversation(ctx context.Context, owner chatdomain.Owner, gatewayToken, model, content string, uploads []chatdomain.Upload) (chatdomain.Conversation, chatdomain.Message, error)
+	SendMessage(ctx context.Context, owner chatdomain.Owner, gatewayToken, conversationID, content string, uploads []chatdomain.Upload) (chatdomain.Message, error)
+	FollowReply(ctx context.Context, owner chatdomain.Owner, gatewayToken, conversationID string, replyID int64, onDelta func(string) error) (chatdomain.Message, error)
+	ResumeReply(ctx context.Context, owner chatdomain.Owner, gatewayToken, conversationID string, replyID int64) error
+	RegenerateReply(ctx context.Context, owner chatdomain.Owner, gatewayToken, conversationID string, replyID int64) (chatdomain.Message, error)
 	Stop(ctx context.Context, owner chatdomain.Owner, conversationID string, replyID int64) error
 }
 
@@ -47,6 +48,11 @@ const (
 	chatProblemRejected      chatProblem = "rejected"
 	chatProblemRateLimited   chatProblem = "rate_limited"
 	chatProblemNoModels      chatProblem = "no_models"
+	// In id_token mode: the control plane gave the tenant no active
+	// gateway, or the gateway refused the member's token, which a new
+	// sign-in renews.
+	chatProblemTenantGateway chatProblem = "tenant_gateway"
+	chatProblemExpired       chatProblem = "expired"
 )
 
 func (h *handler) registerChatRoutes(mux *http.ServeMux) {
@@ -56,6 +62,7 @@ func (h *handler) registerChatRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /o/{organizationSlug}/chat", chat(h.newChat))
 	mux.HandleFunc("POST /o/{organizationSlug}/chat", chat(h.startChat))
 	mux.HandleFunc("GET /o/{organizationSlug}/chat/search", chat(h.searchConversations))
+	mux.HandleFunc("GET /o/{organizationSlug}/chat/usage", chat(h.chatUsage))
 	mux.HandleFunc("GET /o/{organizationSlug}/chat/{conversationID}", chat(h.conversation))
 	mux.HandleFunc("GET /o/{organizationSlug}/chat/{conversationID}/rename", chat(h.renameConversationForm))
 	mux.HandleFunc("POST /o/{organizationSlug}/chat/{conversationID}/title", chat(h.renameConversation))
@@ -138,8 +145,9 @@ func (s conversationState) composer() appcomponents.Composer {
 
 // servedModels are the models the gateway serves, nil when it could not be
 // asked. Serving none is an empty list, so the conversation's model is gone.
-func (h *handler) servedModels(ctx context.Context) []chatdomain.Model {
-	switch choice, err := h.chat.ModelChoice(ctx); {
+func (h *handler) servedModels(r *http.Request) []chatdomain.Model {
+	ctx := r.Context()
+	switch choice, err := h.chat.ModelChoice(ctx, tenantFromRequest(r).ID, gatewayToken(r)); {
 	case err == nil:
 		return choice.Models
 	case errors.Is(err, chatdomain.ErrNoModels):
@@ -167,11 +175,11 @@ func (h *handler) renderNewChat(w http.ResponseWriter, r *http.Request, status i
 		// only double the wait.
 	default:
 		selected := state.Choice.Selected
-		choice, err := h.chat.ModelChoice(r.Context())
+		choice, err := h.chat.ModelChoice(r.Context(), tenantFromRequest(r).ID, gatewayToken(r))
 		if err != nil {
 			h.logger.WarnContext(r.Context(), "list chat models", "error", err)
 		}
-		state.Choice, state.Problem = choice, chatProblemFor(err)
+		state.Choice, state.Problem = choice, h.chatProblemFor(err)
 		// A refused form keeps the model chosen when it is still listed.
 		if slices.ContainsFunc(choice.Models, func(model chatdomain.Model) bool { return model.ID == selected }) {
 			state.Choice.Selected = selected
@@ -195,7 +203,7 @@ func (h *handler) startChat(w http.ResponseWriter, r *http.Request) {
 	}
 	var conversation chatdomain.Conversation
 	if err == nil {
-		conversation, _, err = h.chat.StartConversation(r.Context(), chatOwner(r), form.Model, form.Message, form.Uploads)
+		conversation, _, err = h.chat.StartConversation(r.Context(), chatOwner(r), gatewayToken(r), form.Model, form.Message, form.Uploads)
 	}
 	if status, message, ok := h.composerRefusal(err); ok {
 		refused(status, message, chatProblemNone)
@@ -208,7 +216,7 @@ func (h *handler) startChat(w http.ResponseWriter, r *http.Request) {
 		refused(http.StatusUnprocessableEntity, "Choisissez un modèle proposé par la passerelle.", chatProblemNone)
 	case chatdomain.IsGatewayFailure(err):
 		h.logger.WarnContext(r.Context(), "start conversation", "error", err)
-		refused(http.StatusServiceUnavailable, "", chatProblemFor(err))
+		refused(http.StatusServiceUnavailable, "", h.chatProblemFor(err))
 	default:
 		h.chatFailure(w, r, "start conversation", err)
 	}
@@ -242,7 +250,7 @@ func (h *handler) renderConversationMode(w http.ResponseWriter, r *http.Request,
 	state.Shell.ActiveConversation = conversationPath(access.Organization.Slug, conversation.ID)
 	// The served models only name the model and mark one that is gone; the
 	// conversation stays readable when the gateway cannot list them.
-	state.Models = h.servedModels(r.Context())
+	state.Models = h.servedModels(r)
 	h.renderPageOrFragment(w, r, status, conversationPage(state), conversationMain(state))
 }
 
@@ -261,7 +269,7 @@ func (h *handler) sendChatMessage(w http.ResponseWriter, r *http.Request) {
 	}
 	conversationID := r.PathValue("conversationID")
 	if err == nil {
-		_, err = h.chat.SendMessage(r.Context(), chatOwner(r), conversationID, form.Message, form.Uploads)
+		_, err = h.chat.SendMessage(r.Context(), chatOwner(r), gatewayToken(r), conversationID, form.Message, form.Uploads)
 	}
 	if status, message, ok := h.composerRefusal(err); ok {
 		refused(status, message)
@@ -282,7 +290,7 @@ func (h *handler) sendChatMessage(w http.ResponseWriter, r *http.Request) {
 // reply; a stream resumes such a reply by itself.
 func (h *handler) resumeReply(w http.ResponseWriter, r *http.Request) {
 	h.replyAction(w, r, "resume reply", func(owner chatdomain.Owner, conversationID string, replyID int64) error {
-		return h.chat.ResumeReply(r.Context(), owner, conversationID, replyID)
+		return h.chat.ResumeReply(r.Context(), owner, gatewayToken(r), conversationID, replyID)
 	})
 }
 
@@ -290,7 +298,7 @@ func (h *handler) resumeReply(w http.ResponseWriter, r *http.Request) {
 // for an older or still running reply comes back to the conversation.
 func (h *handler) regenerateReply(w http.ResponseWriter, r *http.Request) {
 	h.replyAction(w, r, "regenerate reply", func(owner chatdomain.Owner, conversationID string, replyID int64) error {
-		_, err := h.chat.RegenerateReply(r.Context(), owner, conversationID, replyID)
+		_, err := h.chat.RegenerateReply(r.Context(), owner, gatewayToken(r), conversationID, replyID)
 		if errors.Is(err, chatdomain.ErrNotLatestReply) || errors.Is(err, chatdomain.ErrReplyInProgress) {
 			return nil
 		}
@@ -368,10 +376,20 @@ func chatOwner(r *http.Request) chatdomain.Owner {
 	}
 }
 
-func chatProblemFor(err error) chatProblem {
+// gatewayToken is the member's ID token the session keeps in id_token mode,
+// empty otherwise.
+func gatewayToken(r *http.Request) string {
+	return identityFromRequest(r).GatewayToken
+}
+
+func (h *handler) chatProblemFor(err error) chatProblem {
 	switch {
 	case err == nil:
 		return chatProblemNone
+	case errors.Is(err, chatdomain.ErrGatewayNotConfigured):
+		return chatProblemTenantGateway
+	case errors.Is(err, chatdomain.ErrGatewayRejected) && h.gatewayIDToken:
+		return chatProblemExpired
 	case errors.Is(err, chatdomain.ErrGatewayRejected):
 		return chatProblemRejected
 	case errors.Is(err, chatdomain.ErrGatewayRateLimited):
@@ -393,6 +411,10 @@ func chatProblemMessage(problem chatProblem) string {
 		return "La passerelle de modèles refuse temporairement les demandes : un quota ou une limite de débit est atteint. Réessayez plus tard."
 	case chatProblemNoModels:
 		return "La passerelle ne propose aucun modèle de conversation à cette application."
+	case chatProblemTenantGateway:
+		return "Aucune passerelle de modèles n'est active pour ce tenant. S'il vient d'être créé, rechargez la page dans un instant ; sinon, contactez son administrateur."
+	case chatProblemExpired:
+		return "La passerelle de modèles a refusé votre accès, qui a peut-être expiré. Déconnectez-vous, puis reconnectez-vous pour le renouveler. Vos conversations restent consultables."
 	default:
 		return "La passerelle de modèles est injoignable. Rechargez la page dans un instant. Vos conversations restent consultables."
 	}
@@ -426,4 +448,41 @@ func messageError(err *chatdomain.ValidationError) string {
 	default:
 		return "Saisissez un message en texte valide."
 	}
+}
+
+type usageState struct {
+	Organization tenantdomain.Organization
+	Shell        appcomponents.Shell
+	// Budget is nil when the gateway cannot report it; Problem then says
+	// why.
+	Budget  *appcomponents.UsageBudget
+	Problem string
+}
+
+func usagePath(organizationSlug string) string {
+	return chatPath(organizationSlug) + "/usage"
+}
+
+// chatUsage shows the member's own budget, which only id_token mode can
+// read: elsewhere the page does not exist.
+func (h *handler) chatUsage(w http.ResponseWriter, r *http.Request) {
+	if h.chat == nil || !h.gatewayIDToken {
+		h.notFound(w, r)
+		return
+	}
+	access := organizationAccessFromRequest(r)
+	state := usageState{Organization: access.Organization, Shell: h.shell(r, access)}
+	switch quota, err := h.chat.Quota(r.Context(), chatOwner(r), gatewayToken(r)); {
+	case err == nil:
+		state.Budget = &appcomponents.UsageBudget{Quota: quota, Now: time.Now()}
+	case errors.Is(err, chatdomain.ErrQuotaUnavailable):
+		state.Problem = "Votre consommation n'est pas communiquée par la passerelle de modèles pour cette organisation."
+	case chatdomain.IsGatewayFailure(err):
+		h.logger.WarnContext(r.Context(), "read member quota", "error", err)
+		state.Problem = chatProblemMessage(h.chatProblemFor(err))
+	default:
+		h.chatFailure(w, r, "read member quota", err)
+		return
+	}
+	h.renderPageOrFragment(w, r, http.StatusOK, usagePage(state), usageMain(state))
 }

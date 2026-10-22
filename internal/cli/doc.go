@@ -25,8 +25,12 @@
 // HTTP client shared by identity-provider adapters. New commands must follow
 // the same pattern instead of reaching for globals.
 // Build commit is injected into the full manifest profile. Product adapters
-// register additional provisioning Resources at this composition boundary;
-// the foundation contains no production example resource.
+// register additional provisioning Resources at this composition boundary:
+// the chat registers the tenant gateway resource on every provisioning
+// listener, owned by the control plane in managed mode and local, hence
+// read-only, in standalone mode, and refusing plain http base URLs in
+// production. In id_token mode, serve hands the chat the gateway store and the
+// Xolo quota reader, and asks authentication to keep the ID tokens.
 // A third concrete worker loop purges acknowledged, expired resources in both
 // modes through the dedicated maintenance connection, never owner credentials.
 // One scope per transaction bounds failure; cancellation stops all loops.

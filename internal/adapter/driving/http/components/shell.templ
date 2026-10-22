@@ -255,6 +255,12 @@ templ accountMenu(shell Shell) {
 				</span>
 			}
 			@dropdownmenu.Separator(dropdownmenu.SeparatorProps{Class: menuSeparator})
+			if shell.User.UsageHref != "" {
+				@dropdownmenu.Item(dropdownmenu.ItemProps{Href: shell.User.UsageHref, Class: menuItem}) {
+					@icon.Gauge(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
+					Consommation
+				}
+			}
 			@dropdownmenu.Item(dropdownmenu.ItemProps{Href: "/organizations", Class: menuItem}) {
 				@icon.ArrowLeftRight(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
 				Changer d'organisation
@@ -303,6 +309,9 @@ templ accountFallback(shell Shell) {
 		}
 		if shell.User.TeamsHref != "" {
 			<li><a href={ templ.SafeURL(shell.User.TeamsHref) }>Équipes</a></li>
+		}
+		if shell.User.UsageHref != "" {
+			<li><a href={ templ.SafeURL(shell.User.UsageHref) }>Consommation</a></li>
 		}
 		<li><a href="/organizations">Changer d'organisation</a></li>
 		if shell.User.TenantConsole {

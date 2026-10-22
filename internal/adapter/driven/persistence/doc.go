@@ -136,4 +136,14 @@
 // in one query. They go with their message by cascade. Rollback refuses
 // while documents exist. Migration 000020 widens their formats to DOCX, ODT
 // and PDF; its rollback refuses while such documents exist.
+// Migration 000021 adds forced-RLS tenant_gateways, one per tenant, which the
+// provisioner writes and the application role only reads. GatewayStore.Ensure
+// checks the live tenant and the write condition, keeps a no-op unchanged and
+// publishes gateway.updated in the write's transaction; another gateway ID is
+// a conflict. The tenant purge hook removes the gateway. The same migration
+// adds the raw ID token and its expiry to session handoffs and sessions, both
+// or neither: HandoffStore carries it from the handoff to the session, which
+// then expires no later than the token, and SessionStore returns it as
+// Identity.GatewayToken. Rollback discards the tokens and refuses while
+// gateways exist.
 package persistence

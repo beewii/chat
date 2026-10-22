@@ -10,5 +10,8 @@
 // sidebar shows; the HTTP adapter builds it from the request so templates
 // never decide what the viewer may do. The product name is rendered by
 // BrandName only, from DefaultBrandName until the brand is configurable; no
-// other component names a brand. UI copy is French.
+// other component names a brand. UI copy is French. usage.templ holds
+// UsagePeriods, the member's budget per period from a UsageBudget, with the
+// progress primitive for a limited period; amounts are written the French
+// way and dates in the server's time zone.
 package components

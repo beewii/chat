@@ -9,15 +9,28 @@ import (
 	"github.com/beewii/chat/internal/core/chat/domain"
 )
 
-// ModelCatalog lists the chat models the gateway serves to this application.
+// ModelCatalog lists the chat models the gateway the access reaches serves.
 type ModelCatalog interface {
-	ListModels(context.Context) ([]domain.Model, error)
+	ListModels(context.Context, domain.GatewayAccess) ([]domain.Model, error)
 }
 
 // Completer streams the next assistant turn of a history. It calls onDelta
 // for each text fragment in order and stops with onDelta's error.
 type Completer interface {
-	Stream(ctx context.Context, model string, turns []domain.Turn, onDelta func(string) error) error
+	Stream(ctx context.Context, access domain.GatewayAccess, model string, turns []domain.Turn, onDelta func(string) error) error
+}
+
+// QuotaReader reads the budget of the member the access authenticates inside
+// organizationID. It fails with domain.ErrQuotaUnavailable when the gateway
+// does not report it.
+type QuotaReader interface {
+	Quota(ctx context.Context, access domain.GatewayAccess, organizationID string) (domain.Quota, error)
+}
+
+// GatewayDirectory reads the gateway the control plane configured for a
+// tenant. It fails with domain.ErrGatewayNotConfigured when there is none.
+type GatewayDirectory interface {
+	TenantGateway(ctx context.Context, tenantID string) (domain.TenantGateway, error)
 }
 
 // TextExtractor reads the text of an attached document and tells its

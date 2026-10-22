@@ -17,7 +17,7 @@ type failureNotice struct {
 func failureNoticeOf(failure chatdomain.Failure) failureNotice {
 	switch failure {
 	case chatdomain.FailureRejected:
-		return failureNotice{"Demande refusée par la passerelle", "La passerelle de modèles a refusé les identifiants de l'application. Contactez l'administrateur du déploiement."}
+		return failureNotice{"Demande refusée par la passerelle", "La passerelle de modèles a refusé l'accès, par exemple parce que votre session a expiré. Reconnectez-vous, puis régénérez la réponse. Si le refus persiste, contactez l'administrateur du déploiement."}
 	case chatdomain.FailureRateLimited:
 		return failureNotice{"Quota ou limite de débit atteint", "La passerelle refuse temporairement les demandes. Votre message est conservé : régénérez la réponse plus tard."}
 	case chatdomain.FailureContextTooLong:

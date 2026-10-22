@@ -110,6 +110,17 @@ registration from outside the provisioning package; its entity and SQL table
 are absent from the production binary. Its simple upsert is a sequential test
 fixture, not a product's concurrent-write implementation.
 
+The chat's `gateway` resource (`internal/cli/gateway_resource.go`, stored by
+`persistence.GatewayStore`) is the production example: one gateway per tenant
+at `/v1/tenants/{tenantID}/gateways/{gatewayID}`, with `base_url`,
+`tenant_host`, `auth` (`id_token` only) and `status` (`active` or
+`suspended`), all required and never a credential. Its write locks the row,
+checks the live tenant and the condition, and publishes `gateway.updated.v1`
+in the same transaction; a second gateway ID is `409 conflict` and a missing
+tenant `404 parent_not_found`. It is owned by `control_plane` in managed mode
+and `local` in standalone mode, where nothing writes it. The tenant purge
+removes it; `provision export` does not include it.
+
 ## Publish the resource change atomically
 
 Migration `000014_resource_publication` extends the existing tenant audit with

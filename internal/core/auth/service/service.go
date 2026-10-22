@@ -48,6 +48,9 @@ type Dependencies struct {
 	Standalone            bool
 	Development           bool
 	DevPlatformAdminEmail string
+	// KeepIDTokens stores the provider's ID token with the session, which
+	// then ends no later than the token, to relay it to the chat gateway.
+	KeepIDTokens bool
 }
 
 type Service struct {
@@ -65,6 +68,7 @@ type Service struct {
 	standalone            bool
 	development           bool
 	devPlatformAdminEmail string
+	keepIDTokens          bool
 }
 
 func New(deps Dependencies, sessionTTL, authRequestTTL, handoffTTL time.Duration) (*Service, error) {
@@ -85,7 +89,7 @@ func New(deps Dependencies, sessionTTL, authRequestTTL, handoffTTL time.Duration
 	if logger == nil {
 		logger = slog.Default()
 	}
-	return &Service{users: deps.Users, sessions: deps.Sessions, authRequests: deps.AuthRequests, handoffs: deps.Handoffs, providers: append([]driven.IdentityProvider(nil), deps.Providers...), providerByID: providerByID, logger: logger, sessionTTL: sessionTTL, authRequestTTL: authRequestTTL, handoffTTL: handoffTTL, now: time.Now, standalone: deps.Standalone, development: deps.Development, devPlatformAdminEmail: domain.NormalizeEmail(deps.DevPlatformAdminEmail)}, nil
+	return &Service{users: deps.Users, sessions: deps.Sessions, authRequests: deps.AuthRequests, handoffs: deps.Handoffs, providers: append([]driven.IdentityProvider(nil), deps.Providers...), providerByID: providerByID, logger: logger, sessionTTL: sessionTTL, authRequestTTL: authRequestTTL, handoffTTL: handoffTTL, now: time.Now, standalone: deps.Standalone, development: deps.Development, devPlatformAdminEmail: domain.NormalizeEmail(deps.DevPlatformAdminEmail), keepIDTokens: deps.KeepIDTokens}, nil
 }
 
 func (s *Service) Providers() []domain.Provider {
@@ -231,7 +235,17 @@ func (s *Service) CompleteProviderSignIn(ctx context.Context, callback domain.Pr
 		return domain.SessionHandoff{}, fmt.Errorf("generate session handoff: %w", err)
 	}
 	now := s.now()
-	if err := s.handoffs.Create(ctx, activeTenantID, request.TenantHostname, principalID, providerID, codeHash, request.TenantBindingHash, now.Add(s.handoffTTL), request.CreatedAt); err != nil {
+	var idToken domain.IDToken
+	if s.keepIDTokens {
+		// A token that expires before the handoff completes would open a
+		// session already unable to reach the gateway.
+		if claims.IDToken.Raw == "" || !claims.IDToken.ExpiresAt.After(now.Add(s.handoffTTL)) {
+			s.logger.WarnContext(ctx, "identity provider returned no usable ID token", "provider", providerID, "tenant_id", tenantID)
+			return domain.SessionHandoff{}, ErrUnusableClaims
+		}
+		idToken = claims.IDToken
+	}
+	if err := s.handoffs.Create(ctx, activeTenantID, request.TenantHostname, principalID, providerID, codeHash, request.TenantBindingHash, now.Add(s.handoffTTL), request.CreatedAt, idToken); err != nil {
 		if errors.Is(err, domain.ErrNotFound) {
 			return domain.SessionHandoff{}, ErrInvalidState
 		}

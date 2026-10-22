@@ -24,10 +24,10 @@ func (s *SessionStore) IdentityByHostTokenHash(ctx context.Context, hostname, te
 	var selectedTenant string
 	var platformRole *string
 	err := s.pool.QueryRow(ctx, `
-		SELECT p.id, COALESCE(p.email, ''), p.platform_role, COALESCE(s.active_tenant_id::text, '')
+		SELECT p.id, COALESCE(p.email, ''), p.platform_role, COALESCE(s.active_tenant_id::text, ''), COALESCE(s.id_token, '')
 		FROM sessions s JOIN principals p ON p.id = s.principal_id
 		WHERE s.hostname = $1 AND s.token_hash = $2 AND s.expires_at > $3`, hostname, tokenHash, now).
-		Scan(&identity.PrincipalID, &identity.Email, &platformRole, &selectedTenant)
+		Scan(&identity.PrincipalID, &identity.Email, &platformRole, &selectedTenant, &identity.GatewayToken)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.Identity{}, domain.ErrNotFound
 	}
@@ -64,7 +64,7 @@ func (s *SessionStore) SelectTenant(ctx context.Context, hostname string, tokenH
 		return domain.Identity{}, err
 	}
 	var selected domain.Identity
-	selected.PrincipalID, selected.PlatformRole = identity.PrincipalID, identity.PlatformRole
+	selected.PrincipalID, selected.PlatformRole, selected.GatewayToken = identity.PrincipalID, identity.PlatformRole, identity.GatewayToken
 	err = s.pool.QueryRow(ctx, `SELECT tenant_id, user_id, email, display_name, tenant_role FROM resolve_active_principal_account($1, $2)`, identity.PrincipalID, tenantID).
 		Scan(&selected.TenantID, &selected.ID, &selected.Email, &selected.DisplayName, &selected.TenantRole)
 	if errors.Is(err, pgx.ErrNoRows) {

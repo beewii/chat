@@ -141,7 +141,7 @@ func (h *handler) exportConversation(w http.ResponseWriter, r *http.Request) {
 		h.chatFailure(w, r, "export conversation", err)
 		return
 	}
-	label := appcomponents.ModelLabel(conversation.Model, h.servedModels(r.Context()))
+	label := appcomponents.ModelLabel(conversation.Model, h.servedModels(r))
 	parts := []string{"# " + conversation.Title}
 	for _, message := range messages {
 		switch {
