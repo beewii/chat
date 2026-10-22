@@ -58,11 +58,25 @@ func (s *GatewayStore) Ensure(ctx context.Context, actor tenantdomain.Provisioni
 			item = previous
 			return nil
 		}
-		if err := tx.QueryRow(ctx, `INSERT INTO tenant_gateways (tenant_id, gateway_id, base_url, tenant_host, auth, disabled_at)
+		// The read above locks nothing while the tenant has no gateway, so a
+		// concurrent first write may win the insert: the upsert then updates
+		// only a gateway of the same ID, and only when it changed.
+		var changed bool
+		err = tx.QueryRow(ctx, `INSERT INTO tenant_gateways (tenant_id, gateway_id, base_url, tenant_host, auth, disabled_at)
 			VALUES ($1, $2, $3, $4, $5, CASE WHEN $6 THEN clock_timestamp() END)
 			ON CONFLICT (tenant_id) DO UPDATE SET base_url = EXCLUDED.base_url, tenant_host = EXCLUDED.tenant_host, auth = EXCLUDED.auth,
-				disabled_at = CASE WHEN $6 THEN COALESCE(tenant_gateways.disabled_at, clock_timestamp()) END, updated_at = clock_timestamp()
-			RETURNING updated_at`, item.TenantID, item.GatewayID, item.BaseURL, item.TenantHost, item.Auth, item.Status == domain.GatewaySuspended).Scan(&item.UpdatedAt); err != nil {
+				disabled_at = CASE WHEN $6 THEN COALESCE(tenant_gateways.disabled_at, clock_timestamp()) END,
+				updated_at = CASE WHEN ROW(tenant_gateways.base_url, tenant_gateways.tenant_host, tenant_gateways.auth, tenant_gateways.disabled_at IS NOT NULL)
+					IS DISTINCT FROM ROW(EXCLUDED.base_url, EXCLUDED.tenant_host, EXCLUDED.auth, $6) THEN clock_timestamp() ELSE tenant_gateways.updated_at END
+			WHERE tenant_gateways.gateway_id = EXCLUDED.gateway_id
+			RETURNING `+gatewayColumns+`, old.tenant_id IS NULL OR ROW(old.base_url, old.tenant_host, old.auth, old.disabled_at IS NOT NULL)
+				IS DISTINCT FROM ROW(new.base_url, new.tenant_host, new.auth, new.disabled_at IS NOT NULL)`,
+			item.TenantID, item.GatewayID, item.BaseURL, item.TenantHost, item.Auth, item.Status == domain.GatewaySuspended).
+			Scan(&item.TenantID, &item.GatewayID, &item.BaseURL, &item.TenantHost, &item.Auth, &item.Status, &item.UpdatedAt, &changed)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return domain.ErrGatewayConflict
+		}
+		if err != nil || !changed {
 			return err
 		}
 		return RecordResourceEvent(ctx, tx, ResourceEvent{TenantID: item.TenantID, ActorURI: actor.URI, RequestID: actor.RequestID, Action: "gateway.updated", ResourceType: "gateway",

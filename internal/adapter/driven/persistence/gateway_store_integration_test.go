@@ -200,3 +200,79 @@ func TestTenantGatewayMigrationRollsBackOnlyWithoutGateways(t *testing.T) {
 		t.Fatalf("migrate up again: %v", err)
 	}
 }
+
+// A first write that commits while Ensure waits on it must neither be
+// overwritten by another gateway ID nor published again when identical.
+func TestConcurrentFirstGatewayWrites(t *testing.T) {
+	f := newPlatformStoreFixture(t)
+	ctx := t.Context()
+	provisioner := journalPool(t, f, "chat_provisioner")
+	store, changes := NewGatewayStore(provisioner), NewChangeStore(provisioner)
+	first := chatdomain.GatewayConfiguration{GatewayID: "xolo", BaseURL: "https://first.example/api/v1", TenantHost: "acme.first.example", Auth: chatdomain.GatewayAuthIDToken, Status: chatdomain.GatewayActive}
+	for name, tt := range map[string]struct {
+		tenantID string
+		second   chatdomain.GatewayConfiguration
+		want     error
+	}{
+		"another gateway ID": {"90000000-0000-0000-0000-000000000091", chatdomain.GatewayConfiguration{GatewayID: "other", BaseURL: "https://second.example/api/v1", TenantHost: "acme.second.example", Auth: chatdomain.GatewayAuthIDToken, Status: chatdomain.GatewayActive}, chatdomain.ErrGatewayConflict},
+		"the same gateway":   {"90000000-0000-0000-0000-000000000092", first, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := NewTenancyStore(provisioner).EnsureTenant(ctx, journalActor, domain.Tenant{ID: tt.tenantID, Slug: "race-" + tt.tenantID[len(tt.tenantID)-2:], Name: "Race", Status: domain.StatusActive}, nil); err != nil {
+				t.Fatal(err)
+			}
+			start, err := changes.CaptureChangePosition(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			winner, err := provisioner.Begin(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer winner.Rollback(ctx)
+			var created time.Time
+			if _, err := winner.Exec(ctx, `SELECT set_config('app.tenant_id',$1,true)`, tt.tenantID); err != nil {
+				t.Fatal(err)
+			}
+			if err := winner.QueryRow(ctx, `INSERT INTO tenant_gateways (tenant_id, gateway_id, base_url, tenant_host, auth) VALUES ($1,$2,$3,$4,$5) RETURNING updated_at`,
+				tt.tenantID, first.GatewayID, first.BaseURL, first.TenantHost, first.Auth).Scan(&created); err != nil {
+				t.Fatal(err)
+			}
+			second := tt.second
+			second.TenantID = tt.tenantID
+			result := make(chan error, 1)
+			go func() {
+				_, err := store.Ensure(ctx, journalActor, second, nil)
+				result <- err
+			}()
+			deadline := time.Now().Add(5 * time.Second)
+			for waiting := false; !waiting; {
+				if err := f.owner.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE 'INSERT INTO tenant_gateways%ON CONFLICT%')`).Scan(&waiting); err != nil {
+					t.Fatal(err)
+				}
+				if time.Now().After(deadline) {
+					t.Fatal("Ensure never waited on the first write")
+				}
+			}
+			if err := winner.Commit(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if err := <-result; !errors.Is(err, tt.want) {
+				t.Fatalf("Ensure() error = %v, want %v", err, tt.want)
+			}
+			read, err := store.Read(ctx, tt.tenantID, first.GatewayID)
+			if err != nil || read.BaseURL != first.BaseURL || read.TenantHost != first.TenantHost || !read.UpdatedAt.Equal(created) {
+				t.Fatalf("stored gateway = %+v, %v", read, err)
+			}
+			facts, err := changes.ReadChanges(ctx, start, 100)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, fact := range facts.Items {
+				if fact.ResourceType == "gateway" {
+					t.Fatalf("published %+v for a write that changed nothing", fact)
+				}
+			}
+		})
+	}
+}
