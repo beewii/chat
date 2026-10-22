@@ -7,8 +7,8 @@
 // a data field split over several lines is read as malformed.
 //
 // A call with a zero domain.GatewayAccess sends the configured bearer token
-// to the configured base URL. A tenant access instead dials its BaseURL,
-// names the tenant host in the Host header and sends the member's ID token.
+// to the configured base URL. A tenant access instead calls its BaseURL, the
+// endpoint of the tenant's service binding, with the member's delegated token.
 // Tokens must never be logged or included in errors. The composition root
 // supplies the HTTP client: it refuses redirects and bounds the wait for
 // response headers. A model list or quota request is also bounded as a

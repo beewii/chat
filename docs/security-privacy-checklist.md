@@ -118,9 +118,10 @@ it is not an authenticity signature. See [adoption](provisioning-adoption.md).
 - [ ] Identity provider tokens stay out of the database. The chat stores
       only the derived `external_identities` row; anything that persists an access
       or ID token adds a new category of secret to protect and to delete. The
-      one exception is `CHAT_XOLO_AUTH=id_token`: the raw ID token is kept on
-      `session_handoffs` and `sessions` until the session ends, no later than
-      the token, to authenticate the member to their tenant's gateway. It is
+      one exception is `CHAT_XOLO_AUTH=delegated`: the access token issued
+      for the gateway's audience is kept on `session_handoffs` and `sessions`
+      until the session ends, no later than the token, to authenticate the
+      member to their tenant's gateway. It is
       never rendered or logged, goes with its session at sign-out, logout and
       tenant purge, and the database backups then hold live credentials for
       at most the token lifetime.
@@ -150,9 +151,10 @@ it is not an authenticity signature. See [adoption](provisioning-adoption.md).
 - [ ] Every prompt and the conversation history go to the Xolo gateway, and
       through it to the model providers it routes to. Record both in the
       processor inventory, with where they process and retain data. In
-      `id_token` mode, the gateway is the one the control plane provisioned
-      for the tenant, and it also receives the member's ID token and
-      organization ID, to apply and report the member's own budget.
+      `delegated` mode, the gateway is the endpoint of the tenant's service
+      binding, written by the control plane, and it also receives the
+      member's access token and organization ID, to apply and report the
+      member's own budget. The binding itself holds no personal data.
 - [ ] Unsent drafts stay in the member's browser (`localStorage`, key
       `chat-drafts`), never on the server, keyed by account so another account of
       the browser never sees them; they are removed once the server accepts

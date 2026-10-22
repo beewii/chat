@@ -2,8 +2,10 @@ package httpadapter
 
 import (
 	"context"
+	"encoding/base64"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -14,14 +16,16 @@ import (
 	"time"
 
 	"github.com/beewii/chat/internal/adapter/driven/documents"
+	"github.com/beewii/chat/internal/adapter/driven/oidc"
 	"github.com/beewii/chat/internal/adapter/driven/xolo"
 	chatdomain "github.com/beewii/chat/internal/core/chat/domain"
 	chatservice "github.com/beewii/chat/internal/core/chat/service"
 )
 
 // tenantXolo is the gateway of one tenant: it serves the fake gateway's
-// models and replies, answers the quota, and records the Host and token of
-// each request.
+// models and replies, answers the quota, and records the token of each
+// request, after checking that it reached the endpoint without a Host
+// override.
 type tenantXolo struct {
 	*fakeXolo
 	mu          sync.Mutex
@@ -32,7 +36,10 @@ type tenantXolo struct {
 
 func (x *tenantXolo) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	x.mu.Lock()
-	x.seen = append(x.seen, r.Host+" "+r.Header.Get("Authorization"))
+	if r.Host != r.Context().Value(http.LocalAddrContextKey).(net.Addr).String() {
+		x.seen = append(x.seen, "Host "+r.Host)
+	}
+	x.seen = append(x.seen, r.Header.Get("Authorization"))
 	status, quota := x.quotaStatus, x.quota
 	x.mu.Unlock()
 	if r.URL.Path != "/api/v1/quota" {
@@ -75,40 +82,47 @@ func memberBudget() string {
 	"yearly":{"spent":1500000,"resets_at":"` + reset(now.Year()+1, time.January, 1) + `"}}}`
 }
 
-type idTokenFixture struct {
+// memberToken is the session's access token, issued for the chat and the
+// gateway's audience, xolo; otherToken is issued for the chat only.
+var (
+	memberToken = "eyJhbGciOiJSUzI1NiJ9." + base64.RawURLEncoding.EncodeToString([]byte(`{"aud":["xolo","chat"],"azp":"chat"}`)) + ".signature"
+	otherToken  = "eyJhbGciOiJSUzI1NiJ9." + base64.RawURLEncoding.EncodeToString([]byte(`{"aud":"chat"}`)) + ".signature"
+)
+
+type delegatedFixture struct {
 	chatFixture
 	gateway *tenantXolo
 }
 
-// newIDTokenFixture serves the chat in id_token mode: the tenant's gateway
-// comes from gateways, or from the fake Xolo when gateways is nil, and the
+// newDelegatedFixture serves the chat in delegated mode: the tenant's binding
+// comes from gateways, or names the fake Xolo when gateways is nil, and the
 // session holds token.
-func newIDTokenFixture(t *testing.T, gateways *staticGateways, token string) idTokenFixture {
+func newDelegatedFixture(t *testing.T, gateways *staticGateways, token string) delegatedFixture {
 	t.Helper()
 	gateway := &tenantXolo{fakeXolo: &fakeXolo{models: chatModels, reply: "Bonjour"}, quota: memberBudget()}
 	server := httptest.NewServer(gateway)
 	t.Cleanup(server.Close)
 	if gateways == nil {
-		gateways = &staticGateways{gateway: chatdomain.TenantGateway{BaseURL: server.URL + "/api/v1", Host: "acme.xolo.example", Active: true}}
+		gateways = &staticGateways{gateway: chatdomain.TenantGateway{Endpoint: server.URL + "/api/v1", Audience: "xolo", Active: true}}
 	}
 	logs := &syncBuffer{}
 	logger := slog.New(slog.NewTextHandler(logs, nil))
 	client := xolo.New("", "", server.Client(), time.Second)
 	store := &memoryChatStore{}
-	chat := chatservice.New(client, client, store, chatservice.Options{DefaultModel: "acme/large", MaxMessageBytes: 1024, TextExtractor: documents.Extractor{}, MaxDocumentTextBytes: 4096, Logger: logger, Gateways: gateways, Quotas: client})
+	chat := chatservice.New(client, client, store, chatservice.Options{DefaultModel: "acme/large", MaxMessageBytes: 1024, TextExtractor: documents.Extractor{}, MaxDocumentTextBytes: 4096, Logger: logger, Gateways: gateways, Credentials: oidc.AudienceCredentials{}, Quotas: client})
 	t.Cleanup(func() { _ = chat.Close(context.Background()) })
 	auth, tenancy := defaultFakes()
 	auth.identity.GatewayToken = token
 	handler := NewHandler(Options{
 		Logger: logger, Readiness: fakeReadiness{}, Auth: auth, Tenancy: tenancy, BaseURL: "http://app.localhost:8080",
 		SessionTTL: time.Hour, AuthRequestTTL: 10 * time.Minute, AuthHandoffTTL: time.Minute, AuthRateLimitPerClient: 30, AuthRateLimitGlobal: 100, Development: true,
-		Chat: chat, MaxAttachmentBytes: testAttachmentBytes, GatewayIDToken: true,
+		Chat: chat, MaxAttachmentBytes: testAttachmentBytes, GatewayDelegated: true,
 	})
-	return idTokenFixture{chatFixture: chatFixture{handler: handler, xolo: gateway.fakeXolo, store: store, logs: logs}, gateway: gateway}
+	return delegatedFixture{chatFixture: chatFixture{handler: handler, xolo: gateway.fakeXolo, store: store, logs: logs}, gateway: gateway}
 }
 
-func TestIDTokenModeReachesTheTenantGatewayWithTheMemberToken(t *testing.T) {
-	f := newIDTokenFixture(t, nil, "member-token")
+func TestDelegatedModeReachesTheBoundEndpointWithTheMemberToken(t *testing.T) {
+	f := newDelegatedFixture(t, nil, memberToken)
 	full, fragment := pageBodies(t, f.handler, "/o/main/chat")
 	for _, body := range []string{full, fragment} {
 		assertContains(t, body, `value="acme/small">Small</option>`, `href="/o/main/chat/usage"`, ">Consommation<")
@@ -122,27 +136,28 @@ func TestIDTokenModeReachesTheTenantGatewayWithTheMemberToken(t *testing.T) {
 		t.Fatalf("the tenant gateway saw %d requests", len(credentials))
 	}
 	for _, seen := range credentials {
-		if seen != "acme.xolo.example Bearer member-token" {
+		if seen != "Bearer "+memberToken {
 			t.Fatalf("request reached the gateway as %q", seen)
 		}
 	}
-	if strings.Contains(f.logs.String(), "member-token") {
+	if strings.Contains(f.logs.String(), memberToken) {
 		t.Fatal("the member token reached the logs")
 	}
 }
 
-func TestIDTokenModeExplainsTenantGatewayProblems(t *testing.T) {
+func TestDelegatedModeExplainsTenantGatewayProblems(t *testing.T) {
 	for name, tt := range map[string]struct {
 		gateways *staticGateways
 		token    string
 		want     string
 	}{
-		"no gateway":        {&staticGateways{err: chatdomain.ErrGatewayNotConfigured}, "member-token", "Aucune passerelle de modèles n&#39;est active pour ce tenant."},
-		"suspended gateway": {&staticGateways{gateway: chatdomain.TenantGateway{BaseURL: "https://xolo.example", Host: "acme.xolo.example"}}, "member-token", "Aucune passerelle de modèles n&#39;est active pour ce tenant."},
+		"no gateway":        {&staticGateways{err: chatdomain.ErrGatewayNotConfigured}, memberToken, "Aucune passerelle de modèles n&#39;est active pour ce tenant."},
+		"suspended binding": {&staticGateways{gateway: chatdomain.TenantGateway{Endpoint: "https://acme.xolo.example", Audience: "xolo"}}, memberToken, "Aucune passerelle de modèles n&#39;est active pour ce tenant."},
 		"no token":          {nil, "", "La passerelle de modèles a refusé votre accès, qui a peut-être expiré. Déconnectez-vous, puis reconnectez-vous pour le renouveler."},
+		"another audience":  {nil, otherToken, "La passerelle de modèles a refusé votre accès, qui a peut-être expiré. Déconnectez-vous, puis reconnectez-vous pour le renouveler."},
 	} {
 		t.Run(name, func(t *testing.T) {
-			f := newIDTokenFixture(t, tt.gateways, tt.token)
+			f := newDelegatedFixture(t, tt.gateways, tt.token)
 			full, fragment := pageBodies(t, f.handler, "/o/main/chat")
 			for _, body := range []string{full, fragment} {
 				assertContains(t, body, "Aucun modèle ne peut répondre", tt.want)
@@ -159,7 +174,7 @@ func TestIDTokenModeExplainsTenantGatewayProblems(t *testing.T) {
 }
 
 func TestChatUsageShowsTheMemberBudget(t *testing.T) {
-	f := newIDTokenFixture(t, nil, "member-token")
+	f := newDelegatedFixture(t, nil, memberToken)
 	full, fragment := pageBodies(t, f.handler, "/o/main/chat/usage")
 	for _, body := range []string{full, fragment} {
 		assertContains(t, body,
@@ -169,7 +184,7 @@ func TestChatUsageShowsTheMemberBudget(t *testing.T) {
 			"dépensés, sans limite personnelle", "Renouvelé le 1er janvier "+strconv.Itoa(time.Now().Year()+1),
 		)
 	}
-	if seen := f.gateway.credentials(); len(seen) != 2 || seen[0] != "acme.xolo.example Bearer member-token" {
+	if seen := f.gateway.credentials(); len(seen) != 2 || seen[0] != "Bearer "+memberToken {
 		t.Fatalf("quota requests = %q", seen)
 	}
 }
@@ -185,7 +200,7 @@ func TestChatUsageExplainsAMissingBudget(t *testing.T) {
 		"no gateway":           {&staticGateways{err: chatdomain.ErrGatewayNotConfigured}, 0, "Aucune passerelle de modèles n&#39;est active pour ce tenant."},
 	} {
 		t.Run(name, func(t *testing.T) {
-			f := newIDTokenFixture(t, tt.gateways, "member-token")
+			f := newDelegatedFixture(t, tt.gateways, memberToken)
 			f.gateway.quotaStatus = tt.status
 			full, fragment := pageBodies(t, f.handler, "/o/main/chat/usage")
 			for _, body := range []string{full, fragment} {
@@ -196,7 +211,7 @@ func TestChatUsageExplainsAMissingBudget(t *testing.T) {
 	}
 }
 
-func TestChatUsageExistsInIDTokenModeOnly(t *testing.T) {
+func TestChatUsageExistsInDelegatedModeOnly(t *testing.T) {
 	f := newChatFixture(t)
 	if rec := pageRequest(t, f.handler, "/o/main/chat/usage", false); rec.Code != http.StatusNotFound {
 		t.Fatalf("usage status=%d", rec.Code)

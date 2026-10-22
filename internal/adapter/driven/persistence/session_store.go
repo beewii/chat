@@ -24,7 +24,7 @@ func (s *SessionStore) IdentityByHostTokenHash(ctx context.Context, hostname, te
 	var selectedTenant string
 	var platformRole *string
 	err := s.pool.QueryRow(ctx, `
-		SELECT p.id, COALESCE(p.email, ''), p.platform_role, COALESCE(s.active_tenant_id::text, ''), COALESCE(s.id_token, '')
+		SELECT p.id, COALESCE(p.email, ''), p.platform_role, COALESCE(s.active_tenant_id::text, ''), COALESCE(s.gateway_token, '')
 		FROM sessions s JOIN principals p ON p.id = s.principal_id
 		WHERE s.hostname = $1 AND s.token_hash = $2 AND s.expires_at > $3`, hostname, tokenHash, now).
 		Scan(&identity.PrincipalID, &identity.Email, &platformRole, &selectedTenant, &identity.GatewayToken)

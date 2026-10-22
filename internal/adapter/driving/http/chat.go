@@ -48,9 +48,9 @@ const (
 	chatProblemRejected      chatProblem = "rejected"
 	chatProblemRateLimited   chatProblem = "rate_limited"
 	chatProblemNoModels      chatProblem = "no_models"
-	// In id_token mode: the control plane gave the tenant no active
-	// gateway, or the gateway refused the member's token, which a new
-	// sign-in renews.
+	// In delegated mode: the control plane gave the tenant no active
+	// binding, or the session's token was refused, which a new sign-in
+	// renews.
 	chatProblemTenantGateway chatProblem = "tenant_gateway"
 	chatProblemExpired       chatProblem = "expired"
 )
@@ -376,8 +376,8 @@ func chatOwner(r *http.Request) chatdomain.Owner {
 	}
 }
 
-// gatewayToken is the member's ID token the session keeps in id_token mode,
-// empty otherwise.
+// gatewayToken is the member's access token the session keeps in delegated
+// mode, empty otherwise.
 func gatewayToken(r *http.Request) string {
 	return identityFromRequest(r).GatewayToken
 }
@@ -388,7 +388,7 @@ func (h *handler) chatProblemFor(err error) chatProblem {
 		return chatProblemNone
 	case errors.Is(err, chatdomain.ErrGatewayNotConfigured):
 		return chatProblemTenantGateway
-	case errors.Is(err, chatdomain.ErrGatewayRejected) && h.gatewayIDToken:
+	case errors.Is(err, chatdomain.ErrGatewayRejected) && h.gatewayDelegated:
 		return chatProblemExpired
 	case errors.Is(err, chatdomain.ErrGatewayRejected):
 		return chatProblemRejected
@@ -463,10 +463,10 @@ func usagePath(organizationSlug string) string {
 	return chatPath(organizationSlug) + "/usage"
 }
 
-// chatUsage shows the member's own budget, which only id_token mode can
+// chatUsage shows the member's own budget, which only delegated mode can
 // read: elsewhere the page does not exist.
 func (h *handler) chatUsage(w http.ResponseWriter, r *http.Request) {
-	if h.chat == nil || !h.gatewayIDToken {
+	if h.chat == nil || !h.gatewayDelegated {
 		h.notFound(w, r)
 		return
 	}

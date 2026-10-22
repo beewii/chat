@@ -6,20 +6,23 @@
 // without parsing transport errors.
 //
 // Without Options.Gateways, every call reaches the gateway configured for the
-// whole application (a zero domain.GatewayAccess). With it, id_token mode,
-// each call of a member reaches the gateway the control plane configured for
-// their tenant (GatewayDirectory) with the member's ID token, an opaque
-// credential the core only relays and never logs: a tenant without an active
-// gateway fails with domain.ErrGatewayNotConfigured, and a session without a
-// token with domain.ErrGatewayRejected, both before the gateway is called. A
-// reply generates with the token of the request that started it. Quota
-// reads the member's own budget in the organization, and fails with
-// domain.ErrQuotaUnavailable outside id_token mode, where the gateway would
-// report the application's owner instead. The control plane's gateway
-// configuration is validated by NormalizeGatewayConfiguration: an absolute
-// base URL without credentials, query or fragment, https when required, a
-// lowercase DNS tenant host, id_token authentication and an active or
-// suspended status.
+// whole application (a zero domain.GatewayAccess). With it, delegated mode,
+// each call of a member reaches the endpoint of the service binding the
+// control plane wrote for their tenant (GatewayDirectory), with the token
+// Options.Credentials derives from the member's session for the binding's
+// audience, an opaque credential the core only relays and never logs: a
+// tenant without an active binding fails with domain.ErrGatewayNotConfigured,
+// and a session without a token for that audience with
+// domain.ErrGatewayRejected, both before the gateway is called. A reply
+// generates with the token of the request that started it. Quota reads the
+// member's own budget in the organization, and fails with
+// domain.ErrQuotaUnavailable outside delegated mode, where the gateway would
+// report the application's owner instead. NormalizeServiceBinding validates
+// the bindings the control plane writes, without changing them: an
+// application ID, an absolute endpoint without credentials, query or
+// fragment, https when required, an audience of 1 to 255 bytes without
+// control characters, and an active or suspended status. A tenant may hold
+// several bindings, one per provider.
 //
 // A new conversation offers the gateway's chat models and preselects the
 // configured default when the gateway lists it, otherwise the first model.

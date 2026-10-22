@@ -3,6 +3,7 @@ package xolo
 import (
 	"context"
 	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -12,11 +13,17 @@ import (
 	"github.com/beewii/chat/internal/core/chat/domain"
 )
 
-func TestTenantAccessTargetsTheTenantGateway(t *testing.T) {
+// dialedHost is the address the request reached: a tenant access calls its
+// endpoint as is, with no Host override.
+func dialedHost(r *http.Request) string {
+	return r.Context().Value(http.LocalAddrContextKey).(net.Addr).String()
+}
+
+func TestTenantAccessTargetsTheBindingEndpoint(t *testing.T) {
 	var requests []string
 	tenant := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests = append(requests, r.Method+" "+r.URL.Path)
-		if r.Host != "acme.xolo.example" || r.Header.Get("Authorization") != "Bearer member-token" {
+		if r.Host != dialedHost(r) || r.Header.Get("Authorization") != "Bearer member-token" {
 			t.Errorf("Host = %q, Authorization = %q", r.Host, r.Header.Get("Authorization"))
 		}
 		if r.URL.Path == "/tenant/v1/models" {
@@ -33,7 +40,7 @@ func TestTenantAccessTargetsTheTenantGateway(t *testing.T) {
 	defer application.Close()
 
 	client := New(application.URL, testToken, tenant.Client(), time.Second)
-	access := domain.GatewayAccess{BaseURL: tenant.URL + "/tenant/v1/", Host: "acme.xolo.example", Token: "member-token"}
+	access := domain.GatewayAccess{BaseURL: tenant.URL + "/tenant/v1/", Token: "member-token"}
 	if models, err := client.ListModels(context.Background(), access); err != nil || len(models) != 1 {
 		t.Fatalf("ListModels() = %+v, %v", models, err)
 	}
@@ -54,7 +61,7 @@ func TestQuotaReadsTheMemberBudget(t *testing.T) {
 		if r.Method != http.MethodGet || r.URL.Path != "/api/v1/quota" || r.URL.Query().Get("organization") != "org 1" {
 			t.Errorf("request = %s %s", r.Method, r.URL)
 		}
-		if r.Host != "acme.xolo.example" || r.Header.Get("Authorization") != "Bearer member-token" {
+		if r.Host != dialedHost(r) || r.Header.Get("Authorization") != "Bearer member-token" {
 			t.Errorf("Host = %q, Authorization = %q", r.Host, r.Header.Get("Authorization"))
 		}
 		_, _ = w.Write([]byte(`{"source":"shared","currency":"EUR","periods":{
@@ -64,7 +71,7 @@ func TestQuotaReadsTheMemberBudget(t *testing.T) {
 	}))
 	defer server.Close()
 
-	quota, err := New("https://unused.example", testToken, server.Client(), time.Second).Quota(context.Background(), domain.GatewayAccess{BaseURL: server.URL + "/api/v1", Host: "acme.xolo.example", Token: "member-token"}, "org 1")
+	quota, err := New("https://unused.example", testToken, server.Client(), time.Second).Quota(context.Background(), domain.GatewayAccess{BaseURL: server.URL + "/api/v1", Token: "member-token"}, "org 1")
 	if err != nil {
 		t.Fatalf("Quota() error = %v", err)
 	}
@@ -99,7 +106,7 @@ func TestQuotaMapsFailures(t *testing.T) {
 				_, _ = w.Write([]byte(tt.body))
 			}))
 			defer server.Close()
-			_, err := New(server.URL, testToken, server.Client(), time.Second).Quota(context.Background(), domain.GatewayAccess{BaseURL: server.URL, Host: "acme.xolo.example", Token: "member-token"}, "org")
+			_, err := New(server.URL, testToken, server.Client(), time.Second).Quota(context.Background(), domain.GatewayAccess{BaseURL: server.URL, Token: "member-token"}, "org")
 			if !errors.Is(err, tt.want) {
 				t.Fatalf("Quota() error = %v, want %v", err, tt.want)
 			}

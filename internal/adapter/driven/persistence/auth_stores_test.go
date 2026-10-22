@@ -79,7 +79,7 @@ func TestStoresWrapPostgreSQLFailures(t *testing.T) {
 			return err
 		}},
 		{name: "create handoff", call: func() error {
-			return NewHandoffStore(pool).Create(context.Background(), testTenantID, "demo.localhost", "user", "oidc", []byte("token"), []byte("binding"), now.Add(time.Minute), now, authdomain.IDToken{})
+			return NewHandoffStore(pool).Create(context.Background(), testTenantID, "demo.localhost", "user", "oidc", []byte("token"), []byte("binding"), now.Add(time.Minute), now, authdomain.GatewayToken{})
 		}},
 		{name: "consume handoff", call: func() error {
 			err := NewHandoffStore(pool).Complete(context.Background(), authdomain.HandoffCompletion{TenantID: testTenantID, Hostname: "demo.localhost", CodeHash: []byte("token"), BindingHash: []byte("binding"), Now: now})

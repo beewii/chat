@@ -63,10 +63,10 @@ type Options struct {
 	// MaxAttachmentBytes bounds the files of one message, all together;
 	// zero means 10 MiB.
 	MaxAttachmentBytes int64
-	// GatewayIDToken tells the chat pages that the gateway receives the
-	// member's ID token: a refusal then asks for a new sign-in, and the
-	// member's own budget can be read.
-	GatewayIDToken bool
+	// GatewayDelegated tells the chat pages that the gateway receives the
+	// member's delegated token: a refusal then asks for a new sign-in, and
+	// the member's own budget can be read.
+	GatewayDelegated bool
 }
 
 type handler struct {
@@ -91,7 +91,7 @@ type handler struct {
 	authHandoffCookieName string
 	brand                 appcomponents.Brand
 	chat                  chatService
-	gatewayIDToken        bool
+	gatewayDelegated      bool
 	replies               context.Context
 	// maxAttachmentBytes bounds the files of one message; uploads matches
 	// the composer routes that may send them.
@@ -133,7 +133,7 @@ func NewHandler(options Options) http.Handler {
 		authHandoffCookieName: authHandoffCookieName(options.Development),
 		brand:                 options.Brand.Brand(),
 		chat:                  options.Chat,
-		gatewayIDToken:        options.GatewayIDToken,
+		gatewayDelegated:      options.GatewayDelegated,
 		replies:               options.Replies,
 		maxAttachmentBytes:    options.MaxAttachmentBytes,
 		uploads:               uploadRoutes(),

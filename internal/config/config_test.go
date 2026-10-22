@@ -518,7 +518,7 @@ func TestChatDefaultsAndBounds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.ChatEnabled() || cfg.XoloAuth != XoloAuthAPIToken || cfg.XoloResponseHeaderTimeout != 30*time.Second || cfg.MaxMessageBytes != 16384 ||
+	if cfg.ChatEnabled() || cfg.XoloAuth != XoloAuthAPIToken || cfg.XoloService != "xolo" || cfg.XoloResponseHeaderTimeout != 30*time.Second || cfg.MaxMessageBytes != 16384 ||
 		cfg.MaxAttachmentBytes != 10485760 || cfg.MaxDocumentTextBytes != 131072 {
 		t.Fatalf("chat defaults = %+v", cfg)
 	}
@@ -526,6 +526,7 @@ func TestChatDefaultsAndBounds(t *testing.T) {
 	t.Setenv(Prefix+"XOLO_API_TOKEN", "token")
 	t.Setenv(Prefix+"XOLO_BASE_URL", "http://localhost:3002/api/v1")
 	t.Setenv(Prefix+"XOLO_DEFAULT_MODEL", "acme/"+strings.Repeat("m", 195))
+	t.Setenv(Prefix+"XOLO_SERVICE", "x"+strings.Repeat("0", 15))
 	t.Setenv(Prefix+"XOLO_RESPONSE_HEADER_TIMEOUT", "5m")
 	t.Setenv(Prefix+"MAX_MESSAGE_BYTES", "65536")
 	t.Setenv(Prefix+"MAX_ATTACHMENT_BYTES", "52428800")
@@ -542,7 +543,10 @@ func TestChatDefaultsAndBounds(t *testing.T) {
 		"base URL query":         {"XOLO_BASE_URL": "https://xolo.example/api/v1?debug=1"},
 		"token with space":       {"XOLO_API_TOKEN": "to ken"},
 		"auth mode":              {"XOLO_AUTH": "oauth"},
-		"id_token with a token":  {"XOLO_AUTH": "id_token"},
+		"former id_token mode":   {"XOLO_AUTH": "id_token"},
+		"delegated with a token": {"XOLO_AUTH": "delegated"},
+		"service uppercase":      {"XOLO_SERVICE": "Xolo"},
+		"service too long":       {"XOLO_SERVICE": "x" + strings.Repeat("0", 16)},
 		"default model too long": {"XOLO_DEFAULT_MODEL": strings.Repeat("m", 201)},
 		"default model space":    {"XOLO_DEFAULT_MODEL": "acme/a b"},
 		"header timeout short":   {"XOLO_RESPONSE_HEADER_TIMEOUT": "999ms"},
@@ -572,7 +576,7 @@ func TestChatDefaultsAndBounds(t *testing.T) {
 	}
 }
 
-func TestGatewayIDTokenMode(t *testing.T) {
+func TestGatewayDelegatedMode(t *testing.T) {
 	clearAuthEnvironment(t)
 	t.Setenv(Prefix+"DEPLOYMENT_MODE", "managed")
 	t.Setenv(Prefix+"PROVISIONING_HTTP_ADDRESS", ":8443")
@@ -583,13 +587,13 @@ func TestGatewayIDTokenMode(t *testing.T) {
 	t.Setenv(Prefix+"AUTH_OIDC_ISSUER_URL", "https://idp.example.com")
 	t.Setenv(Prefix+"AUTH_OIDC_CLIENT_ID", "oidc-id")
 	t.Setenv(Prefix+"AUTH_OIDC_CLIENT_SECRET", "oidc-secret")
-	t.Setenv(Prefix+"XOLO_AUTH", "id_token")
+	t.Setenv(Prefix+"XOLO_AUTH", "delegated")
 	cfg, err := Load()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !cfg.ChatEnabled() || !cfg.GatewayIDToken() {
-		t.Fatalf("id_token mode does not enable the chat: %+v", cfg)
+	if !cfg.ChatEnabled() || !cfg.GatewayDelegated() || cfg.XoloService != "xolo" {
+		t.Fatalf("delegated mode does not enable the chat: %+v", cfg)
 	}
 
 	for name, values := range map[string]map[string]string{
@@ -604,8 +608,8 @@ func TestGatewayIDTokenMode(t *testing.T) {
 			for key, value := range values {
 				t.Setenv(Prefix+key, value)
 			}
-			if _, err := Load(); err == nil || !strings.Contains(err.Error(), "id_token") {
-				t.Fatalf("Load() error = %v, want an id_token refusal", err)
+			if _, err := Load(); err == nil || !strings.Contains(err.Error(), "delegated") {
+				t.Fatalf("Load() error = %v, want a delegated refusal", err)
 			}
 		})
 	}

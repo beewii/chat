@@ -146,4 +146,14 @@
 // then expires no later than the token, and SessionStore returns it as
 // Identity.GatewayToken. Rollback discards the tokens and refuses while
 // gateways exist.
+// Migration 000022 replaces tenant_gateways, refusing while any exists, with
+// forced-RLS tenant_service_bindings keyed by tenant and service ID, which the
+// provisioner writes and the application role only reads.
+// ServiceBindingStore.Ensure checks the live tenant and the write condition,
+// keeps a no-op unchanged and publishes service_binding.updated in the write's
+// transaction; TenantGateway reads the binding of the configured gateway
+// service. The tenant purge hook removes the bindings. The same migration
+// renames the session token columns to gateway_token, which now hold the
+// delegated access token, and discards the stored ID tokens; rollback
+// discards the access tokens and refuses while bindings exist.
 package persistence

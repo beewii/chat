@@ -27,7 +27,7 @@ func TestPrincipalLogoutRevocationAndReplay(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := handoffs.Create(ctx, "", "app.example", f.actor.ID, "oidc", []byte("handoff"), []byte("binding"), now.Add(time.Minute), now, domain.IDToken{}); err != nil {
+	if err := handoffs.Create(ctx, "", "app.example", f.actor.ID, "oidc", []byte("handoff"), []byte("binding"), now.Add(time.Minute), now, domain.GatewayToken{}); err != nil {
 		t.Fatal(err)
 	}
 	claims := domain.LogoutClaims{Issuer: "https://issuer.example", Subject: "platform-admin", ID: "logout-1", ExpiresAt: now.Add(4 * time.Minute)}
@@ -46,11 +46,11 @@ func TestPrincipalLogoutRevocationAndReplay(t *testing.T) {
 	if err := handoffs.Complete(ctx, input); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("handoff survived: %v", err)
 	}
-	if err := handoffs.Create(ctx, "", "app.example", f.actor.ID, "oidc", []byte("late"), []byte("binding"), now.Add(time.Minute), now, domain.IDToken{}); !errors.Is(err, domain.ErrNotFound) {
+	if err := handoffs.Create(ctx, "", "app.example", f.actor.ID, "oidc", []byte("late"), []byte("binding"), now.Add(time.Minute), now, domain.GatewayToken{}); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("in-flight callback recreated handoff: %v", err)
 	}
 	// A fresh authentication works; replay must not delete its new session.
-	if err := handoffs.Create(ctx, "", "app.example", f.actor.ID, "oidc", input.CodeHash, input.BindingHash, now.Add(time.Minute), time.Now(), domain.IDToken{}); err != nil {
+	if err := handoffs.Create(ctx, "", "app.example", f.actor.ID, "oidc", input.CodeHash, input.BindingHash, now.Add(time.Minute), time.Now(), domain.GatewayToken{}); err != nil {
 		t.Fatal(err)
 	}
 	if err := handoffs.Complete(ctx, input); err != nil {
@@ -126,7 +126,7 @@ func TestConcurrentLogoutAndHandoff(t *testing.T) {
 	for i := range 12 {
 		now := time.Now()
 		hash := []byte(fmt.Sprintf("handoff-%d", i))
-		if err := handoffs.Create(ctx, "", "app.example", f.actor.ID, "oidc", hash, []byte("binding"), now.Add(time.Minute), now, domain.IDToken{}); err != nil {
+		if err := handoffs.Create(ctx, "", "app.example", f.actor.ID, "oidc", hash, []byte("binding"), now.Add(time.Minute), now, domain.GatewayToken{}); err != nil {
 			t.Fatal(err)
 		}
 		input := domain.HandoffCompletion{Hostname: "app.example", CodeHash: hash, BindingHash: []byte("binding"), TokenHash: hash, Now: now, ExpiresAt: now.Add(time.Hour)}

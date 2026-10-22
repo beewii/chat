@@ -34,9 +34,9 @@ type AuthRequestStore interface {
 }
 
 type HandoffStore interface {
-	// Create stores a handoff. A non-empty ID token is carried to the
+	// Create stores a handoff. A non-empty gateway token is carried to the
 	// session, which then ends no later than the token.
-	Create(context.Context, string, string, string, string, []byte, []byte, time.Time, time.Time, domain.IDToken) error
+	Create(context.Context, string, string, string, string, []byte, []byte, time.Time, time.Time, domain.GatewayToken) error
 	Complete(context.Context, domain.HandoffCompletion) error
 }
 

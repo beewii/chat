@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"slices"
 	"strings"
@@ -60,11 +61,22 @@ func (f *fakeQuotas) Quota(_ context.Context, access domain.GatewayAccess, organ
 	return f.quota, f.err
 }
 
-var activeGateway = domain.TenantGateway{BaseURL: "https://xolo.example/api/v1", Host: "acme.xolo.example", Active: true}
+// fakeCredentials turns a session token into "<token> for <audience>", and
+// refuses the audience "other".
+type fakeCredentials struct{}
 
-func idTokenService(t *testing.T, gateways *fakeGateways, catalog *recordingCatalog, completer *fakeCompleter, quotas *fakeQuotas, logs *bytes.Buffer) *Service {
+func (fakeCredentials) Token(_ context.Context, sessionToken, audience string) (string, error) {
+	if audience == "other" {
+		return "", fmt.Errorf("%w: audience not granted", domain.ErrGatewayRejected)
+	}
+	return sessionToken + " for " + audience, nil
+}
+
+var activeGateway = domain.TenantGateway{Endpoint: "https://acme.xolo.example/api/v1", Audience: "xolo", Active: true}
+
+func delegatedService(t *testing.T, gateways *fakeGateways, catalog *recordingCatalog, completer *fakeCompleter, quotas *fakeQuotas, logs *bytes.Buffer) *Service {
 	t.Helper()
-	options := Options{DefaultModel: "acme/large", MaxMessageBytes: 64, Gateways: gateways, Logger: slog.New(slog.NewTextHandler(logs, nil))}
+	options := Options{DefaultModel: "acme/large", MaxMessageBytes: 64, Gateways: gateways, Credentials: fakeCredentials{}, Logger: slog.New(slog.NewTextHandler(logs, nil))}
 	if quotas != nil {
 		options.Quotas = quotas
 	}
@@ -73,12 +85,12 @@ func idTokenService(t *testing.T, gateways *fakeGateways, catalog *recordingCata
 	return service
 }
 
-func TestIDTokenModeReachesTheTenantGatewayWithTheMemberToken(t *testing.T) {
+func TestDelegatedModeReachesTheBoundEndpointWithTheMemberToken(t *testing.T) {
 	gateways := &fakeGateways{gateway: activeGateway}
 	catalog, completer := &recordingCatalog{}, &fakeCompleter{deltas: []string{"Bonjour"}}
 	var logs bytes.Buffer
-	service := idTokenService(t, gateways, catalog, completer, nil, &logs)
-	want := domain.GatewayAccess{BaseURL: activeGateway.BaseURL, Host: activeGateway.Host, Token: "member-token"}
+	service := delegatedService(t, gateways, catalog, completer, nil, &logs)
+	want := domain.GatewayAccess{BaseURL: activeGateway.Endpoint, Token: "member-token for xolo"}
 
 	if _, err := service.ModelChoice(context.Background(), "tenant", "member-token"); err != nil {
 		t.Fatal(err)
@@ -104,7 +116,7 @@ func TestIDTokenModeReachesTheTenantGatewayWithTheMemberToken(t *testing.T) {
 	}
 }
 
-func TestIDTokenModeFailures(t *testing.T) {
+func TestDelegatedModeFailures(t *testing.T) {
 	for name, tt := range map[string]struct {
 		gateway domain.TenantGateway
 		err     error
@@ -112,12 +124,13 @@ func TestIDTokenModeFailures(t *testing.T) {
 		want    error
 	}{
 		"no gateway":            {err: domain.ErrGatewayNotConfigured, token: "member-token", want: domain.ErrGatewayNotConfigured},
-		"suspended gateway":     {gateway: domain.TenantGateway{BaseURL: "https://x.example", Host: "a.example"}, token: "member-token", want: domain.ErrGatewayNotConfigured},
+		"suspended binding":     {gateway: domain.TenantGateway{Endpoint: "https://acme.xolo.example", Audience: "xolo"}, token: "member-token", want: domain.ErrGatewayNotConfigured},
 		"session without token": {gateway: activeGateway, want: domain.ErrGatewayRejected},
+		"audience not granted":  {gateway: domain.TenantGateway{Endpoint: "https://acme.xolo.example", Audience: "other", Active: true}, token: "member-token", want: domain.ErrGatewayRejected},
 		"directory failure":     {err: errors.New("database down"), token: "member-token"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			service := idTokenService(t, &fakeGateways{gateway: tt.gateway, err: tt.err}, &recordingCatalog{}, &fakeCompleter{}, nil, &bytes.Buffer{})
+			service := delegatedService(t, &fakeGateways{gateway: tt.gateway, err: tt.err}, &recordingCatalog{}, &fakeCompleter{}, nil, &bytes.Buffer{})
 			_, err := service.ModelChoice(context.Background(), "tenant", tt.token)
 			if (tt.want == nil && err == nil) || (tt.want != nil && !errors.Is(err, tt.want)) {
 				t.Fatalf("ModelChoice() error = %v, want %v", err, tt.want)
@@ -135,7 +148,7 @@ func TestIDTokenModeFailures(t *testing.T) {
 func TestAReplyFailsWhenTheTenantGatewayIsGone(t *testing.T) {
 	gateways := &fakeGateways{gateway: activeGateway}
 	completer := &fakeCompleter{deltas: []string{"Bonjour"}}
-	service := idTokenService(t, gateways, &recordingCatalog{}, completer, nil, &bytes.Buffer{})
+	service := delegatedService(t, gateways, &recordingCatalog{}, completer, nil, &bytes.Buffer{})
 	conversation, reply, err := service.StartConversation(context.Background(), owner, "member-token", "acme/small", "Bonjour", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -162,12 +175,12 @@ func TestAReplyFailsWhenTheTenantGatewayIsGone(t *testing.T) {
 func TestQuotaReadsTheMemberBudgetOfTheOrganization(t *testing.T) {
 	budget := int64(5_000_000)
 	quotas := &fakeQuotas{quota: domain.Quota{Source: domain.QuotaPersonal, Currency: "EUR", Monthly: domain.QuotaPeriod{Budget: &budget, Spent: 1_000_000}}}
-	service := idTokenService(t, &fakeGateways{gateway: activeGateway}, &recordingCatalog{}, &fakeCompleter{}, quotas, &bytes.Buffer{})
+	service := delegatedService(t, &fakeGateways{gateway: activeGateway}, &recordingCatalog{}, &fakeCompleter{}, quotas, &bytes.Buffer{})
 	quota, err := service.Quota(context.Background(), owner, "member-token")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if quota.Source != domain.QuotaPersonal || quotas.organization != owner.OrganizationID || quotas.access.Token != "member-token" || quotas.access.Host != activeGateway.Host {
+	if quota.Source != domain.QuotaPersonal || quotas.organization != owner.OrganizationID || quotas.access != (domain.GatewayAccess{BaseURL: activeGateway.Endpoint, Token: "member-token for xolo"}) {
 		t.Fatalf("quota = %+v, asked %q with %+v", quota, quotas.organization, quotas.access)
 	}
 	if remaining, ok := quota.Monthly.Remaining(); !ok || remaining != 4_000_000 {
@@ -189,7 +202,7 @@ func TestQuotaFailures(t *testing.T) {
 		"gateway failure":       {&fakeGateways{gateway: activeGateway}, &fakeQuotas{err: domain.ErrGatewayUnavailable}, "member-token", domain.ErrGatewayUnavailable},
 	} {
 		t.Run(name, func(t *testing.T) {
-			options := Options{}
+			options := Options{Credentials: fakeCredentials{}}
 			if tt.gateways != nil {
 				options.Gateways = tt.gateways
 			}
