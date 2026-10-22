@@ -27,10 +27,18 @@ type QuotaReader interface {
 	Quota(ctx context.Context, access domain.GatewayAccess, organizationID string) (domain.Quota, error)
 }
 
-// GatewayDirectory reads the gateway the control plane configured for a
-// tenant. It fails with domain.ErrGatewayNotConfigured when there is none.
+// GatewayDirectory reads the binding the control plane wrote for a tenant to
+// reach the gateway. It fails with domain.ErrGatewayNotConfigured when there
+// is none.
 type GatewayDirectory interface {
 	TenantGateway(ctx context.Context, tenantID string) (domain.TenantGateway, error)
+}
+
+// GatewayCredentials turns the member's session token into the token the
+// gateway accepts for audience. It fails with domain.ErrGatewayRejected when
+// the session token cannot serve that audience, which a new sign-in fixes.
+type GatewayCredentials interface {
+	Token(ctx context.Context, sessionToken, audience string) (string, error)
 }
 
 // TextExtractor reads the text of an attached document and tells its

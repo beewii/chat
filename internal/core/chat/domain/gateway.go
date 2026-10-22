@@ -5,98 +5,89 @@ import (
 	"log/slog"
 	"net/url"
 	"regexp"
-	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 var (
 	// ErrGatewayNotConfigured means the control plane gave the tenant no
-	// active gateway.
+	// active binding to the gateway.
 	ErrGatewayNotConfigured = errors.New("chat gateway not configured for this tenant")
-	// ErrGatewayConflict means the tenant already has another gateway.
-	ErrGatewayConflict = errors.New("tenant already has another gateway")
 	// ErrQuotaUnavailable means the gateway cannot report the member's own
 	// budget: it is reached with the application's token, or it does not
 	// know the organization.
 	ErrQuotaUnavailable = errors.New("chat gateway does not report the member's quota")
 )
 
-// InvalidGatewayError reports a gateway configuration the control plane must
-// correct; Field names the offending field.
-type InvalidGatewayError struct{ Field string }
+// InvalidServiceBindingError reports a service binding the control plane
+// must correct; Field names the offending field.
+type InvalidServiceBindingError struct{ Field string }
 
-func (e *InvalidGatewayError) Error() string { return "invalid gateway " + e.Field }
+func (e *InvalidServiceBindingError) Error() string { return "invalid service binding " + e.Field }
 
 const (
-	// GatewayAuthIDToken is the only gateway authentication: the signed-in
-	// member's ID token, never part of the configuration.
-	GatewayAuthIDToken = "id_token"
-	GatewayActive      = "active"
-	GatewaySuspended   = "suspended"
+	ServiceBindingActive    = "active"
+	ServiceBindingSuspended = "suspended"
 )
 
 var (
-	gatewayIDPattern = regexp.MustCompile(`^[a-z][a-z0-9]{0,15}$`)
-	hostLabel        = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+	serviceIDPattern = regexp.MustCompile(`^[a-z][a-z0-9]{0,15}$`)
+	// controlRune matches U+0000-U+001F and U+007F, refused in an audience.
+	controlRune = regexp.MustCompile(`[\x00-\x1f\x7f]`)
 )
 
-// GatewayConfiguration is the gateway a tenant's chat calls, as written by
-// the control plane.
-type GatewayConfiguration struct {
-	TenantID, GatewayID string
-	BaseURL, TenantHost string
-	Auth, Status        string
+// ServiceBinding is how a tenant reaches the provider application ServiceID,
+// as written by the control plane: the provider's tenant endpoint and the
+// audience its tokens must carry. It never holds a credential.
+type ServiceBinding struct {
+	TenantID, ServiceID string
+	Endpoint, Audience  string
+	Status              string
 	UpdatedAt           time.Time
 }
 
-// NormalizeGatewayConfiguration validates a configuration: an absolute base
-// URL without credentials, query or fragment, over https when httpsOnly, a
-// lowercase DNS tenant host, the id_token authentication and an active or
-// suspended status. A trailing dot of the tenant host is dropped.
-func NormalizeGatewayConfiguration(c GatewayConfiguration, httpsOnly bool) (GatewayConfiguration, error) {
-	if !gatewayIDPattern.MatchString(c.GatewayID) {
-		return c, &InvalidGatewayError{Field: "gateway_id"}
+// IsValidServiceID reports whether id is an application ID.
+func IsValidServiceID(id string) bool { return serviceIDPattern.MatchString(id) }
+
+// NormalizeServiceBinding validates a binding without changing it: an
+// application ID, an absolute endpoint without credentials, query or
+// fragment, over https when httpsOnly, an audience of 1 to 255 bytes without
+// control characters, and an active or suspended status.
+func NormalizeServiceBinding(b ServiceBinding, httpsOnly bool) (ServiceBinding, error) {
+	if !IsValidServiceID(b.ServiceID) {
+		return b, &InvalidServiceBindingError{Field: "service_id"}
 	}
-	base, err := url.Parse(c.BaseURL)
-	if err != nil || len(c.BaseURL) > 2048 || base.Host == "" || base.User != nil || base.RawQuery != "" || base.ForceQuery || base.Fragment != "" ||
-		(base.Scheme != "https" && (httpsOnly || base.Scheme != "http")) {
-		return c, &InvalidGatewayError{Field: "base_url"}
+	endpoint, err := url.Parse(b.Endpoint)
+	if err != nil || len(b.Endpoint) > 2048 || endpoint.Host == "" || endpoint.User != nil || endpoint.RawQuery != "" || endpoint.ForceQuery || endpoint.Fragment != "" ||
+		(endpoint.Scheme != "https" && (httpsOnly || endpoint.Scheme != "http")) {
+		return b, &InvalidServiceBindingError{Field: "endpoint"}
 	}
-	c.TenantHost = strings.TrimSuffix(c.TenantHost, ".")
-	labels := strings.Split(c.TenantHost, ".")
-	if len(c.TenantHost) > 253 || len(labels) < 2 {
-		return c, &InvalidGatewayError{Field: "tenant_host"}
+	if b.Audience == "" || len(b.Audience) > 255 || !utf8.ValidString(b.Audience) || controlRune.MatchString(b.Audience) {
+		return b, &InvalidServiceBindingError{Field: "audience"}
 	}
-	for _, label := range labels {
-		if !hostLabel.MatchString(label) {
-			return c, &InvalidGatewayError{Field: "tenant_host"}
-		}
+	if b.Status != ServiceBindingActive && b.Status != ServiceBindingSuspended {
+		return b, &InvalidServiceBindingError{Field: "status"}
 	}
-	if c.Auth != GatewayAuthIDToken {
-		return c, &InvalidGatewayError{Field: "auth"}
-	}
-	if c.Status != GatewayActive && c.Status != GatewaySuspended {
-		return c, &InvalidGatewayError{Field: "status"}
-	}
-	return c, nil
+	return b, nil
 }
 
-// TenantGateway is the gateway the public server reaches for a tenant.
+// TenantGateway is the binding the public server follows to reach the
+// gateway for a tenant.
 type TenantGateway struct {
-	BaseURL, Host string
-	Active        bool
+	Endpoint, Audience string
+	Active             bool
 }
 
 // GatewayAccess is how one call reaches the gateway. The zero value means
-// the gateway configured for the whole application; otherwise BaseURL, Host
-// and the member's Token come from the tenant's gateway and the session.
+// the gateway configured for the whole application; otherwise BaseURL is the
+// tenant's binding endpoint and Token the member's delegated token.
 type GatewayAccess struct {
-	BaseURL, Host, Token string
+	BaseURL, Token string
 }
 
 // LogValue keeps the token out of structured logs.
 func (a GatewayAccess) LogValue() slog.Value {
-	return slog.GroupValue(slog.String("base_url", a.BaseURL), slog.String("host", a.Host))
+	return slog.GroupValue(slog.String("base_url", a.BaseURL))
 }
 
 // QuotaSource tells where the member's budget comes from.

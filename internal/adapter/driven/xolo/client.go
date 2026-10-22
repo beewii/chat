@@ -101,8 +101,7 @@ func validPrice(price float64) bool {
 }
 
 // newRequest targets the application's gateway for a zero access, otherwise
-// the tenant's gateway with the member's token. The tenant host goes in the
-// Host header while the request dials BaseURL, so no resolver has to know it.
+// the tenant's binding endpoint with the member's token.
 func (c *Client) newRequest(ctx context.Context, access domain.GatewayAccess, method, path string, body io.Reader) (*http.Request, error) {
 	baseURL, token := c.baseURL, c.token
 	if access.BaseURL != "" {
@@ -111,9 +110,6 @@ func (c *Client) newRequest(ctx context.Context, access domain.GatewayAccess, me
 	request, err := http.NewRequestWithContext(ctx, method, baseURL+path, body)
 	if err != nil {
 		return nil, err
-	}
-	if access.Host != "" {
-		request.Host = access.Host
 	}
 	request.Header.Set("Authorization", "Bearer "+token)
 	return request, nil

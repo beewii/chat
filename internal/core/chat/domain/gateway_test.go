@@ -8,52 +8,51 @@ import (
 	"testing"
 )
 
-func TestNormalizeGatewayConfiguration(t *testing.T) {
-	valid := GatewayConfiguration{TenantID: "tenant", GatewayID: "xolo", BaseURL: "https://xolo.example/api/v1", TenantHost: "acme.xolo.example.", Auth: GatewayAuthIDToken, Status: GatewayActive}
-	got, err := NormalizeGatewayConfiguration(valid, true)
-	if err != nil || got.TenantHost != "acme.xolo.example" {
-		t.Fatalf("NormalizeGatewayConfiguration() = %+v, %v", got, err)
+func TestNormalizeServiceBinding(t *testing.T) {
+	valid := ServiceBinding{TenantID: "tenant", ServiceID: "xolo", Endpoint: "https://acme.xolo.example/api/v1", Audience: "xolo", Status: ServiceBindingActive}
+	if got, err := NormalizeServiceBinding(valid, true); err != nil || got != valid {
+		t.Fatalf("NormalizeServiceBinding() = %+v, %v", got, err)
 	}
-	if _, err := NormalizeGatewayConfiguration(GatewayConfiguration{GatewayID: "xolo", BaseURL: "http://localhost:3002/api/v1", TenantHost: "acme.localhost", Auth: GatewayAuthIDToken, Status: GatewaySuspended}, false); err != nil {
-		t.Fatalf("a plain http gateway outside production: %v", err)
+	if _, err := NormalizeServiceBinding(ServiceBinding{ServiceID: "xolo", Endpoint: "http://acme.xolo.localhost:13002/api/v1", Audience: "xolo", Status: ServiceBindingSuspended}, false); err != nil {
+		t.Fatalf("a plain http endpoint outside production: %v", err)
 	}
-	for field, change := range map[string][]func(*GatewayConfiguration){
-		"gateway_id": {
-			func(c *GatewayConfiguration) { c.GatewayID = "" },
-			func(c *GatewayConfiguration) { c.GatewayID = "Xolo" },
-			func(c *GatewayConfiguration) { c.GatewayID = "1xolo" },
-			func(c *GatewayConfiguration) { c.GatewayID = strings.Repeat("x", 17) },
+	if _, err := NormalizeServiceBinding(ServiceBinding{ServiceID: "xolo", Endpoint: "https://acme.xolo.example", Audience: "https://xolo.example/é", Status: ServiceBindingActive}, true); err != nil {
+		t.Fatalf("a URL audience with UTF-8: %v", err)
+	}
+	for field, change := range map[string][]func(*ServiceBinding){
+		"service_id": {
+			func(b *ServiceBinding) { b.ServiceID = "" },
+			func(b *ServiceBinding) { b.ServiceID = "Xolo" },
+			func(b *ServiceBinding) { b.ServiceID = "1xolo" },
+			func(b *ServiceBinding) { b.ServiceID = strings.Repeat("x", 17) },
 		},
-		"base_url": {
-			func(c *GatewayConfiguration) { c.BaseURL = "" },
-			func(c *GatewayConfiguration) { c.BaseURL = "/api/v1" },
-			func(c *GatewayConfiguration) { c.BaseURL = "http://xolo.example/api/v1" },
-			func(c *GatewayConfiguration) { c.BaseURL = "ftp://xolo.example" },
-			func(c *GatewayConfiguration) { c.BaseURL = "https://user:secret@xolo.example" },
-			func(c *GatewayConfiguration) { c.BaseURL = "https://xolo.example/?token=x" },
-			func(c *GatewayConfiguration) { c.BaseURL = "https://xolo.example/?" },
-			func(c *GatewayConfiguration) { c.BaseURL = "https://xolo.example/#x" },
-			func(c *GatewayConfiguration) { c.BaseURL = "https://xolo.example/" + strings.Repeat("a", 2048) },
+		"endpoint": {
+			func(b *ServiceBinding) { b.Endpoint = "" },
+			func(b *ServiceBinding) { b.Endpoint = "/api/v1" },
+			func(b *ServiceBinding) { b.Endpoint = "http://acme.xolo.example/api/v1" },
+			func(b *ServiceBinding) { b.Endpoint = "ftp://acme.xolo.example" },
+			func(b *ServiceBinding) { b.Endpoint = "https://user:secret@acme.xolo.example" },
+			func(b *ServiceBinding) { b.Endpoint = "https://acme.xolo.example/?token=x" },
+			func(b *ServiceBinding) { b.Endpoint = "https://acme.xolo.example/?" },
+			func(b *ServiceBinding) { b.Endpoint = "https://acme.xolo.example/#x" },
+			func(b *ServiceBinding) { b.Endpoint = "https://acme.xolo.example/" + strings.Repeat("a", 2048) },
 		},
-		"tenant_host": {
-			func(c *GatewayConfiguration) { c.TenantHost = "" },
-			func(c *GatewayConfiguration) { c.TenantHost = "localhost" },
-			func(c *GatewayConfiguration) { c.TenantHost = "Acme.example" },
-			func(c *GatewayConfiguration) { c.TenantHost = "acme..example" },
-			func(c *GatewayConfiguration) { c.TenantHost = "-acme.example" },
-			func(c *GatewayConfiguration) { c.TenantHost = "acme.example:443" },
-			func(c *GatewayConfiguration) { c.TenantHost = strings.Repeat("a", 64) + ".example" },
+		"audience": {
+			func(b *ServiceBinding) { b.Audience = "" },
+			func(b *ServiceBinding) { b.Audience = "xo\nlo" },
+			func(b *ServiceBinding) { b.Audience = "xolo\x7f" },
+			func(b *ServiceBinding) { b.Audience = "\xff" },
+			func(b *ServiceBinding) { b.Audience = strings.Repeat("a", 256) },
 		},
-		"auth":   {func(c *GatewayConfiguration) { c.Auth = "api_token" }},
-		"status": {func(c *GatewayConfiguration) { c.Status = "deleted" }},
+		"status": {func(b *ServiceBinding) { b.Status = "deleted" }},
 	} {
 		for i, change := range change {
 			t.Run(fmt.Sprintf("%s %d", field, i), func(t *testing.T) {
 				invalid := valid
 				change(&invalid)
-				var gatewayErr *InvalidGatewayError
-				if _, err := NormalizeGatewayConfiguration(invalid, true); !errors.As(err, &gatewayErr) || gatewayErr.Field != field {
-					t.Fatalf("NormalizeGatewayConfiguration(%+v) error = %v, want field %s", invalid, err, field)
+				var bindingErr *InvalidServiceBindingError
+				if _, err := NormalizeServiceBinding(invalid, true); !errors.As(err, &bindingErr) || bindingErr.Field != field {
+					t.Fatalf("NormalizeServiceBinding(%+v) error = %v, want field %s", invalid, err, field)
 				}
 			})
 		}
@@ -62,8 +61,8 @@ func TestNormalizeGatewayConfiguration(t *testing.T) {
 
 func TestGatewayAccessKeepsTheTokenOutOfLogs(t *testing.T) {
 	var logs strings.Builder
-	slog.New(slog.NewTextHandler(&logs, nil)).Info("call", "access", GatewayAccess{BaseURL: "https://xolo.example", Host: "acme.example", Token: "member-token"})
-	if strings.Contains(logs.String(), "member-token") || !strings.Contains(logs.String(), "acme.example") {
+	slog.New(slog.NewTextHandler(&logs, nil)).Info("call", "access", GatewayAccess{BaseURL: "https://acme.xolo.example", Token: "member-token"})
+	if strings.Contains(logs.String(), "member-token") || !strings.Contains(logs.String(), "acme.xolo.example") {
 		t.Fatalf("logs = %s", logs.String())
 	}
 }

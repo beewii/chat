@@ -74,12 +74,12 @@
 // htmx.
 //
 // Every chat call carries the session's Identity.GatewayToken, empty outside
-// id_token mode. With Options.GatewayIDToken, a tenant without an active
-// gateway and a refused member token have their own explanations, which ask
+// delegated mode. With Options.GatewayDelegated, a tenant without an active
+// binding and a refused member token have their own explanations, which ask
 // to reload or to sign in again, and the account menu leads to
 // GET .../chat/usage: the member's own budget per day, month and year, as a
 // full page or fragment, or why the gateway does not report it. Outside
-// id_token mode that page does not exist.
+// delegated mode that page does not exist.
 //
 // The composer posts multipart/form-data with up to five files in its
 // documents field. readComposerForm reads the parts as a stream, in memory,

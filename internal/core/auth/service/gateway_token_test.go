@@ -12,9 +12,9 @@ import (
 	"github.com/beewii/chat/internal/core/auth/domain"
 )
 
-func idTokenClaims(expiresAt time.Time) domain.Claims {
+func gatewayTokenClaims(expiresAt time.Time) domain.Claims {
 	claims := validClaims()
-	claims.IDToken = domain.IDToken{Raw: "raw-id-token", ExpiresAt: expiresAt}
+	claims.GatewayToken = domain.GatewayToken{Raw: "raw-access-token", ExpiresAt: expiresAt}
 	return claims
 }
 
@@ -26,35 +26,35 @@ func signIn(t *testing.T, f *fixture) (domain.SessionHandoff, error) {
 	return f.service.CompleteProviderSignIn(context.Background(), domain.ProviderCallback{ProviderID: "oidc", State: state, BrowserBinding: oidcBinding, Code: "code"})
 }
 
-func TestSignInKeepsTheIDTokenOnlyWhenAsked(t *testing.T) {
+func TestSignInKeepsTheGatewayTokenOnlyWhenAsked(t *testing.T) {
 	expiry := testNow.Add(time.Hour)
-	f := newFixture(t, idTokenClaims(expiry))
+	f := newFixture(t, gatewayTokenClaims(expiry))
 	if _, err := signIn(t, f); err != nil {
 		t.Fatal(err)
 	}
-	if f.handoffs.idToken != (domain.IDToken{}) {
-		t.Fatal("the ID token was kept outside id_token mode")
+	if f.handoffs.gatewayToken != (domain.GatewayToken{}) {
+		t.Fatal("the access token was kept outside delegated mode")
 	}
 
-	f = newFixture(t, idTokenClaims(expiry))
-	f.service.keepIDTokens = true
+	f = newFixture(t, gatewayTokenClaims(expiry))
+	f.service.keepGatewayTokens = true
 	if _, err := signIn(t, f); err != nil {
 		t.Fatal(err)
 	}
-	if f.handoffs.idToken != (domain.IDToken{Raw: "raw-id-token", ExpiresAt: expiry}) {
-		t.Fatalf("handoff ID token = %+v", f.handoffs.idToken)
+	if f.handoffs.gatewayToken != (domain.GatewayToken{Raw: "raw-access-token", ExpiresAt: expiry}) {
+		t.Fatalf("handoff gateway token = %+v", f.handoffs.gatewayToken)
 	}
 }
 
-func TestSignInRefusesAnUnusableIDTokenWhenKeepingIt(t *testing.T) {
+func TestSignInRefusesAnUnusableGatewayTokenWhenKeepingIt(t *testing.T) {
 	for name, claims := range map[string]domain.Claims{
 		"missing":                     validClaims(),
-		"expired":                     idTokenClaims(testNow),
-		"expiring before the handoff": idTokenClaims(testNow.Add(30 * time.Second)),
+		"expired":                     gatewayTokenClaims(testNow),
+		"expiring before the handoff": gatewayTokenClaims(testNow.Add(30 * time.Second)),
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newFixture(t, claims)
-			f.service.keepIDTokens = true
+			f.service.keepGatewayTokens = true
 			var logs bytes.Buffer
 			f.service.logger = slog.New(slog.NewTextHandler(&logs, nil))
 			if _, err := signIn(t, f); !errors.Is(err, ErrUnusableClaims) {
@@ -63,18 +63,18 @@ func TestSignInRefusesAnUnusableIDTokenWhenKeepingIt(t *testing.T) {
 			if f.handoffs.tokenHash != nil {
 				t.Fatal("a handoff was created")
 			}
-			if strings.Contains(logs.String(), "raw-id-token") {
-				t.Fatal("the ID token reached the logs")
+			if strings.Contains(logs.String(), "raw-access-token") {
+				t.Fatal("the access token reached the logs")
 			}
 		})
 	}
 }
 
-func TestIDTokenNeverReachesLogs(t *testing.T) {
+func TestGatewayTokenNeverReachesLogs(t *testing.T) {
 	var logs bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&logs, nil))
-	logger.Info("identity", "identity", domain.Identity{ID: testUser, GatewayToken: "raw-id-token"}, "token", domain.IDToken{Raw: "raw-id-token", ExpiresAt: testNow})
-	if strings.Contains(logs.String(), "raw-id-token") || !strings.Contains(logs.String(), testUser) {
+	logger.Info("identity", "identity", domain.Identity{ID: testUser, GatewayToken: "raw-access-token"}, "token", domain.GatewayToken{Raw: "raw-access-token", ExpiresAt: testNow})
+	if strings.Contains(logs.String(), "raw-access-token") || !strings.Contains(logs.String(), testUser) {
 		t.Fatalf("logs = %s", logs.String())
 	}
 }

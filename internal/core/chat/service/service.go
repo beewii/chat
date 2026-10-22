@@ -50,12 +50,14 @@ type Options struct {
 	MaxDocumentTextBytes int
 	// Logger records gateway failures; message content is never logged.
 	Logger *slog.Logger
-	// Gateways, when set, selects id_token mode: each tenant reaches the
-	// gateway the control plane configured for it with the member's ID
-	// token. Nil reaches the gateway configured for the whole application.
-	Gateways driven.GatewayDirectory
-	// Quotas reads the member's own budget. It needs id_token mode, where the
-	// gateway knows the member; nil reports no budget.
+	// Gateways, when set, selects delegated mode: each tenant reaches the
+	// gateway through the binding the control plane wrote for it, with a
+	// token Credentials derives from the member's session. Nil reaches the
+	// gateway configured for the whole application.
+	Gateways    driven.GatewayDirectory
+	Credentials driven.GatewayCredentials
+	// Quotas reads the member's own budget. It needs delegated mode, where
+	// the gateway knows the member; nil reports no budget.
 	Quotas driven.QuotaReader
 }
 
@@ -147,9 +149,10 @@ func (s *Service) releaseLocked(owner domain.Owner) {
 }
 
 // access returns how a member of tenantID reaches the gateway with their
-// gatewayToken. In id_token mode it fails with domain.ErrGatewayNotConfigured
-// when the tenant has no active gateway, and with domain.ErrGatewayRejected
-// when the session holds no token, which a new sign-in fixes.
+// session's gatewayToken. In delegated mode it fails with
+// domain.ErrGatewayNotConfigured when the tenant has no active binding, and
+// with domain.ErrGatewayRejected when the session holds no token for the
+// binding's audience, which a new sign-in fixes.
 func (s *Service) access(ctx context.Context, tenantID, gatewayToken string) (domain.GatewayAccess, error) {
 	if s.options.Gateways == nil {
 		return domain.GatewayAccess{}, nil
@@ -162,13 +165,17 @@ func (s *Service) access(ctx context.Context, tenantID, gatewayToken string) (do
 		return domain.GatewayAccess{}, domain.ErrGatewayNotConfigured
 	}
 	if gatewayToken == "" {
-		return domain.GatewayAccess{}, fmt.Errorf("%w: session holds no ID token", domain.ErrGatewayRejected)
+		return domain.GatewayAccess{}, fmt.Errorf("%w: session holds no gateway token", domain.ErrGatewayRejected)
 	}
-	return domain.GatewayAccess{BaseURL: gateway.BaseURL, Host: gateway.Host, Token: gatewayToken}, nil
+	token, err := s.options.Credentials.Token(ctx, gatewayToken, gateway.Audience)
+	if err != nil {
+		return domain.GatewayAccess{}, fmt.Errorf("gateway credential: %w", err)
+	}
+	return domain.GatewayAccess{BaseURL: gateway.Endpoint, Token: token}, nil
 }
 
 // ModelChoice lists the models of the gateway of tenantID, reached with the
-// member's gatewayToken in id_token mode, and preselects the configured
+// member's gatewayToken in delegated mode, and preselects the configured
 // default when it is available, otherwise the first listed model.
 func (s *Service) ModelChoice(ctx context.Context, tenantID, gatewayToken string) (domain.ModelChoice, error) {
 	models, err := s.listModels(ctx, tenantID, gatewayToken)
@@ -195,7 +202,7 @@ func (s *Service) listModels(ctx context.Context, tenantID, gatewayToken string)
 
 // Quota reads the budget of the owner's member inside the owner's
 // organization, reached with the member's gatewayToken. It fails with
-// domain.ErrQuotaUnavailable outside id_token mode or when the gateway does
+// domain.ErrQuotaUnavailable outside delegated mode or when the gateway does
 // not report it.
 func (s *Service) Quota(ctx context.Context, owner domain.Owner, gatewayToken string) (domain.Quota, error) {
 	if s.options.Quotas == nil || s.options.Gateways == nil {

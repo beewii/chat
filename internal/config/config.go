@@ -7,6 +7,7 @@ import (
 	"net/mail"
 	"net/netip"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -112,11 +113,13 @@ type Config struct {
 	SourceURL           string `env:"SOURCE_URL" envDefault:"https://github.com/beewii/chat"`
 
 	// XoloAuth selects the gateway credential: api_token, the static
-	// XoloAPIToken, which enables the chat when set, or id_token, the
-	// signed-in member's ID token sent to the gateway the control plane
-	// provisioned for each tenant.
+	// XoloAPIToken, which enables the chat when set, or delegated, the
+	// signed-in member's access token issued for the gateway's audience, sent
+	// to the endpoint of the tenant's XoloService binding, which the control
+	// plane writes.
 	XoloBaseURL               string        `env:"XOLO_BASE_URL" envDefault:""`
 	XoloAuth                  string        `env:"XOLO_AUTH" envDefault:"api_token"`
+	XoloService               string        `env:"XOLO_SERVICE" envDefault:"xolo"`
 	XoloAPIToken              string        `env:"XOLO_API_TOKEN" envDefault:""`
 	XoloDefaultModel          string        `env:"XOLO_DEFAULT_MODEL" envDefault:""`
 	XoloResponseHeaderTimeout time.Duration `env:"XOLO_RESPONSE_HEADER_TIMEOUT" envDefault:"30s"`
@@ -130,17 +133,18 @@ type Config struct {
 const (
 	// XoloAuthAPIToken authenticates the chat to Xolo with one static token.
 	XoloAuthAPIToken = "api_token"
-	// XoloAuthIDToken sends each member's ID token to their tenant's gateway.
-	XoloAuthIDToken = "id_token"
+	// XoloAuthDelegated sends each member's access token to the gateway
+	// their tenant's service binding names.
+	XoloAuthDelegated = "delegated"
 )
 
 // ChatEnabled reports whether a Xolo gateway is configured: a static API
-// token, or id_token mode, where each tenant's gateway is provisioned.
-func (c Config) ChatEnabled() bool { return c.XoloAPIToken != "" || c.GatewayIDToken() }
+// token, or delegated mode, where each tenant's binding is provisioned.
+func (c Config) ChatEnabled() bool { return c.XoloAPIToken != "" || c.GatewayDelegated() }
 
-// GatewayIDToken reports whether the chat sends the member's ID token to the
-// tenant's gateway.
-func (c Config) GatewayIDToken() bool { return c.XoloAuth == XoloAuthIDToken }
+// GatewayDelegated reports whether the chat sends the member's access token
+// to the endpoint of the tenant's service binding.
+func (c Config) GatewayDelegated() bool { return c.XoloAuth == XoloAuthDelegated }
 
 // AuthRedirectURL is derived from BaseURL rather than configured, so the
 // redirect URI registered at the provider can never drift from the public URL
@@ -457,25 +461,28 @@ func (c Config) Validate() error {
 
 // validateChat checks the gateway settings. The base URL is required once a
 // token enables the chat, and production reaches the gateway over HTTPS only.
-// id_token mode takes every gateway from provisioning and every token from
-// the generic OIDC provider, the only one that issues the token the gateway
-// trusts.
+// delegated mode takes every gateway endpoint from provisioning and every
+// token from the generic OIDC provider, the only one that issues the token
+// the gateway trusts.
 func (c Config) validateChat() []error {
 	var errs []error
 	switch c.XoloAuth {
 	case XoloAuthAPIToken:
-	case XoloAuthIDToken:
+	case XoloAuthDelegated:
 		if c.XoloAPIToken != "" || c.XoloBaseURL != "" {
-			errs = append(errs, errors.New("chat gateway id_token authentication requires an empty API token and base URL: each tenant's gateway is provisioned"))
+			errs = append(errs, errors.New("chat gateway delegated authentication requires an empty API token and base URL: each tenant's binding is provisioned"))
 		}
 		if !c.OIDCEnabled() || c.GitHubEnabled() || c.GoogleEnabled() {
-			errs = append(errs, errors.New("chat gateway id_token authentication requires the generic OIDC provider as the only identity provider"))
+			errs = append(errs, errors.New("chat gateway delegated authentication requires the generic OIDC provider as the only identity provider"))
 		}
 		if c.Standalone() {
-			errs = append(errs, errors.New("chat gateway id_token authentication requires the managed deployment mode, where the control plane provisions each tenant's gateway"))
+			errs = append(errs, errors.New("chat gateway delegated authentication requires the managed deployment mode, where the control plane provisions each tenant's binding"))
 		}
 	default:
-		errs = append(errs, fmt.Errorf("chat gateway authentication must be %q or %q", XoloAuthAPIToken, XoloAuthIDToken))
+		errs = append(errs, fmt.Errorf("chat gateway authentication must be %q or %q", XoloAuthAPIToken, XoloAuthDelegated))
+	}
+	if !xoloServicePattern.MatchString(c.XoloService) {
+		errs = append(errs, errors.New("chat gateway service must be an application ID: a lowercase letter followed by at most 15 lowercase letters or digits"))
 	}
 	if strings.ContainsFunc(c.XoloAPIToken, invalidTokenRune) {
 		errs = append(errs, errors.New("chat gateway API token must be empty or contain no whitespace or control characters"))
@@ -508,6 +515,9 @@ func (c Config) validateChat() []error {
 	}
 	return errs
 }
+
+// xoloServicePattern matches an App Covenant application ID.
+var xoloServicePattern = regexp.MustCompile(`^[a-z][a-z0-9]{0,15}$`)
 
 func invalidTokenRune(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }
 

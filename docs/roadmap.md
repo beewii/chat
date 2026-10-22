@@ -41,9 +41,10 @@ README and `doc.go` updated with any structural change, and `make verify`.
   OpenAI-compatible API (`GET /models`, streamed `POST /chat/completions`,
   `GET /quota`).
 - D2 Xolo authentication: `api_token` (one static token, standalone) or
-  `id_token` (the member's ID token sent to the tenant's gateway, provisioned
-  by the console as the `gateway` resource). In `id_token` mode the raw ID
-  token is stored with the session and the session ends with the token.
+  `delegated` (the member's access token, issued for Xolo's audience, sent to
+  the endpoint of the tenant's App Covenant service binding, written by the
+  console). In `delegated` mode the access token is stored with the session
+  and the session ends with the token.
 - D3 Pseudonymization: Xolo pseudonymizes what it receives and restores values
   in its replies. The chat only previews it with go-anon and never sends
   pseudonymized text.
@@ -350,6 +351,19 @@ provisioned, with the member's ID token, and a member sees their own budget.
   from the account menu, rather than a panel; a reply refused by the gateway
   now asks to sign in again in both modes. The migration rollback refuses
   while gateways exist.
+- Later change (console `docs/gateway.md`): the `gateway` resource became the
+  App Covenant `service_binding` extension
+  (`/v1/tenants/{tid}/service-bindings/{serviceID}`: `endpoint`, `audience`,
+  `status`; event `service_binding.updated.v1`), several bindings per tenant,
+  read through `CHAT_XOLO_SERVICE`; the chat calls the endpoint directly,
+  without a `Host` override. `CHAT_XOLO_AUTH=id_token` became `delegated`:
+  the session keeps the access token the provider issued for the binding's
+  audience (with Dex, cross-client trust), checked by the
+  `GatewayCredentials` port before each call, instead of the ID token, and a
+  sign-in accepts an ID token that also names a trusted peer when `chat` is
+  its authorized party. Migration `000022_tenant_service_bindings` replaces
+  `tenant_gateways`, refusing while any exists, and renames the session token
+  columns to `gateway_token`.
 
 ## Slice 10: retention and export (1.5 days)
 
@@ -411,9 +425,9 @@ implementation order.
 ## Deviations from repository rules (to document when implemented)
 
 1. UI copy is French (D6). Documented in `AGENTS.md` (slice 0).
-2. The raw ID token is stored with the session in `id_token` mode (D2).
-   Documented in `docs/authentication.md` and `internal/core/auth/doc.go`
-   (slice 9).
+2. The access token issued for the gateway is stored with the session in
+   `delegated` mode (D2). Documented in `docs/authentication.md` and
+   `internal/core/auth/doc.go` (slice 9).
 3. go-anon is a GPL-3.0 dependency, and its models (about 72 MB) are in the
    image (D8). Documented in `README.md` (slice 8).
 4. `CHAT_BRAND_*` variables name files read at startup. Documented in

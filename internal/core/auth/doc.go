@@ -1,13 +1,13 @@
 // Package auth is the bounded context for global provider principals,
 // tenant-scoped accounts, browser handoffs, and hostname-bound sessions.
 //
-// The context owns no credentials. It never sees a password or an access
-// token: driven identity provider adapters verify upstream data and hand the
-// core a domain.Claims value. Only with KeepIDTokens, for the chat gateway's
-// ID-token relay, it carries the claims' raw ID token through the handoff
-// into the session, which then ends no later than the token, and refuses a
-// sign-in without a token outliving the handoff. Identity.GatewayToken
-// exposes it; Identity and IDToken redact it from structured logs. A provider subject identifies one
+// The context owns no credentials. It never sees a password: driven identity
+// provider adapters verify upstream data and hand the core a domain.Claims
+// value. Only with KeepGatewayTokens, for the chat's delegated gateway access,
+// it carries the claims' access token through the handoff into the session,
+// which then ends no later than the token, and refuses a sign-in without a
+// token outliving the handoff. Identity.GatewayToken exposes it; Identity and
+// GatewayToken redact it from structured logs. A provider subject identifies one
 // global principal; a verified email may link that principal to matching
 // pre-provisioned tenant accounts. Callbacks on the configured base origin
 // always issue a short-lived browser-bound handoff, including when that origin

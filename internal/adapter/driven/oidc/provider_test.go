@@ -240,8 +240,8 @@ func TestExchangeReturnsVerifiedClaims(t *testing.T) {
 	if len(claims.PlatformPermissions) != 2 || claims.PlatformPermissions[1] != "admin:platform" {
 		t.Fatalf("platform permissions=%v", claims.PlatformPermissions)
 	}
-	if strings.Count(claims.IDToken.Raw, ".") != 2 || time.Until(claims.IDToken.ExpiresAt) < 59*time.Minute || time.Until(claims.IDToken.ExpiresAt) > time.Hour {
-		t.Errorf("ID token = %d bytes, expires at %v", len(claims.IDToken.Raw), claims.IDToken.ExpiresAt)
+	if claims.GatewayToken.Raw != "an-access-token" || time.Until(claims.GatewayToken.ExpiresAt) < 59*time.Minute || time.Until(claims.GatewayToken.ExpiresAt) > time.Hour {
+		t.Errorf("gateway token = %d bytes, expires at %v", len(claims.GatewayToken.Raw), claims.GatewayToken.ExpiresAt)
 	}
 	if got := fake.seenForm.Get("code_verifier"); got != "the-verifier" {
 		t.Errorf("code_verifier = %q, want the-verifier", got)
@@ -269,9 +269,21 @@ func TestExchangeRejectsInvalidTokens(t *testing.T) {
 			mutate: func(_ *testing.T, f *fakeIdentityProvider) { f.claims["aud"] = "another-client" },
 		},
 		{
-			name: "multiple audiences",
+			name: "multiple audiences without an authorized party",
 			mutate: func(_ *testing.T, f *fakeIdentityProvider) {
 				f.claims["aud"] = []string{testClientID, "another-client"}
+			},
+		},
+		{
+			name: "multiple audiences authorized for another client",
+			mutate: func(_ *testing.T, f *fakeIdentityProvider) {
+				f.claims["aud"], f.claims["azp"] = []string{testClientID, "another-client"}, "another-client"
+			},
+		},
+		{
+			name: "authorized party without this client as audience",
+			mutate: func(_ *testing.T, f *fakeIdentityProvider) {
+				f.claims["aud"], f.claims["azp"] = []string{"xolo", "another-client"}, testClientID
 			},
 		},
 		{
@@ -308,6 +320,19 @@ func TestExchangeRejectsInvalidTokens(t *testing.T) {
 				t.Fatal("Exchange() error = nil, want the token to be rejected")
 			}
 		})
+	}
+}
+
+// A token issued for this client and a trusted peer, such as Dex's
+// cross-client audience scope gives, signs in when this client is its
+// authorized party.
+func TestExchangeAcceptsATrustedPeerAudience(t *testing.T) {
+	fake := newFakeIdentityProvider(t)
+	provider := newProvider(t, fake)
+	fake.claims["aud"], fake.claims["azp"] = []string{"xolo", testClientID}, testClientID
+	claims, err := provider.Exchange(context.Background(), "the-code", "the-verifier", "the-nonce")
+	if err != nil || claims.Subject != testSubject || claims.GatewayToken.Raw != "an-access-token" {
+		t.Fatalf("Exchange() = %+v, %v", claims, err)
 	}
 }
 

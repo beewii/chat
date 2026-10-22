@@ -29,8 +29,8 @@ type replyKey struct {
 // generated so far, then each new fragment, until the final state.
 type activeReply struct {
 	key replyKey
-	// gatewayToken is the ID token of the member who started the generation,
-	// empty outside id_token mode.
+	// gatewayToken is the session token of the member who started the
+	// generation, empty outside delegated mode.
 	gatewayToken string
 	ctx          context.Context
 	stop         context.CancelCauseFunc

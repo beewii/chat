@@ -927,8 +927,8 @@ func countUsersForTenant(ctx context.Context, db *sql.DB, tenantID string, count
 
 func cleanupTenantData(db *sql.DB) {
 	for _, statement := range []string{`DELETE FROM chat_messages`, `DELETE FROM chat_conversations`, `DELETE FROM team_memberships`, `DELETE FROM teams`, `DELETE FROM resource_deletions`, `DELETE FROM resource_purge_events`, `DELETE FROM tenancy_events`, `DELETE FROM session_handoffs`, `DELETE FROM auth_requests`, `DELETE FROM sessions`, `DELETE FROM organization_memberships`, `DELETE FROM organizations`, `DELETE FROM users`, `DELETE FROM external_identities`, `DELETE FROM principals`, `DELETE FROM tenant_domains`,
-		// The owner is NOBYPASSRLS: forced row security would hide every gateway.
-		`ALTER TABLE tenant_gateways NO FORCE ROW LEVEL SECURITY`, `DELETE FROM tenant_gateways`, `ALTER TABLE tenant_gateways FORCE ROW LEVEL SECURITY`,
+		// The owner is NOBYPASSRLS: forced row security would hide every binding.
+		`ALTER TABLE tenant_service_bindings NO FORCE ROW LEVEL SECURITY`, `DELETE FROM tenant_service_bindings`, `ALTER TABLE tenant_service_bindings FORCE ROW LEVEL SECURITY`,
 		`DELETE FROM tenants`} {
 		_, _ = db.Exec(statement)
 	}
