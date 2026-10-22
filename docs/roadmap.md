@@ -1,6 +1,7 @@
 # Roadmap: the production chat by functional slice
 
-Status: plan, 2026-10-20. Slices 0 to 4 are implemented.
+Status: plan, 2026-10-20. Slices 0 to 7 are implemented; slice 9 comes before
+slice 8.
 
 This plan brings the chat capabilities of [Vision](vision.md) into this
 repository. `../demo/chat-demo` (`internal/core/chat/doc.go`,
@@ -317,7 +318,7 @@ member.
 - Models baked into the image under `/usr/share/chat/models`.
 - Configuration: `CHAT_PSEUDONYMIZATION_ENABLED` (`true`),
   `CHAT_PSEUDONYMIZATION_MODELS_DIR` (`.models`).
-- Migration `000021_chat_message_review`: `review` status, preview texts and
+- Migration `000022_chat_message_review`: `review` status, preview texts and
   replacement counts on messages and attachments.
 - Check: held, confirmed, withdrawn, edited and engine-error paths; `make
   docker-build`.
@@ -334,10 +335,12 @@ provisioned, with the member's ID token, and a member sees their own budget.
 - `GatewayDirectory` port; `CHAT_XOLO_AUTH=id_token`; the tenant host sent as
   `Host`; a tenant without an active gateway gets an explained failure.
 - `/o/{slug}/chat/usage` from `GET /quota`, in `id_token` mode only.
-- Migration `000022_tenant_gateways`: one gateway per tenant, purge hook, and
+- Migration `000021_tenant_gateways`: one gateway per tenant, purge hook, and
   the ID token with its expiry on handoffs and sessions.
 - Check: provisioning tests for the resource, session end at token expiry,
   `make test-contract` with the `chat-v1` profile.
+- Differences from the plan: implemented before slice 8, so its migration
+  takes number `000021`.
 
 ## Slice 10: retention and export (1.5 days)
 
@@ -381,6 +384,9 @@ explains a Xolo outage.
 | 9 Managed gateway and member budget | 3 | 2.5 |
 | 10 Retention and export | 3 | 1.5 |
 | 11 Contract and resilience | 9 | 1 |
+
+Slice 9 is implemented before slice 8. Migrations are numbered in
+implementation order.
 
 ## Later
 
