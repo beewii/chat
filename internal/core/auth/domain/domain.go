@@ -4,6 +4,7 @@ package domain
 
 import (
 	"errors"
+	"log/slog"
 	"strings"
 	"time"
 )
@@ -65,7 +66,23 @@ type Identity struct {
 	DisplayName  string
 	TenantRole   string
 	PlatformRole string
+	// GatewayToken is the raw ID token the session keeps in id_token mode,
+	// empty otherwise. It is a credential: never render or log it.
+	GatewayToken string
 }
+
+// LogValue keeps the gateway token out of structured logs.
+func (i Identity) LogValue() slog.Value {
+	return slog.GroupValue(slog.String("principal_id", i.PrincipalID), slog.String("id", i.ID), slog.String("tenant_id", i.TenantID))
+}
+
+// IDToken is a provider's raw ID token and its expiry. It is a credential.
+type IDToken struct {
+	Raw       string
+	ExpiresAt time.Time
+}
+
+func (IDToken) LogValue() slog.Value { return slog.StringValue("[redacted]") }
 
 type Provider struct {
 	ID   string
@@ -79,6 +96,8 @@ type Claims struct {
 	EmailVerified       bool
 	DisplayName         string
 	PlatformPermissions []string
+	// IDToken is set by OIDC providers; OAuth providers leave it empty.
+	IDToken IDToken
 }
 
 type AuthRequest struct {

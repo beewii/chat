@@ -541,7 +541,8 @@ func TestChatDefaultsAndBounds(t *testing.T) {
 		"base URL credentials":   {"XOLO_BASE_URL": "https://user:pass@xolo.example/api/v1"},
 		"base URL query":         {"XOLO_BASE_URL": "https://xolo.example/api/v1?debug=1"},
 		"token with space":       {"XOLO_API_TOKEN": "to ken"},
-		"auth mode":              {"XOLO_AUTH": "id_token"},
+		"auth mode":              {"XOLO_AUTH": "oauth"},
+		"id_token with a token":  {"XOLO_AUTH": "id_token"},
 		"default model too long": {"XOLO_DEFAULT_MODEL": strings.Repeat("m", 201)},
 		"default model space":    {"XOLO_DEFAULT_MODEL": "acme/a b"},
 		"header timeout short":   {"XOLO_RESPONSE_HEADER_TIMEOUT": "999ms"},
@@ -568,5 +569,44 @@ func TestChatDefaultsAndBounds(t *testing.T) {
 	production.XoloAPIToken, production.XoloBaseURL = "token", "http://xolo.example/api/v1"
 	if err := production.Validate(); err == nil || !strings.Contains(err.Error(), "production chat gateway base URL must use https") {
 		t.Fatalf("production http gateway error = %v", err)
+	}
+}
+
+func TestGatewayIDTokenMode(t *testing.T) {
+	clearAuthEnvironment(t)
+	t.Setenv(Prefix+"DEPLOYMENT_MODE", "managed")
+	t.Setenv(Prefix+"PROVISIONING_HTTP_ADDRESS", ":8443")
+	t.Setenv(Prefix+"PROVISIONING_TLS_CERT_FILE", "/secrets/server.crt")
+	t.Setenv(Prefix+"PROVISIONING_TLS_KEY_FILE", "/secrets/server.key")
+	t.Setenv(Prefix+"PROVISIONING_CLIENT_CA_FILE", "/secrets/ca.crt")
+	t.Setenv(Prefix+"PROVISIONING_ALLOWED_CLIENT_URI_SANS", "spiffe://control.example/provisioner")
+	t.Setenv(Prefix+"AUTH_OIDC_ISSUER_URL", "https://idp.example.com")
+	t.Setenv(Prefix+"AUTH_OIDC_CLIENT_ID", "oidc-id")
+	t.Setenv(Prefix+"AUTH_OIDC_CLIENT_SECRET", "oidc-secret")
+	t.Setenv(Prefix+"XOLO_AUTH", "id_token")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.ChatEnabled() || !cfg.GatewayIDToken() {
+		t.Fatalf("id_token mode does not enable the chat: %+v", cfg)
+	}
+
+	for name, values := range map[string]map[string]string{
+		"API token":       {"XOLO_API_TOKEN": "token"},
+		"base URL":        {"XOLO_BASE_URL": "https://xolo.example/api/v1"},
+		"no generic OIDC": {"AUTH_OIDC_ISSUER_URL": "", "AUTH_OIDC_CLIENT_ID": "", "AUTH_OIDC_CLIENT_SECRET": ""},
+		"GitHub too":      {"AUTH_GITHUB_CLIENT_ID": "github-id", "AUTH_GITHUB_CLIENT_SECRET": "github-secret"},
+		"Google too":      {"AUTH_GOOGLE_CLIENT_ID": "google-id", "AUTH_GOOGLE_CLIENT_SECRET": "google-secret"},
+		"standalone":      {"DEPLOYMENT_MODE": "standalone"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			for key, value := range values {
+				t.Setenv(Prefix+key, value)
+			}
+			if _, err := Load(); err == nil || !strings.Contains(err.Error(), "id_token") {
+				t.Fatalf("Load() error = %v, want an id_token refusal", err)
+			}
+		})
 	}
 }

@@ -240,6 +240,9 @@ func TestExchangeReturnsVerifiedClaims(t *testing.T) {
 	if len(claims.PlatformPermissions) != 2 || claims.PlatformPermissions[1] != "admin:platform" {
 		t.Fatalf("platform permissions=%v", claims.PlatformPermissions)
 	}
+	if strings.Count(claims.IDToken.Raw, ".") != 2 || time.Until(claims.IDToken.ExpiresAt) < 59*time.Minute || time.Until(claims.IDToken.ExpiresAt) > time.Hour {
+		t.Errorf("ID token = %d bytes, expires at %v", len(claims.IDToken.Raw), claims.IDToken.ExpiresAt)
+	}
 	if got := fake.seenForm.Get("code_verifier"); got != "the-verifier" {
 		t.Errorf("code_verifier = %q, want the-verifier", got)
 	}

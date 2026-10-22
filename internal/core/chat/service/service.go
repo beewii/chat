@@ -50,6 +50,13 @@ type Options struct {
 	MaxDocumentTextBytes int
 	// Logger records gateway failures; message content is never logged.
 	Logger *slog.Logger
+	// Gateways, when set, selects id_token mode: each tenant reaches the
+	// gateway the control plane configured for it with the member's ID
+	// token. Nil reaches the gateway configured for the whole application.
+	Gateways driven.GatewayDirectory
+	// Quotas reads the member's own budget. It needs id_token mode, where the
+	// gateway knows the member; nil reports no budget.
+	Quotas driven.QuotaReader
 }
 
 type Service struct {
@@ -139,10 +146,32 @@ func (s *Service) releaseLocked(owner domain.Owner) {
 	}
 }
 
-// ModelChoice lists the gateway models and preselects the configured default
-// when it is available, otherwise the first listed model.
-func (s *Service) ModelChoice(ctx context.Context) (domain.ModelChoice, error) {
-	models, err := s.catalog.ListModels(ctx)
+// access returns how a member of tenantID reaches the gateway with their
+// gatewayToken. In id_token mode it fails with domain.ErrGatewayNotConfigured
+// when the tenant has no active gateway, and with domain.ErrGatewayRejected
+// when the session holds no token, which a new sign-in fixes.
+func (s *Service) access(ctx context.Context, tenantID, gatewayToken string) (domain.GatewayAccess, error) {
+	if s.options.Gateways == nil {
+		return domain.GatewayAccess{}, nil
+	}
+	gateway, err := s.options.Gateways.TenantGateway(ctx, tenantID)
+	if err != nil {
+		return domain.GatewayAccess{}, fmt.Errorf("read tenant gateway: %w", err)
+	}
+	if !gateway.Active {
+		return domain.GatewayAccess{}, domain.ErrGatewayNotConfigured
+	}
+	if gatewayToken == "" {
+		return domain.GatewayAccess{}, fmt.Errorf("%w: session holds no ID token", domain.ErrGatewayRejected)
+	}
+	return domain.GatewayAccess{BaseURL: gateway.BaseURL, Host: gateway.Host, Token: gatewayToken}, nil
+}
+
+// ModelChoice lists the models of the gateway of tenantID, reached with the
+// member's gatewayToken in id_token mode, and preselects the configured
+// default when it is available, otherwise the first listed model.
+func (s *Service) ModelChoice(ctx context.Context, tenantID, gatewayToken string) (domain.ModelChoice, error) {
+	models, err := s.listModels(ctx, tenantID, gatewayToken)
 	if err != nil {
 		return domain.ModelChoice{}, fmt.Errorf("list chat models: %w", err)
 	}
@@ -154,6 +183,33 @@ func (s *Service) ModelChoice(ctx context.Context) (domain.ModelChoice, error) {
 		choice.Selected = s.options.DefaultModel
 	}
 	return choice, nil
+}
+
+func (s *Service) listModels(ctx context.Context, tenantID, gatewayToken string) ([]domain.Model, error) {
+	access, err := s.access(ctx, tenantID, gatewayToken)
+	if err != nil {
+		return nil, err
+	}
+	return s.catalog.ListModels(ctx, access)
+}
+
+// Quota reads the budget of the owner's member inside the owner's
+// organization, reached with the member's gatewayToken. It fails with
+// domain.ErrQuotaUnavailable outside id_token mode or when the gateway does
+// not report it.
+func (s *Service) Quota(ctx context.Context, owner domain.Owner, gatewayToken string) (domain.Quota, error) {
+	if s.options.Quotas == nil || s.options.Gateways == nil {
+		return domain.Quota{}, domain.ErrQuotaUnavailable
+	}
+	access, err := s.access(ctx, owner.TenantID, gatewayToken)
+	if err != nil {
+		return domain.Quota{}, err
+	}
+	quota, err := s.options.Quotas.Quota(ctx, access, owner.OrganizationID)
+	if err != nil {
+		return domain.Quota{}, fmt.Errorf("read member quota: %w", err)
+	}
+	return quota, nil
 }
 
 func (s *Service) ListConversations(ctx context.Context, owner domain.Owner) ([]domain.Conversation, error) {
@@ -222,8 +278,9 @@ func (s *Service) Conversation(ctx context.Context, owner domain.Owner, conversa
 }
 
 // StartConversation stores the first message, with a model the gateway
-// offers, and a pending reply, which it returns while the reply generates.
-func (s *Service) StartConversation(ctx context.Context, owner domain.Owner, model, content string, uploads []domain.Upload) (domain.Conversation, domain.Message, error) {
+// offers, and a pending reply, which it returns while the reply generates
+// with the member's gatewayToken.
+func (s *Service) StartConversation(ctx context.Context, owner domain.Owner, gatewayToken, model, content string, uploads []domain.Upload) (domain.Conversation, domain.Message, error) {
 	content, err := domain.NormalizeMessage(content, s.options.MaxMessageBytes)
 	if err != nil {
 		return domain.Conversation{}, domain.Message{}, err
@@ -232,7 +289,7 @@ func (s *Service) StartConversation(ctx context.Context, owner domain.Owner, mod
 	if err != nil {
 		return domain.Conversation{}, domain.Message{}, err
 	}
-	models, err := s.catalog.ListModels(ctx)
+	models, err := s.listModels(ctx, owner.TenantID, gatewayToken)
 	if err != nil {
 		return domain.Conversation{}, domain.Message{}, fmt.Errorf("list chat models: %w", err)
 	}
@@ -247,7 +304,7 @@ func (s *Service) StartConversation(ctx context.Context, owner domain.Owner, mod
 		s.release(owner)
 		return domain.Conversation{}, domain.Message{}, fmt.Errorf("create conversation: %w", err)
 	}
-	s.start(owner, conversation.ID, reply.ID, true)
+	s.start(owner, gatewayToken, conversation.ID, reply.ID, true)
 	return conversation, reply, nil
 }
 
@@ -283,9 +340,9 @@ func (s *Service) extract(ctx context.Context, uploads []domain.Upload) ([]domai
 }
 
 // SendMessage stores a member message and a pending reply, which it returns
-// while the reply generates. It is refused while the previous reply is
-// pending.
-func (s *Service) SendMessage(ctx context.Context, owner domain.Owner, conversationID, content string, uploads []domain.Upload) (domain.Message, error) {
+// while the reply generates with the member's gatewayToken. It is refused
+// while the previous reply is pending.
+func (s *Service) SendMessage(ctx context.Context, owner domain.Owner, gatewayToken, conversationID, content string, uploads []domain.Upload) (domain.Message, error) {
 	content, err := domain.NormalizeMessage(content, s.options.MaxMessageBytes)
 	if err != nil {
 		return domain.Message{}, err
@@ -302,14 +359,14 @@ func (s *Service) SendMessage(ctx context.Context, owner domain.Owner, conversat
 		s.release(owner)
 		return domain.Message{}, fmt.Errorf("submit message: %w", err)
 	}
-	s.start(owner, conversationID, reply.ID, true)
+	s.start(owner, gatewayToken, conversationID, reply.ID, true)
 	return reply, nil
 }
 
 // RegenerateReply replaces the latest finished reply with a new one, which
 // it returns while it generates for the same history. It fails with domain.ErrNotLatestReply or
 // domain.ErrReplyInProgress.
-func (s *Service) RegenerateReply(ctx context.Context, owner domain.Owner, conversationID string, replyID int64) (domain.Message, error) {
+func (s *Service) RegenerateReply(ctx context.Context, owner domain.Owner, gatewayToken, conversationID string, replyID int64) (domain.Message, error) {
 	if err := s.reserve(owner); err != nil {
 		return domain.Message{}, err
 	}
@@ -318,14 +375,14 @@ func (s *Service) RegenerateReply(ctx context.Context, owner domain.Owner, conve
 		s.release(owner)
 		return domain.Message{}, fmt.Errorf("regenerate reply: %w", err)
 	}
-	s.start(owner, conversationID, reply.ID, true)
+	s.start(owner, gatewayToken, conversationID, reply.ID, true)
 	return reply, nil
 }
 
 // ResumeReply generates a pending reply whose generation vanished, such as
 // after a restart. A reply generating here or elsewhere is left to finish,
 // and a finished one is left as is.
-func (s *Service) ResumeReply(ctx context.Context, owner domain.Owner, conversationID string, replyID int64) error {
+func (s *Service) ResumeReply(ctx context.Context, owner domain.Owner, gatewayToken, conversationID string, replyID int64) error {
 	_, messages, err := s.store.Conversation(ctx, owner, conversationID)
 	if err != nil {
 		return fmt.Errorf("read conversation: %w", err)
@@ -340,7 +397,7 @@ func (s *Service) ResumeReply(ctx context.Context, owner domain.Owner, conversat
 	if err := s.reserve(owner); err != nil {
 		return err
 	}
-	s.start(owner, conversationID, replyID, true)
+	s.start(owner, gatewayToken, conversationID, replyID, true)
 	return nil
 }
 

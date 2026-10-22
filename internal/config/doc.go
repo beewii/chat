@@ -30,9 +30,12 @@
 // characters; brand file paths follow the WebhookCAFile rule. The HTTP adapter
 // reads and validates the files when the server starts. SourceURL must be
 // https.
-// A non-empty XoloAPIToken enables the chat (ChatEnabled); XoloBaseURL is
-// then required, absolute, without credentials, query or fragment, and https
-// in production. XoloAuth accepts api_token only. The default model is
+// XoloAuth is api_token (default) or id_token. With api_token, a non-empty
+// XoloAPIToken enables the chat (ChatEnabled); XoloBaseURL is then required,
+// absolute, without credentials, query or fragment, and https in production.
+// id_token enables the chat with each tenant's provisioned gateway
+// (GatewayIDToken): it requires an empty token and base URL, the generic OIDC
+// provider as the only identity provider and the managed mode. The default model is
 // optional, the response header timeout is one second to five minutes,
 // MaxMessageBytes is 1024 to 65536, MaxAttachmentBytes 64 KiB to 50 MiB and
 // MaxDocumentTextBytes 4 KiB to 1 MiB, the bound of the stored text.

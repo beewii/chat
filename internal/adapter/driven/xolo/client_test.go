@@ -34,7 +34,7 @@ func TestListModelsSendsTokenAndKeepsChatModels(t *testing.T) {
 	}))
 	defer server.Close()
 
-	models, err := New(server.URL+"/api/v1/", testToken, server.Client(), time.Second).ListModels(context.Background())
+	models, err := New(server.URL+"/api/v1/", testToken, server.Client(), time.Second).ListModels(context.Background(), domain.GatewayAccess{})
 	if err != nil {
 		t.Fatalf("ListModels() error = %v", err)
 	}
@@ -76,7 +76,7 @@ func TestListModelsMapsFailures(t *testing.T) {
 			client := server.Client()
 			client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 
-			_, err := New(server.URL, testToken, client, time.Second).ListModels(context.Background())
+			_, err := New(server.URL, testToken, client, time.Second).ListModels(context.Background(), domain.GatewayAccess{})
 			if !errors.Is(err, tt.want) {
 				t.Fatalf("ListModels() error = %v, want %v", err, tt.want)
 			}
@@ -95,7 +95,7 @@ func TestListModelsTimesOutWaitingForHeaders(t *testing.T) {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.ResponseHeaderTimeout = 50 * time.Millisecond
 
-	_, err := New(server.URL, testToken, &http.Client{Transport: transport}, time.Second).ListModels(context.Background())
+	_, err := New(server.URL, testToken, &http.Client{Transport: transport}, time.Second).ListModels(context.Background(), domain.GatewayAccess{})
 	if !errors.Is(err, domain.ErrGatewayUnavailable) {
 		t.Fatalf("ListModels() error = %v, want ErrGatewayUnavailable", err)
 	}
@@ -106,7 +106,7 @@ func TestListModelsUnreachableGateway(t *testing.T) {
 	url := server.URL
 	server.Close()
 
-	_, err := New(url, testToken, http.DefaultClient, time.Second).ListModels(context.Background())
+	_, err := New(url, testToken, http.DefaultClient, time.Second).ListModels(context.Background(), domain.GatewayAccess{})
 	if !errors.Is(err, domain.ErrGatewayUnavailable) {
 		t.Fatalf("ListModels() error = %v, want ErrGatewayUnavailable", err)
 	}
@@ -138,7 +138,7 @@ func TestStreamSendsHistoryAndDeliversDeltasInOrder(t *testing.T) {
 
 	turns := []domain.Turn{{Role: domain.RoleUser, Content: "Hi"}, {Role: domain.RoleAssistant, Content: "Hello"}, {Role: domain.RoleUser, Content: "Again"}}
 	var deltas []string
-	err := New(server.URL+"/api/v1", testToken, server.Client(), time.Second).Stream(context.Background(), "acme/mistral-small", turns, func(delta string) error {
+	err := New(server.URL+"/api/v1", testToken, server.Client(), time.Second).Stream(context.Background(), domain.GatewayAccess{}, "acme/mistral-small", turns, func(delta string) error {
 		deltas = append(deltas, delta)
 		return nil
 	})
@@ -177,7 +177,7 @@ func TestStreamMapsFailures(t *testing.T) {
 			}))
 			defer server.Close()
 			deltas := 0
-			err := New(server.URL, testToken, server.Client(), time.Second).Stream(context.Background(), "acme/a", []domain.Turn{{Role: domain.RoleUser, Content: "Hi"}}, func(string) error {
+			err := New(server.URL, testToken, server.Client(), time.Second).Stream(context.Background(), domain.GatewayAccess{}, "acme/a", []domain.Turn{{Role: domain.RoleUser, Content: "Hi"}}, func(string) error {
 				deltas++
 				return nil
 			})
@@ -201,19 +201,19 @@ func TestStreamStopsOnDeltaErrorAndCancellation(t *testing.T) {
 	client := New(server.URL, testToken, server.Client(), time.Second)
 
 	stop := errors.New("client gone")
-	if err := client.Stream(context.Background(), "acme/a", nil, func(string) error { return stop }); !errors.Is(err, stop) || errors.Is(err, domain.ErrGatewayUnavailable) {
+	if err := client.Stream(context.Background(), domain.GatewayAccess{}, "acme/a", nil, func(string) error { return stop }); !errors.Is(err, stop) || errors.Is(err, domain.ErrGatewayUnavailable) {
 		t.Fatalf("delta error = %v, want it returned as is", err)
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
-	err := client.Stream(ctx, "acme/a", nil, func(string) error { cancel(); return nil })
+	err := client.Stream(ctx, domain.GatewayAccess{}, "acme/a", nil, func(string) error { cancel(); return nil })
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancelled stream error = %v", err)
 	}
 
 	closed := httptest.NewServer(http.NotFoundHandler())
 	closed.Close()
-	if err := New(closed.URL, testToken, http.DefaultClient, time.Second).Stream(context.Background(), "acme/a", nil, func(string) error { return nil }); !errors.Is(err, domain.ErrGatewayUnavailable) {
+	if err := New(closed.URL, testToken, http.DefaultClient, time.Second).Stream(context.Background(), domain.GatewayAccess{}, "acme/a", nil, func(string) error { return nil }); !errors.Is(err, domain.ErrGatewayUnavailable) {
 		t.Fatalf("unreachable gateway error = %v", err)
 	}
 }
@@ -234,7 +234,7 @@ func TestGatewayErrorsNeverCarryTheirMessage(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			server := httptest.NewServer(handler)
 			defer server.Close()
-			err := New(server.URL, testToken, server.Client(), time.Second).Stream(context.Background(), "acme/a", []domain.Turn{{Role: domain.RoleUser, Content: secret}}, func(string) error { return nil })
+			err := New(server.URL, testToken, server.Client(), time.Second).Stream(context.Background(), domain.GatewayAccess{}, "acme/a", []domain.Turn{{Role: domain.RoleUser, Content: secret}}, func(string) error { return nil })
 			if !errors.Is(err, domain.ErrGatewayUnavailable) || strings.Contains(err.Error(), "sécurité") || !strings.Contains(err.Error(), "unknown") {
 				t.Fatalf("Stream() error = %v", err)
 			}
@@ -253,7 +253,7 @@ func TestListModelsTimesOutWhileReadingTheBody(t *testing.T) {
 	defer close(release)
 
 	start := time.Now()
-	_, err := New(server.URL, testToken, server.Client(), 50*time.Millisecond).ListModels(context.Background())
+	_, err := New(server.URL, testToken, server.Client(), 50*time.Millisecond).ListModels(context.Background(), domain.GatewayAccess{})
 	if !errors.Is(err, domain.ErrGatewayUnavailable) || time.Since(start) > 5*time.Second {
 		t.Fatalf("ListModels() error = %v after %v", err, time.Since(start))
 	}

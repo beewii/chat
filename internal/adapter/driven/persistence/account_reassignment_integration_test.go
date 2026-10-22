@@ -71,7 +71,7 @@ func TestMemberEmailChangeRevokesOnlyReassignedAccount(t *testing.T) {
 	}
 	code, binding := sha256.Sum256([]byte("handoff code")), sha256.Sum256([]byte("handoff binding"))
 	codeHash, bindingHash := sha256.Sum256(code[:]), sha256.Sum256(binding[:])
-	if err := handoffs.Create(ctx, tenantID, "reassigned.localhost", principal.ID, "oidc", codeHash[:], bindingHash[:], now.Add(time.Minute), now); err != nil {
+	if err := handoffs.Create(ctx, tenantID, "reassigned.localhost", principal.ID, "oidc", codeHash[:], bindingHash[:], now.Add(time.Minute), now, authdomain.IDToken{}); err != nil {
 		t.Fatal(err)
 	}
 	assertLink := func(want string) {

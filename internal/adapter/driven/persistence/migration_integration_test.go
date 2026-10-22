@@ -236,6 +236,10 @@ func TestGlobalPrincipalMigrationConsolidatesIdentitiesAndInvalidatesFlows(t *te
 	if principal.ID != principalID || len(accesses) != 2 || principal.PlatformRole != "admin:platform" {
 		t.Fatalf("principal=%+v accesses=%d", principal, len(accesses))
 	}
+	// The session store reads the latest schema.
+	if err := engine.Up(); err != nil {
+		t.Fatal(err)
+	}
 	sessionsStore := NewSessionStore(appPool)
 	tokenHash := []byte("hostname-bound-token-hash")
 	if err := sessionsStore.RotateForHost(ctx, principalID, "app.localhost", tenantA, "oidc", tokenHash, nil, time.Now(), time.Now().Add(time.Hour)); err != nil {
@@ -254,9 +258,6 @@ func TestGlobalPrincipalMigrationConsolidatesIdentitiesAndInvalidatesFlows(t *te
 	selected, err := sessionsStore.SelectTenant(ctx, "app.localhost", tokenHash, tenantB, time.Now())
 	if err != nil || selected.TenantID != tenantB {
 		t.Fatalf("selected=%+v error=%v", selected, err)
-	}
-	if err := engine.Up(); err != nil {
-		t.Fatal(err)
 	}
 	created, err := NewPlatformStore(appPool).CreateTenant(ctx, platformdomain.Actor{PrincipalID: principalID, PlatformRole: "admin:platform"}, platformdomain.CreateTenant{Slug: "created", Name: "Created tenant", Domain: "created.localhost", OwnerEmail: "owner@example.com"})
 	if err != nil {
@@ -925,7 +926,10 @@ func countUsersForTenant(ctx context.Context, db *sql.DB, tenantID string, count
 }
 
 func cleanupTenantData(db *sql.DB) {
-	for _, statement := range []string{`DELETE FROM chat_messages`, `DELETE FROM chat_conversations`, `DELETE FROM team_memberships`, `DELETE FROM teams`, `DELETE FROM resource_deletions`, `DELETE FROM resource_purge_events`, `DELETE FROM tenancy_events`, `DELETE FROM session_handoffs`, `DELETE FROM auth_requests`, `DELETE FROM sessions`, `DELETE FROM organization_memberships`, `DELETE FROM organizations`, `DELETE FROM users`, `DELETE FROM external_identities`, `DELETE FROM principals`, `DELETE FROM tenant_domains`, `DELETE FROM tenants`} {
+	for _, statement := range []string{`DELETE FROM chat_messages`, `DELETE FROM chat_conversations`, `DELETE FROM team_memberships`, `DELETE FROM teams`, `DELETE FROM resource_deletions`, `DELETE FROM resource_purge_events`, `DELETE FROM tenancy_events`, `DELETE FROM session_handoffs`, `DELETE FROM auth_requests`, `DELETE FROM sessions`, `DELETE FROM organization_memberships`, `DELETE FROM organizations`, `DELETE FROM users`, `DELETE FROM external_identities`, `DELETE FROM principals`, `DELETE FROM tenant_domains`,
+		// The owner is NOBYPASSRLS: forced row security would hide every gateway.
+		`ALTER TABLE tenant_gateways NO FORCE ROW LEVEL SECURITY`, `DELETE FROM tenant_gateways`, `ALTER TABLE tenant_gateways FORCE ROW LEVEL SECURITY`,
+		`DELETE FROM tenants`} {
 		_, _ = db.Exec(statement)
 	}
 }

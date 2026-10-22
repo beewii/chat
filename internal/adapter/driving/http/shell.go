@@ -48,6 +48,9 @@ func (h *handler) shell(r *http.Request, access tenantdomain.OrganizationAccess)
 			shell.HomeHref = ""
 			shell.SearchHref = searchPath(access.Organization.Slug)
 			shell.ConversationGroups = h.conversationGroups(r, access)
+			if h.gatewayIDToken {
+				shell.User.UsageHref = usagePath(access.Organization.Slug)
+			}
 		}
 	}
 	if access.Role.Permits(tenantdomain.PermissionManageOrganizationMembers) {

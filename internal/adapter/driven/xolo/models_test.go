@@ -30,7 +30,7 @@ func TestListModelsReadsDeclarations(t *testing.T) {
 	}))
 	defer server.Close()
 
-	models, err := New(server.URL, testToken, server.Client(), time.Second).ListModels(context.Background())
+	models, err := New(server.URL, testToken, server.Client(), time.Second).ListModels(context.Background(), domain.GatewayAccess{})
 	if err != nil {
 		t.Fatalf("ListModels() error = %v", err)
 	}
@@ -70,7 +70,7 @@ func TestListModelsMarksTheOtherNamesOfAModel(t *testing.T) {
 	}))
 	defer server.Close()
 
-	models, err := New(server.URL, testToken, server.Client(), time.Second).ListModels(context.Background())
+	models, err := New(server.URL, testToken, server.Client(), time.Second).ListModels(context.Background(), domain.GatewayAccess{})
 	if err != nil {
 		t.Fatalf("ListModels() error = %v", err)
 	}
@@ -99,7 +99,7 @@ func TestListModelsDropsPricesThatAreNotPrices(t *testing.T) {
 	}))
 	defer server.Close()
 
-	models, err := New(server.URL, testToken, server.Client(), time.Second).ListModels(context.Background())
+	models, err := New(server.URL, testToken, server.Client(), time.Second).ListModels(context.Background(), domain.GatewayAccess{})
 	if err != nil || len(models) != 3 {
 		t.Fatalf("ListModels() = %+v, %v", models, err)
 	}

@@ -14,7 +14,8 @@ var (
 	// ErrGatewayUnavailable covers network failures, timeouts, server errors
 	// and malformed gateway responses.
 	ErrGatewayUnavailable = errors.New("chat gateway unavailable")
-	// ErrGatewayRejected means the gateway refused the configured credentials.
+	// ErrGatewayRejected means the gateway refused the credentials: the
+	// application's token, or the member's ID token, missing or expired.
 	ErrGatewayRejected = errors.New("chat gateway rejected the request")
 	// ErrGatewayRateLimited means a quota or rate limit stopped the request.
 	ErrGatewayRateLimited = errors.New("chat gateway quota or rate limit reached")
@@ -243,5 +244,6 @@ func FailureFor(err error) Failure {
 // from the chat itself.
 func IsGatewayFailure(err error) bool {
 	return errors.Is(err, ErrGatewayUnavailable) || errors.Is(err, ErrGatewayRejected) ||
-		errors.Is(err, ErrGatewayRateLimited) || errors.Is(err, ErrModelUnavailable) || errors.Is(err, ErrContextTooLong) || errors.Is(err, ErrNoModels)
+		errors.Is(err, ErrGatewayRateLimited) || errors.Is(err, ErrModelUnavailable) || errors.Is(err, ErrContextTooLong) || errors.Is(err, ErrNoModels) ||
+		errors.Is(err, ErrGatewayNotConfigured)
 }

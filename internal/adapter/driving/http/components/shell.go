@@ -58,9 +58,11 @@ type UserMenu struct {
 	Name  string
 	Email string
 	// MembersHref and TeamsHref are empty without the permission to manage
-	// members or teams.
+	// members or teams. UsageHref shows the member's own budget, empty unless
+	// the gateway knows the member.
 	MembersHref   string
 	TeamsHref     string
+	UsageHref     string
 	TenantConsole bool
 }
 

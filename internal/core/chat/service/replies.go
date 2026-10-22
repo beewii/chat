@@ -28,9 +28,12 @@ type replyKey struct {
 // activeReply is a reply this process generates. Followers read the text
 // generated so far, then each new fragment, until the final state.
 type activeReply struct {
-	key  replyKey
-	ctx  context.Context
-	stop context.CancelCauseFunc
+	key replyKey
+	// gatewayToken is the ID token of the member who started the generation,
+	// empty outside id_token mode.
+	gatewayToken string
+	ctx          context.Context
+	stop         context.CancelCauseFunc
 
 	mu      sync.Mutex
 	content strings.Builder
@@ -103,7 +106,7 @@ func (a *activeReply) wait(ctx context.Context) error {
 // does, and returns its active entry. The generation holds one of the
 // member's places: the caller's when it reserved one, otherwise a free one;
 // with none free, the entry ends at once with domain.ErrTooManyReplies.
-func (s *Service) start(owner domain.Owner, conversationID string, replyID int64, reserved bool) *activeReply {
+func (s *Service) start(owner domain.Owner, gatewayToken, conversationID string, replyID int64, reserved bool) *activeReply {
 	key := replyKey{owner: owner, conversationID: conversationID, replyID: replyID}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -127,7 +130,7 @@ func (s *Service) start(owner domain.Owner, conversationID string, replyID int64
 		return refuse(domain.ErrTooManyReplies)
 	}
 	ctx, stop := context.WithCancelCause(s.base)
-	active := &activeReply{key: key, ctx: ctx, stop: stop, changed: make(chan struct{})}
+	active := &activeReply{key: key, gatewayToken: gatewayToken, ctx: ctx, stop: stop, changed: make(chan struct{})}
 	s.active[key] = active
 	s.generations[owner]++
 	s.running.Add(1)
@@ -156,7 +159,7 @@ func (s *Service) start(owner domain.Owner, conversationID string, replyID int64
 // first, the error wraps domain.ErrReplyInProgress. A member follows at most
 // maxFollowsPerOwner replies at once. Cancelling ctx detaches the follower:
 // the reply keeps generating.
-func (s *Service) FollowReply(ctx context.Context, owner domain.Owner, conversationID string, replyID int64, onDelta func(string) error) (domain.Message, error) {
+func (s *Service) FollowReply(ctx context.Context, owner domain.Owner, gatewayToken, conversationID string, replyID int64, onDelta func(string) error) (domain.Message, error) {
 	s.mu.Lock()
 	if s.follows[owner] >= maxFollowsPerOwner {
 		s.mu.Unlock()
@@ -173,7 +176,7 @@ func (s *Service) FollowReply(ctx context.Context, owner domain.Owner, conversat
 		}
 	}()
 
-	final, err := s.start(owner, conversationID, replyID, false).follow(ctx, onDelta)
+	final, err := s.start(owner, gatewayToken, conversationID, replyID, false).follow(ctx, onDelta)
 	if err != nil {
 		return domain.Message{}, fmt.Errorf("follow reply: %w", err)
 	}
@@ -271,10 +274,15 @@ func (s *Service) stream(active *activeReply, conversation domain.Conversation, 
 	streamCtx, cancel := context.WithTimeout(active.ctx, ReplyTimeout)
 	defer cancel()
 	var content strings.Builder
-	// A reply stopped while it was being claimed never reaches the gateway.
+	// A reply stopped while it was being claimed never reaches the gateway,
+	// and a tenant gateway that cannot be reached fails it like the gateway.
 	err := active.ctx.Err()
+	var access domain.GatewayAccess
 	if err == nil {
-		err = s.completer.Stream(streamCtx, conversation.Model, domain.History(before(messages, key.replyID)), func(delta string) error {
+		access, err = s.access(streamCtx, key.owner.TenantID, active.gatewayToken)
+	}
+	if err == nil {
+		err = s.completer.Stream(streamCtx, access, conversation.Model, domain.History(before(messages, key.replyID)), func(delta string) error {
 			// The store cannot keep NUL, so a reply carrying one is stored
 			// without it.
 			delta = strings.ReplaceAll(delta, "\x00", "")

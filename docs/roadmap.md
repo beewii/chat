@@ -1,7 +1,7 @@
 # Roadmap: the production chat by functional slice
 
-Status: plan, 2026-10-20. Slices 0 to 7 are implemented; slice 9 comes before
-slice 8.
+Status: plan, 2026-10-20. Slices 0 to 7 and 9 are implemented; slice 8 is
+next.
 
 This plan brings the chat capabilities of [Vision](vision.md) into this
 repository. `../demo/chat-demo` (`internal/core/chat/doc.go`,
@@ -340,7 +340,16 @@ provisioned, with the member's ID token, and a member sees their own budget.
 - Check: provisioning tests for the resource, session end at token expiry,
   `make test-contract` with the `chat-v1` profile.
 - Differences from the plan: implemented before slice 8, so its migration
-  takes number `000021`.
+  takes number `000021`. `id_token` requires the managed mode, the generic
+  OIDC provider as the only identity provider and an empty token and base
+  URL. The resource is served on every provisioning listener, `local` and
+  read-only in standalone mode; production refuses a plain http `base_url`,
+  and it is not part of `provision export`. A sign-in whose ID token expires
+  before its handoff completes is refused. A reply generates with the token
+  of the request that started it. The budget is a page of its own, linked
+  from the account menu, rather than a panel; a reply refused by the gateway
+  now asks to sign in again in both modes. The migration rollback refuses
+  while gateways exist.
 
 ## Slice 10: retention and export (1.5 days)
 

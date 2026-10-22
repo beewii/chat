@@ -51,7 +51,8 @@ not create or join a tenant account.
 
 The same handoff is used when the initiating host already is the base origin.
 Only hashes of random start, state, binding, handoff, and session values are
-stored. Access tokens and raw ID tokens are never persisted.
+stored. Access tokens are never persisted, and raw ID tokens only in the
+[gateway ID-token relay](#gateway-id-token-relay-deviation).
 
 The start token is single-use. Reloading or returning to `/oidc/continue`
 after its successful consumption returns `400 Bad Request`; the person must
@@ -269,6 +270,37 @@ and roll back the migration. Rollback discards replay guards and logout
 watermarks, preserving sessions and accounts; it removes the new guarantees.
 When re-enabling after rollback/reapply, wait for the five-minute token lifetime
 plus one-minute skew window before accepting logout traffic.
+
+## Gateway ID-token relay (deviation)
+
+`CHAT_XOLO_AUTH=id_token` replaces the static gateway token with the signed-in
+member's own identity, so that Xolo applies that member's rights and quotas.
+It requires the managed deployment mode, the generic OIDC provider as the only
+identity provider (GitHub issues no ID token, and Xolo trusts one issuer), and
+an empty `CHAT_XOLO_API_TOKEN` and `CHAT_XOLO_BASE_URL`.
+
+- The OIDC adapter returns the raw ID token and its expiry with the verified
+  claims. Only in this mode, the handoff and then the session store them
+  (migration `000021_tenant_gateways`), and the session ends no later than the
+  token; signing in again is silent while the provider session lasts. A
+  callback whose ID token expires before its handoff could complete is
+  refused. This deviates from the rule that ID tokens are never persisted. The
+  token is never rendered or logged (`Identity` and `IDToken` redact
+  themselves in structured logs), and no other mode stores it.
+- Each tenant's gateway comes from the control plane through the `gateway`
+  provisioning resource (one per tenant, owned by `control_plane`, event
+  `gateway.updated.v1`). It holds the base URL, the tenant host sent as `Host`,
+  `auth: id_token` and a status; never a credential. Production refuses a
+  plain http base URL. The tenant purge removes it.
+- A tenant without an active gateway says that no gateway is active for the
+  tenant; a missing or refused token asks the member to sign out and in again.
+  Both render as a full document and as an htmx fragment, and conversations
+  stay readable.
+- Sessions created before switching to this mode carry no token: their members
+  sign in again. A reply generates with the token of the request that started
+  it, which the gateway may refuse once it expired.
+- Rolling back the migration discards the stored tokens; it is refused while
+  any tenant gateway is stored.
 
 ## Rollout compatibility
 

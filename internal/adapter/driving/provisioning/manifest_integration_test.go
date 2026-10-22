@@ -48,11 +48,16 @@ func TestManagedContractFullManifest(t *testing.T) {
 	if res.StatusCode != 200 || res.Header.Get("Cache-Control") != "no-store" || !validRequestID(res.Header.Get("X-Request-ID")) || res.Header.Get("Link") == "" {
 		t.Fatalf("manifest headers: %d %v", res.StatusCode, res.Header)
 	}
-	if manifest.Version != "contract-fixture" || manifest.ContractVersion != "0.1.0-draft.2" || manifest.Profile != ManifestProfile || len(manifest.Resources) != 8 || len(manifest.Authorization) != 2 || manifest.Commit == "" {
+	if manifest.Version != "contract-fixture" || manifest.ContractVersion != "0.1.0-draft.2" || manifest.Profile != ManifestProfile || len(manifest.Resources) != 9 || len(manifest.Authorization) != 2 || manifest.Commit == "" {
 		t.Fatalf("manifest=%+v", manifest)
 	}
-	if !slices.Contains(manifest.EventTypes, "member.tenant_role_changed.v1") || !slices.Contains(manifest.EventTypes, "team_membership.granted.v1") {
+	if !slices.Contains(manifest.EventTypes, "member.tenant_role_changed.v1") || !slices.Contains(manifest.EventTypes, "team_membership.granted.v1") || !slices.Contains(manifest.EventTypes, "gateway.updated.v1") {
 		t.Fatal("missing console fact vocabulary")
+	}
+	if !slices.ContainsFunc(manifest.Resources, func(resource ResourceDescriptor) bool {
+		return resource.Type == "gateway" && resource.Ownership == "control_plane" && resource.UnitPath == "/v1/tenants/{tenantID}/gateways/{gatewayID}"
+	}) {
+		t.Fatal("the tenant gateway is not provisioned by the control plane")
 	}
 	for _, resource := range manifest.Resources {
 		if resource.Type == "fixture" {

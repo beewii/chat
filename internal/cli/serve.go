@@ -85,7 +85,7 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger, build Bu
 	if err != nil {
 		return err
 	}
-	auth, err := authservice.New(authservice.Dependencies{Users: persistence.NewUserStore(publicPool), Sessions: persistence.NewSessionStore(publicPool), AuthRequests: persistence.NewAuthRequestStore(publicPool), Handoffs: persistence.NewHandoffStore(publicPool), Providers: providers, Logger: logger, Standalone: cfg.LocalAdministration(), Development: cfg.Environment == config.Development, DevPlatformAdminEmail: cfg.DevPlatformAdminEmail}, cfg.SessionTTL, cfg.AuthRequestTTL, cfg.AuthHandoffTTL)
+	auth, err := authservice.New(authservice.Dependencies{Users: persistence.NewUserStore(publicPool), Sessions: persistence.NewSessionStore(publicPool), AuthRequests: persistence.NewAuthRequestStore(publicPool), Handoffs: persistence.NewHandoffStore(publicPool), Providers: providers, Logger: logger, Standalone: cfg.LocalAdministration(), Development: cfg.Environment == config.Development, DevPlatformAdminEmail: cfg.DevPlatformAdminEmail, KeepIDTokens: cfg.GatewayIDToken()}, cfg.SessionTTL, cfg.AuthRequestTTL, cfg.AuthHandoffTTL)
 	if err != nil {
 		return fmt.Errorf("configure authentication service: %w", err)
 	}
@@ -103,17 +103,21 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger, build Bu
 	streams, endStreams := context.WithCancel(context.Background())
 	defer endStreams()
 	var closeChat func(context.Context) error
-	handlerOptions := httpadapter.Options{Replies: streams, Ownership: cfg.Ownership(), Logger: logger, Readiness: publicPool, Auth: auth, Tenancy: tenancy, Teams: tenantservice.NewTeams(persistence.NewTeamStore(publicPool)), Platform: platform, BaseURL: cfg.BaseURL, FormActionOrigins: auth.FormActionOrigins(), SessionTTL: cfg.SessionTTL, AuthRequestTTL: cfg.AuthRequestTTL, AuthHandoffTTL: cfg.AuthHandoffTTL, AuthRateLimitPerClient: cfg.AuthRateLimitPerClient, AuthRateLimitGlobal: cfg.AuthRateLimitGlobal, TrustedProxies: trustedProxies, TenantCacheTTL: cfg.TenantCacheTTL, Standalone: cfg.LocalAdministration(), Development: cfg.Environment == config.Development, Brand: brandPack}
+	handlerOptions := httpadapter.Options{Replies: streams, Ownership: cfg.Ownership(), Logger: logger, Readiness: publicPool, Auth: auth, Tenancy: tenancy, Teams: tenantservice.NewTeams(persistence.NewTeamStore(publicPool)), Platform: platform, BaseURL: cfg.BaseURL, FormActionOrigins: auth.FormActionOrigins(), SessionTTL: cfg.SessionTTL, AuthRequestTTL: cfg.AuthRequestTTL, AuthHandoffTTL: cfg.AuthHandoffTTL, AuthRateLimitPerClient: cfg.AuthRateLimitPerClient, AuthRateLimitGlobal: cfg.AuthRateLimitGlobal, TrustedProxies: trustedProxies, TenantCacheTTL: cfg.TenantCacheTTL, Standalone: cfg.LocalAdministration(), Development: cfg.Environment == config.Development, Brand: brandPack, GatewayIDToken: cfg.GatewayIDToken()}
 	if cfg.ChatEnabled() {
 		gateway := xolo.New(cfg.XoloBaseURL, cfg.XoloAPIToken, newGatewayHTTPClient(cfg.XoloResponseHeaderTimeout), min(cfg.XoloResponseHeaderTimeout, maxModelListTimeout))
-		chat := chatservice.New(gateway, gateway, persistence.NewChatStore(publicPool), chatservice.Options{DefaultModel: cfg.XoloDefaultModel, MaxMessageBytes: cfg.MaxMessageBytes, TextExtractor: documents.Extractor{}, MaxDocumentTextBytes: cfg.MaxDocumentTextBytes, Logger: logger})
+		chatOptions := chatservice.Options{DefaultModel: cfg.XoloDefaultModel, MaxMessageBytes: cfg.MaxMessageBytes, TextExtractor: documents.Extractor{}, MaxDocumentTextBytes: cfg.MaxDocumentTextBytes, Logger: logger}
+		if cfg.GatewayIDToken() {
+			chatOptions.Gateways, chatOptions.Quotas = persistence.NewGatewayStore(publicPool), gateway
+		}
+		chat := chatservice.New(gateway, gateway, persistence.NewChatStore(publicPool), chatOptions)
 		// Replies generate in the background; once the servers stopped, the
 		// running ones end as stopped before the pool closes.
 		closeChat = chat.Close
 		handlerOptions.Chat = chat
 		handlerOptions.MaxAttachmentBytes = cfg.MaxAttachmentBytes
 	} else {
-		logger.WarnContext(ctx, "chat disabled: CHAT_XOLO_API_TOKEN is empty")
+		logger.WarnContext(ctx, "chat disabled: CHAT_XOLO_API_TOKEN is empty and CHAT_XOLO_AUTH is not id_token")
 	}
 	publicServer := &http.Server{Addr: cfg.HTTPAddress, Handler: httpadapter.NewHandler(handlerOptions), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
 	publicServer.RegisterOnShutdown(endStreams)
@@ -150,12 +154,24 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger, build Bu
 			_ = publicListener.Close()
 			return err
 		}
+		// The chat reads the tenant gateways in id_token mode only; the
+		// resource is served in every mode so that discovery does not depend
+		// on it.
+		gatewayOwnership := "control_plane"
+		if cfg.Standalone() {
+			gatewayOwnership = "local"
+		}
+		gatewayResource, err := newGatewayResource(persistence.NewGatewayStore(pool), gatewayOwnership, cfg.Environment == config.Production)
+		if err != nil {
+			_ = publicListener.Close()
+			return err
+		}
 		tlsConfig, err := provisioningadapter.LoadTLSConfig(cfg.ProvisioningTLSCertFile, cfg.ProvisioningTLSKeyFile, cfg.ProvisioningClientCAFile, cfg.ProvisioningAllowedClientURIs)
 		if err != nil {
 			_ = publicListener.Close()
 			return err
 		}
-		provisioningServer := &http.Server{Addr: cfg.ProvisioningHTTPAddress, Handler: provisioningadapter.NewHandler(provisioningadapter.Options{Lifecycle: tenantservice.NewLifecycle(persistence.NewLifecycleStore(pool), cfg.DeletionRetention), Deletions: tenantservice.NewResourceDeleter(persistence.NewTenancyStore(pool)), Ownership: cfg.Ownership(), Webhooks: webhookcore.NewService(persistence.NewWebhookStore(pool)), Changes: tenantservice.NewChangeReader(changes), EventSource: eventSource, Reads: tenantservice.NewProvisioningReader(reads), CursorKey: cursorKey, Logger: logger, Readiness: pool, Tenancy: provisioningTenancy, Teams: tenantservice.NewTeams(persistence.NewTeamStore(pool)), Members: provisioningMembers, BaseHostname: baseURL.Hostname(), AllowedClientURIs: cfg.ProvisioningAllowedClientURIs, ApplicationVersion: valueOrUnknown(build.Version), ApplicationCommit: valueOrUnknown(build.Commit), RateLimitPerURI: cfg.ProvisioningRateLimitPerURI, RateLimitWindow: cfg.ProvisioningRateLimitWindow}), TLSConfig: tlsConfig, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
+		provisioningServer := &http.Server{Addr: cfg.ProvisioningHTTPAddress, Handler: provisioningadapter.NewHandler(provisioningadapter.Options{Resources: []provisioningadapter.Resource{gatewayResource}, Lifecycle: tenantservice.NewLifecycle(persistence.NewLifecycleStore(pool), cfg.DeletionRetention), Deletions: tenantservice.NewResourceDeleter(persistence.NewTenancyStore(pool)), Ownership: cfg.Ownership(), Webhooks: webhookcore.NewService(persistence.NewWebhookStore(pool)), Changes: tenantservice.NewChangeReader(changes), EventSource: eventSource, Reads: tenantservice.NewProvisioningReader(reads), CursorKey: cursorKey, Logger: logger, Readiness: pool, Tenancy: provisioningTenancy, Teams: tenantservice.NewTeams(persistence.NewTeamStore(pool)), Members: provisioningMembers, BaseHostname: baseURL.Hostname(), AllowedClientURIs: cfg.ProvisioningAllowedClientURIs, ApplicationVersion: valueOrUnknown(build.Version), ApplicationCommit: valueOrUnknown(build.Commit), RateLimitPerURI: cfg.ProvisioningRateLimitPerURI, RateLimitWindow: cfg.ProvisioningRateLimitWindow}), TLSConfig: tlsConfig, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
 		listener, err := net.Listen("tcp", provisioningServer.Addr)
 		if err != nil {
 			_ = publicListener.Close()
