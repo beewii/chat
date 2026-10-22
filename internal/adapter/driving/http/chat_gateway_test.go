@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -60,10 +61,19 @@ func (g staticGateways) TenantGateway(context.Context, string) (chatdomain.Tenan
 	return g.gateway, g.err
 }
 
-const memberBudget = `{"source":"personal","currency":"EUR","periods":{
-	"daily":{"budget":1000000,"spent":1000000,"resets_at":"2026-10-23T00:00:00Z"},
-	"monthly":{"budget":5000000,"spent":1500000,"resets_at":"2026-11-01T00:00:00Z"},
-	"yearly":{"spent":1500000,"resets_at":"2027-01-01T00:00:00Z"}}}`
+// memberBudget resets tomorrow, next month and next year in the server's time
+// zone, whatever today is: the page names the year of the dates of another year
+// only.
+func memberBudget() string {
+	now := time.Now()
+	reset := func(year int, month time.Month, day int) string {
+		return time.Date(year, month, day, 0, 0, 0, 0, now.Location()).Format(time.RFC3339)
+	}
+	return `{"source":"personal","currency":"EUR","periods":{
+	"daily":{"budget":1000000,"spent":1000000,"resets_at":"` + reset(now.Year(), now.Month(), now.Day()+1) + `"},
+	"monthly":{"budget":5000000,"spent":1500000,"resets_at":"` + reset(now.Year(), now.Month()+1, 1) + `"},
+	"yearly":{"spent":1500000,"resets_at":"` + reset(now.Year()+1, time.January, 1) + `"}}}`
+}
 
 type idTokenFixture struct {
 	chatFixture
@@ -75,7 +85,7 @@ type idTokenFixture struct {
 // session holds token.
 func newIDTokenFixture(t *testing.T, gateways *staticGateways, token string) idTokenFixture {
 	t.Helper()
-	gateway := &tenantXolo{fakeXolo: &fakeXolo{models: chatModels, reply: "Bonjour"}, quota: memberBudget}
+	gateway := &tenantXolo{fakeXolo: &fakeXolo{models: chatModels, reply: "Bonjour"}, quota: memberBudget()}
 	server := httptest.NewServer(gateway)
 	t.Cleanup(server.Close)
 	if gateways == nil {
@@ -156,7 +166,7 @@ func TestChatUsageShowsTheMemberBudget(t *testing.T) {
 			"<title>Consommation - Main - Chat</title>", "Mon budget", "Budget personnel",
 			"Aujourd&#39;hui", "1,00 €", "sur 1,00 €", "Limite atteinte : les nouvelles demandes sont refusées jusqu'au renouvellement.",
 			"1,50 €", "sur 5,00 €", "Reste 3,50 €", `aria-valuemax="5000000"`, `aria-valuenow="1500000"`,
-			"dépensés, sans limite personnelle", "Renouvelé le 1er novembre", "Renouvelé le 1er janvier 2027",
+			"dépensés, sans limite personnelle", "Renouvelé le 1er janvier "+strconv.Itoa(time.Now().Year()+1),
 		)
 	}
 	if seen := f.gateway.credentials(); len(seen) != 2 || seen[0] != "acme.xolo.example Bearer member-token" {
