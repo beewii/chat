@@ -130,6 +130,19 @@ it is not an authenticity signature. See [adoption](provisioning-adoption.md).
 - [ ] Provisioning mTLS identities, certificate authorities, control-plane
       operators, and privileged database roles have documented owners and
       auditable access paths.
+- [ ] With `CHAT_XOLO_PROVISIONING_URL`, the chat holds a client certificate
+      of Xolo's provisioning API. Xolo grants no per-certificate scope: that
+      certificate may read and write the whole Xolo instance (tenants,
+      providers, pipelines, quotas). The chat only sends `GET` requests, but a
+      leaked key, or a compromised chat, could rewrite the gateway's
+      pseudonymization. Issue the chat its own URI SAN, so Xolo's audit and
+      rate limit tell it apart, keep the key with the other server secrets,
+      rotate it with the CA's process, and remove the URI from
+      `XOLO_PROVISIONNING_API_AUTHORIZED_URIS` once the chat no longer reads
+      model profiles. The reads carry no personal data: pipeline
+      configurations, team slugs and IDs; plugin secrets are never returned.
+      A pseudonymization block list may still name sensitive values: it stays
+      in the chat's memory, never in logs or pages.
 
 ## Chat conversations
 

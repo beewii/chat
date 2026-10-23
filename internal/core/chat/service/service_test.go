@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -360,6 +361,40 @@ func TestModelChoicePreselectsTheListedDefault(t *testing.T) {
 	down := New(fakeCatalog{err: domain.ErrGatewayUnavailable}, &fakeCompleter{}, newFakeStore(), Options{})
 	if _, err := down.ModelChoice(context.Background(), "tenant", ""); !errors.Is(err, domain.ErrGatewayUnavailable) {
 		t.Fatalf("unavailable catalog error = %v", err)
+	}
+}
+
+// fakeProfiles pseudonymizes acme/large, and cannot read acme/small.
+type fakeProfiles struct{ tenants []string }
+
+func (p *fakeProfiles) ModelProfile(_ context.Context, tenantID, model string) (domain.ModelProfile, error) {
+	p.tenants = append(p.tenants, tenantID)
+	if model == "acme/small" {
+		return domain.ModelProfile{}, fmt.Errorf("%w: status 503: unknown", domain.ErrProfileUnavailable)
+	}
+	return domain.ModelProfile{Steps: []domain.PluginStep{{Plugin: domain.PluginPseudonymizer, Config: []byte("{}")}}, Exact: true}, nil
+}
+
+func TestModelChoiceReadsTheProfilesItCan(t *testing.T) {
+	if choice, err := newService(t, &fakeCompleter{}, newFakeStore(), nil).ModelChoice(context.Background(), "tenant", ""); err != nil || choice.Profiles != nil {
+		t.Fatalf("choice without profiles = %+v, %v, want nil profiles", choice, err)
+	}
+
+	var logs bytes.Buffer
+	profiles := &fakeProfiles{}
+	service := New(fakeCatalog{models: models}, &fakeCompleter{}, newFakeStore(), Options{Profiles: profiles, Logger: slog.New(slog.NewTextHandler(&logs, nil))})
+	choice, err := service.ModelChoice(context.Background(), "tenant", "")
+	if err != nil {
+		t.Fatalf("ModelChoice() error = %v", err)
+	}
+	if _, ok := choice.Profiles["acme/small"]; ok || len(choice.Profiles["acme/large"].StepsOf(domain.PluginPseudonymizer)) != 1 {
+		t.Errorf("profiles = %+v, want acme/large only", choice.Profiles)
+	}
+	if !slices.Equal(profiles.tenants, []string{"tenant", "tenant"}) {
+		t.Errorf("profiles read for tenants %v", profiles.tenants)
+	}
+	if !strings.Contains(logs.String(), "read chat model profiles") || strings.Count(logs.String(), "\n") != 1 {
+		t.Errorf("logs = %q, want one warning", logs.String())
 	}
 }
 
@@ -1178,5 +1213,65 @@ func TestDocumentRefusalsStoreNothing(t *testing.T) {
 	t.Cleanup(func() { _ = without.Close(context.Background()) })
 	if _, _, err := without.StartConversation(context.Background(), owner, "", "acme/small", "Salut", []domain.Upload{{Name: "a.txt", Data: []byte("x")}}); !errors.Is(err, domain.ErrUnsupportedDocument) {
 		t.Fatalf("without an extractor error = %v", err)
+	}
+}
+
+// stalledProfiles never answers before its caller gives up.
+type stalledProfiles struct {
+	mu        sync.Mutex
+	deadlines []time.Time
+}
+
+func (p *stalledProfiles) ModelProfile(ctx context.Context, _, _ string) (domain.ModelProfile, error) {
+	deadline, _ := ctx.Deadline()
+	p.mu.Lock()
+	p.deadlines = append(p.deadlines, deadline)
+	p.mu.Unlock()
+	<-ctx.Done()
+	return domain.ModelProfile{}, fmt.Errorf("%w: %w", domain.ErrProfileUnavailable, ctx.Err())
+}
+
+func TestModelChoiceBoundsTheProfileReads(t *testing.T) {
+	profiles := &stalledProfiles{}
+	service := New(fakeCatalog{models: models}, &fakeCompleter{}, newFakeStore(), Options{Profiles: profiles, Logger: slog.New(slog.DiscardHandler)})
+
+	started := time.Now()
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	choice, err := service.ModelChoice(ctx, "tenant", "")
+	if err != nil || len(choice.Models) != 2 || choice.Profiles == nil || len(choice.Profiles) != 0 {
+		t.Fatalf("choice = %+v, %v, want the models without profiles", choice, err)
+	}
+	if elapsed := time.Since(started); elapsed > time.Second {
+		t.Errorf("stalled profiles held the model list %v", elapsed)
+	}
+
+	// Without a shorter deadline of its own, a request waits profileBudget
+	// at most for all of its profiles together.
+	profiles.deadlines = nil
+	unbounded, stop := context.WithCancel(context.Background())
+	go func() { time.Sleep(20 * time.Millisecond); stop() }()
+	_, _ = service.ModelChoice(unbounded, "tenant", "")
+	latest := time.Now().Add(profileBudget)
+	if len(profiles.deadlines) == 0 {
+		t.Fatal("no profile read")
+	}
+	for _, deadline := range profiles.deadlines {
+		if deadline.IsZero() || deadline.After(latest) {
+			t.Errorf("profile read deadline %v, want one at most %v after the request", deadline, profileBudget)
+		}
+	}
+}
+
+func TestModelsReadsNoProfile(t *testing.T) {
+	profiles := &fakeProfiles{}
+	service := New(fakeCatalog{models: models}, &fakeCompleter{}, newFakeStore(), Options{Profiles: profiles})
+	listed, err := service.Models(context.Background(), "tenant", "")
+	if err != nil || len(listed) != 2 || len(profiles.tenants) != 0 {
+		t.Fatalf("Models() = %+v, %v, %d profile reads, want the models without profiles", listed, err, len(profiles.tenants))
+	}
+	down := New(fakeCatalog{err: domain.ErrGatewayUnavailable}, &fakeCompleter{}, newFakeStore(), Options{})
+	if _, err := down.Models(context.Background(), "tenant", ""); !errors.Is(err, domain.ErrGatewayUnavailable) {
+		t.Fatalf("unavailable catalog error = %v", err)
 	}
 }

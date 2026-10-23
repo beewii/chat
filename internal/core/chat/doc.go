@@ -30,6 +30,18 @@
 // names; a model listed again under another name is an Alias, served but
 // offered only once.
 //
+// With Options.Profiles, the model choice also carries the profile of each
+// listed model it can read (domain.ModelProfile): the plugin steps the
+// gateway runs on the model's requests, in order, each with its origin and
+// its configuration, an opaque JSON object without the plugin's secrets, and
+// whether the configuration read resolved every rule (Exact). Consumers pick
+// the steps of the plugin they understand (StepsOf), such as
+// PluginPseudonymizer, and interpret its configuration in their own adapter.
+// A profile that cannot be read (domain.ErrProfileUnavailable), or not within
+// three seconds for the whole list, is left out and logged without content;
+// it never fails or holds up the model list. Models lists the models alone,
+// for the pages that only name one.
+//
 // Conversations are private to one member of one organization (Owner). The
 // gateway is stateless: every turn sends the full history of complete messages
 // and non-empty stopped replies. A member message is stored with a pending

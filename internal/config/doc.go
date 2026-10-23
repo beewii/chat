@@ -43,6 +43,16 @@
 // optional, the response header timeout is one second to five minutes,
 // MaxMessageBytes is 1024 to 65536, MaxAttachmentBytes 64 KiB to 50 MiB and
 // MaxDocumentTextBytes 4 KiB to 1 MiB, the bound of the stored text.
+// XoloProvisioningURL, empty by default, reads what the gateway applies to
+// each model from Xolo's provisioning API (ModelProfilesEnabled), which must
+// belong to the one Xolo instance the base URL or every tenant's binding
+// reaches: it requires
+// an enabled chat, an absolute https URL without credentials, query or
+// fragment, and the client certificate, key and CA files, which are refused
+// without it. XoloProvisioningTenant, default "default", is the slug of the
+// gateway tenant read in api_token mode, 1 to 63 lowercase letters, digits or
+// hyphens. XoloProfileTTL, five seconds to one hour, default one minute, is
+// how long an organization's configuration is used before it is read again.
 // DeletionRetention defaults to 30 days (one second through ten years); it is
 // persisted when deletion is scheduled. PurgePollInterval defaults to one minute
 // (one second through one hour). Expiry alone never authorizes a purge.

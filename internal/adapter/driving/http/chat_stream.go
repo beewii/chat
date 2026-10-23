@@ -153,7 +153,7 @@ func (h *handler) streamReply(w http.ResponseWriter, r *http.Request) {
 		// swapped too when the conversation can be read.
 		if loaded {
 			if state.Conversation, state.Messages, err = h.chat.Conversation(r.Context(), owner, conversationID); err == nil {
-				state.Models = h.servedModels(r)
+				state.Models, state.Profiles = h.servedModels(r)
 				if err := h.renderStreamComposer(ctxWithBrand, state, &done); err != nil {
 					return
 				}
@@ -163,7 +163,7 @@ func (h *handler) streamReply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	state.Models = h.servedModels(r)
+	state.Models, state.Profiles = h.servedModels(r)
 	label := appcomponents.ModelLabel(state.Conversation.Model, state.Models)
 	// The reply's article gives way to the conversation from the reply on:
 	// another tab may have sent a newer message, whose pending reply then

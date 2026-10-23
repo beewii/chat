@@ -2,6 +2,7 @@ package components
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	chatdomain "github.com/beewii/chat/internal/core/chat/domain"
@@ -79,5 +80,46 @@ func TestOfferedModelsKeepTheSelectedAlias(t *testing.T) {
 	}
 	if got := ids(OfferedModels(models, "acme/team/default")); !slices.Equal(got, []string{"acme/default", "acme/team/default", "acme/small"}) {
 		t.Errorf("offered with a selected alias = %v", got)
+	}
+}
+
+func TestLowerFirstKeepsTheFirstRuneWhole(t *testing.T) {
+	for in, want := range map[string]string{"Sans pseudonymisation": "sans pseudonymisation", "État inconnu": "état inconnu", "": ""} {
+		if got := lowerFirst(in); got != want {
+			t.Errorf("lowerFirst(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestPseudonymizationNoticesTellModelsOfTheSameNameApart(t *testing.T) {
+	models := []chatdomain.Model{{ID: "acme/default", Name: "default"}, {ID: "acme/team/default", Name: "default", Alias: true}, {ID: "acme/small", Name: "Small"}}
+	pseudonymizing := chatdomain.ModelProfile{Steps: []chatdomain.PluginStep{{Plugin: chatdomain.PluginPseudonymizer}}, Exact: true}
+	composer := Composer{
+		Models:   OfferedModels(models, "acme/team/default"),
+		Selected: "acme/team/default",
+		Profiles: map[string]chatdomain.ModelProfile{"acme/default": {Exact: true}, "acme/team/default": pseudonymizing, "acme/small": {Exact: true}},
+	}
+	var texts []string
+	for _, notice := range composer.pseudonymizations(OfferedLabels(composer.Models)) {
+		texts = append(texts, notice.Text)
+	}
+	want := []string{
+		"acme/default : sans pseudonymisation",
+		"acme/team/default : pseudonymisation configurée par la passerelle",
+		"Small : sans pseudonymisation",
+	}
+	if !slices.Equal(texts, want) {
+		t.Errorf("notices = %q, want %q", texts, want)
+	}
+
+	// The model select and the model list name the models as the notices do.
+	html := render(t, ChatComposer(composer)) + render(t, ModelList(composer.Models, composer.Profiles))
+	for _, fragment := range []string{
+		`value="acme/default">acme/default</option>`, `value="acme/team/default" selected>acme/team/default</option>`, `value="acme/small">Small</option>`,
+		`<span class="font-semibold">acme/default</span>`, `<span class="font-semibold">acme/team/default</span>`, `<span class="font-semibold">Small</span>`,
+	} {
+		if !strings.Contains(html, fragment) {
+			t.Errorf("composer and model list miss %q", fragment)
+		}
 	}
 }

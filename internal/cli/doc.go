@@ -32,6 +32,11 @@
 // production. In delegated mode, serve hands the chat the binding store, which
 // reads the CHAT_XOLO_SERVICE binding, the OIDC adapter's audience credentials
 // and the Xolo quota reader, and asks authentication to keep the access tokens.
+// When CHAT_XOLO_PROVISIONING_URL is set, serve loads the client certificate,
+// key and CA once, failing at startup on bad material, and hands the chat the
+// Xolo provisioning adapter over a TLS 1.3 client that refuses redirects and
+// ambient proxies and keeps at most four requests in flight; delegated mode reads the gateway tenant of the chat
+// tenant's ID, api_token mode the configured tenant slug.
 // A third concrete worker loop purges acknowledged, expired resources in both
 // modes through the dedicated maintenance connection, never owner credentials.
 // One scope per transaction bounds failure; cancellation stops all loops.

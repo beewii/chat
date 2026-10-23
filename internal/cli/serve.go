@@ -19,6 +19,7 @@ import (
 	"github.com/beewii/chat/internal/adapter/driven/oidc"
 	"github.com/beewii/chat/internal/adapter/driven/persistence"
 	"github.com/beewii/chat/internal/adapter/driven/xolo"
+	"github.com/beewii/chat/internal/adapter/driven/xoloprovisioning"
 	httpadapter "github.com/beewii/chat/internal/adapter/driving/http"
 	"github.com/beewii/chat/internal/adapter/driving/http/brand"
 	provisioningadapter "github.com/beewii/chat/internal/adapter/driving/provisioning"
@@ -109,6 +110,18 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger, build Bu
 		chatOptions := chatservice.Options{DefaultModel: cfg.XoloDefaultModel, MaxMessageBytes: cfg.MaxMessageBytes, TextExtractor: documents.Extractor{}, MaxDocumentTextBytes: cfg.MaxDocumentTextBytes, Logger: logger}
 		if cfg.GatewayDelegated() {
 			chatOptions.Gateways, chatOptions.Credentials, chatOptions.Quotas = persistence.NewServiceBindingStore(publicPool, cfg.XoloService), oidc.AudienceCredentials{}, gateway
+		}
+		if cfg.ModelProfilesEnabled() {
+			client, err := newXoloProvisioningHTTPClient(cfg.XoloProvisioningCertFile, cfg.XoloProvisioningKeyFile, cfg.XoloProvisioningCAFile)
+			if err != nil {
+				return err
+			}
+			// Delegated mode reads the gateway tenant of the chat tenant's ID.
+			tenantSlug := cfg.XoloProvisioningTenant
+			if cfg.GatewayDelegated() {
+				tenantSlug = ""
+			}
+			chatOptions.Profiles = xoloprovisioning.New(cfg.XoloProvisioningURL, client, cfg.XoloProfileTTL, tenantSlug)
 		}
 		chat := chatservice.New(gateway, gateway, persistence.NewChatStore(publicPool), chatOptions)
 		// Replies generate in the background; once the servers stopped, the

@@ -128,13 +128,14 @@ internal/core/auth/                           tenant accounts, provider flows, h
 internal/core/platform/                       standalone tenant lifecycle
 internal/core/accessmail/                     bounded access-email delivery
 internal/core/tenancy/                        tenants, domains, organizations, memberships, teams
-internal/core/chat/                           conversations, replies, service bindings, member budget, gateway failure kinds
+internal/core/chat/                           conversations, replies, service bindings, member budget, model profiles, gateway failure kinds
 internal/adapter/driven/persistence/          pgx stores, tenant transactions, embedded migrations
 internal/adapter/driven/documents/            text of attached text, Markdown, CSV, Word, OpenDocument and PDF documents
 internal/adapter/driven/github/               direct GitHub OAuth adapter
 internal/adapter/driven/oidc/                 Google and generic OIDC adapter
 internal/adapter/driven/smtp/                 informational access email
 internal/adapter/driven/xolo/                 Xolo model list, streamed completions and member quota
+internal/adapter/driven/xoloprovisioning/     what Xolo applies to each model, read from its provisioning API
 internal/adapter/driving/http/                public host routing and server-rendered pages
 internal/adapter/driving/http/components/     application shell and page building blocks
 internal/adapter/driving/http/ui/             shadcn-templ primitives copied by its CLI
@@ -352,6 +353,52 @@ given back and the files chosen are listed to attach again. Only the multipart
 posts of the two composer routes may send more than 1 MiB, and only once
 authorized do they get two minutes to send it.
 
+### Model profiles
+
+With `CHAT_XOLO_PROVISIONING_URL` set, the chat reads what Xolo applies to the
+requests of each model it lists: the plugin steps of the middlewares wrapping
+the model and of its virtual model pipeline, in the order they run, with their
+configuration (never their secrets). The composer of a new conversation then
+says whether the gateway is configured to pseudonymize the messages of the
+selected model, and the model list says it for each model; an open
+conversation says it for its model. The notice describes the configuration,
+never a guarantee: when its pseudonymizer fails, Xolo passes the message
+through as typed. The first consumer of these profiles is the pseudonymization preview;
+another consumer reads the steps of its own plugin the same way.
+
+The chat reads Xolo's provisioning API (its own listener, mutual TLS 1.3 only)
+with a client certificate whose URI SAN Xolo lists in
+`XOLO_PROVISIONNING_API_AUTHORIZED_URIS`; give the chat its own URI. That
+certificate may administer the whole Xolo instance, so the chat only sends
+`GET` requests; see
+[Security and privacy](docs/security-privacy-checklist.md). For each
+organization a model belongs to, one read takes its teams, team settings,
+middlewares and virtual models, all pages, within fifteen seconds, and serves
+every model of the organization for `CHAT_XOLO_PROFILE_TTL`; a configuration
+changed in Xolo shows after that delay at most. A page waits three seconds at
+most for the profiles of its models; a read it stops waiting for goes on in
+the background for the next pages. While a read is running, the previous
+configuration serves; a failed read keeps it and is retried after ten
+seconds, and a model whose configuration was never read is shown as unknown.
+A configuration no read confirmed for twice `CHAT_XOLO_PROFILE_TTL` never
+states that the gateway pseudonymizes: the notice then says it only may.
+In `delegated` mode the gateway tenant has the chat tenant's ID, as the
+control plane provisions both; in `api_token` mode it is the tenant whose slug
+is `CHAT_XOLO_PROVISIONING_TENANT`. The provisioning API must belong to the
+Xolo instance that serves the chat's requests: the one `CHAT_XOLO_BASE_URL`
+names, or in `delegated` mode the one every `CHAT_XOLO_SERVICE` binding
+reaches, each tenant through its own host. A binding to another Xolo instance
+would show the configuration of the wrong gateway.
+
+The chat resolves the chain as Xolo does: the organization's middlewares, then
+those of the model's team, each by priority then name, then the virtual
+model's pipeline and the virtual model it names; a model fallback ends the
+chain, since Xolo tries real models from it. Xolo's provisioning API does
+not list the LLM models, so a middleware targeting LLM models may or may not
+wrap an LLM model: the chat counts it and says that the pseudonymization is
+only possible. Personal models, models named at run time and cycles are not
+resolved either.
+
 ## Branding
 
 One image serves any brand: the deployment names and styles the product at
@@ -436,6 +483,10 @@ Important variables:
 | `CHAT_XOLO_SERVICE` | `xolo`; application ID (`^[a-z][a-z0-9]{0,15}$`) of the binding followed in `delegated` mode |
 | `CHAT_XOLO_DEFAULT_MODEL` | empty; at most 200 bytes |
 | `CHAT_XOLO_RESPONSE_HEADER_TIMEOUT` | `30s`; one second to five minutes |
+| `CHAT_XOLO_PROVISIONING_URL` | empty (no model profile); absolute `https` URL of Xolo's provisioning listener, chat enabled |
+| `CHAT_XOLO_PROVISIONING_CERT_FILE`, `CHAT_XOLO_PROVISIONING_KEY_FILE`, `CHAT_XOLO_PROVISIONING_CA_FILE` | empty; PEM client certificate, key and the CA of Xolo's listener, required with the URL and refused without it |
+| `CHAT_XOLO_PROVISIONING_TENANT` | `default`; slug of the Xolo tenant read in `api_token` mode |
+| `CHAT_XOLO_PROFILE_TTL` | `1m`; five seconds to one hour |
 | `CHAT_MAX_MESSAGE_BYTES` | `16384`; 1024 to 65536 |
 | `CHAT_MAX_ATTACHMENT_BYTES` | `10485760` (10 MiB), the files of one message together; 65536 to 52428800 |
 | `CHAT_MAX_DOCUMENT_TEXT_BYTES` | `131072`, the text read from one document; 4096 to 1048576 |

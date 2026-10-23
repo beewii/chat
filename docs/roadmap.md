@@ -1,7 +1,7 @@
 # Roadmap: the production chat by functional slice
 
-Status: plan, 2026-10-20. Slices 0 to 7 and 9 are implemented; slice 8 is
-next.
+Status: plan, 2026-10-23. Slices 0 to 7, 8a and 9 are implemented; slice 8b
+is next.
 
 This plan brings the chat capabilities of [Vision](vision.md) into this
 repository. `../demo/chat-demo` (`internal/core/chat/doc.go`,
@@ -305,23 +305,69 @@ Outcome: DOCX, ODT and PDF documents are accepted.
   "[Page N : image non lue]". DOCX tables are not read. The rollback of
   migration `000020` refuses while office documents are stored.
 
-## Slice 8: pseudonymization preview (2.5 days)
+## Slice 8: model profiles and pseudonymization preview (4 days)
+
+Xolo's provisioning API now serves its virtual models, middlewares and the
+configuration of their nodes. The preview applies the rules the gateway
+applies to the selected model instead of rules fixed in the code, through a
+generic model profile any later feature depending on a gateway plugin reuses.
+Two reviewable changes.
+
+### Slice 8a: model profiles (1.5 days)
+
+Outcome: the chat knows which plugin steps Xolo runs on the requests of each
+model, with their configuration, and tells the member whether their messages
+to the selected model are pseudonymized.
+
+- `domain.ModelProfile` (plugin steps in run order, each with its origin and
+  opaque configuration, and whether every rule was resolved) and the
+  `ModelProfiles` port; the model choice carries the profile of each model,
+  best effort.
+- `internal/adapter/driven/xoloprovisioning`: GET only, over mutual TLS 1.3,
+  one snapshot per organization (teams, team settings, middlewares, virtual
+  models) for a time to live, the previous one serving while it is read again
+  or after a failed read; the chain resolved as Xolo's plugin hook and engine
+  do.
+- Composer notice per model and a pseudonymization row in the model list; no
+  new route.
+- Configuration: `CHAT_XOLO_PROVISIONING_URL` (empty disables),
+  `CHAT_XOLO_PROVISIONING_CERT_FILE`, `_KEY_FILE`, `_CA_FILE`,
+  `CHAT_XOLO_PROVISIONING_TENANT` (`default`, `api_token` mode),
+  `CHAT_XOLO_PROFILE_TTL` (`1m`, `5s` to `1h`).
+- No migration.
+- Check: chain resolution table, client against an `httptest` provisioning
+  API (pagination, failures, stale snapshot, shared read), the mutual TLS
+  client, configuration bounds, full document and fragment for each notice.
+- Decisions: the provisioning API is read rather than a resolved endpoint
+  added to Xolo, so the chat holds a certificate with authority over the
+  whole Xolo instance (deviation 5) and mirrors Xolo's resolution. Freshness
+  is a short cache, no event feed. The API does not list LLM models: a
+  middleware targeting LLM models counts as applying to every LLM model, and
+  the profile says the pseudonymization is only possible. A model without a
+  pseudonymizer is sent directly, with a notice.
+
+### Slice 8b: pseudonymization preview (2.5 days)
 
 Outcome: a message whose text or documents contain values Xolo would replace
-is held for review, shown side by side, and sent, edited or withdrawn by the
-member.
+for its model is held for review, shown side by side, and sent, edited or
+withdrawn by the member.
 
-- `Pseudonymizer` port; `internal/adapter/driven/pseudonymizer` (go-anon);
-  CLI `chat pseudonymization fetch|preview`.
-- Held `review` status, one message in flight per conversation, confirm,
-  withdraw (returned as a draft) and edit routes, side-by-side dialog. An
-  engine error sends the message without preview and logs no text.
+- `Pseudonymizer` port taking the pseudonymizer steps of the model's profile;
+  `internal/adapter/driven/pseudonymizer` (go-anon) translates Xolo's plugin
+  configuration into the same recognizer and anonymizer options as the
+  plugin; CLI `chat pseudonymization fetch|preview`.
+- A model without a pseudonymizer step sends at once. Held `review` status,
+  one message in flight per conversation, confirm, withdraw (returned as a
+  draft) and edit routes, side-by-side dialog. An engine error or an
+  unreadable profile sends the message without preview and logs no text.
 - Models baked into the image under `/usr/share/chat/models`.
 - Configuration: `CHAT_PSEUDONYMIZATION_ENABLED` (`true`),
-  `CHAT_PSEUDONYMIZATION_MODELS_DIR` (`.models`).
-- Migration `000022_chat_message_review`: `review` status, preview texts and
+  `CHAT_PSEUDONYMIZATION_MODELS_DIR` (`.models`),
+  `CHAT_PSEUDONYMIZATION_LANGUAGES` (`fr`).
+- Migration `000023_chat_message_review`: `review` status, preview texts and
   replacement counts on messages and attachments.
-- Check: held, confirmed, withdrawn, edited and engine-error paths; `make
+- Check: held, confirmed, withdrawn, edited, no-plugin, unreadable-profile and
+  engine-error paths; Xolo configuration translated into options; `make
   docker-build`.
 
 ## Slice 9: managed gateway and member budget (2.5 days)
@@ -403,7 +449,8 @@ explains a Xolo outage.
 | 5 History | 4 | 1.5 |
 | 6 Text documents | 3 | 1.5 |
 | 7 Office documents | 6 | 1.5 |
-| 8 Pseudonymization preview | 6 | 2.5 |
+| 8a Model profiles | 3 | 1.5 |
+| 8b Pseudonymization preview | 6, 8a | 2.5 |
 | 9 Managed gateway and member budget | 3 | 2.5 |
 | 10 Retention and export | 3 | 1.5 |
 | 11 Contract and resilience | 9 | 1 |
@@ -419,6 +466,9 @@ implementation order.
   export and delete.
 - English UI and translations.
 - Links to the Xolo console for tenant owners.
+- A read-only, resolved model profile in Xolo (or a provisioning scope
+  limited to reads), so the chat drops its provisioning certificate and the
+  chain resolution it mirrors (slice 8a).
 - Open product questions carried from `../demo/chat-demo/docs/aparte/QUESTIONS.md`
   are answered in the slice they affect.
 
@@ -429,6 +479,10 @@ implementation order.
    `delegated` mode (D2). Documented in `docs/authentication.md` and
    `internal/core/auth/doc.go` (slice 9).
 3. go-anon is a GPL-3.0 dependency, and its models (about 72 MB) are in the
-   image (D8). Documented in `README.md` (slice 8).
+   image (D8). Documented in `README.md` (slice 8b).
 4. `CHAT_BRAND_*` variables name files read at startup. Documented in
    `README.md`, `internal/config/doc.go` and `docs/branding.md` (slice 2).
+5. The chat holds a client certificate of Xolo's provisioning API, which
+   grants authority over the whole Xolo instance; the chat only reads.
+   Documented in `README.md`, `docs/security-privacy-checklist.md` and
+   `internal/adapter/driven/xoloprovisioning/doc.go` (slice 8a).

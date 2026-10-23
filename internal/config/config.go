@@ -123,7 +123,19 @@ type Config struct {
 	XoloAPIToken              string        `env:"XOLO_API_TOKEN" envDefault:""`
 	XoloDefaultModel          string        `env:"XOLO_DEFAULT_MODEL" envDefault:""`
 	XoloResponseHeaderTimeout time.Duration `env:"XOLO_RESPONSE_HEADER_TIMEOUT" envDefault:"30s"`
-	MaxMessageBytes           int           `env:"MAX_MESSAGE_BYTES" envDefault:"16384"`
+	// XoloProvisioningURL, when set, reads what the gateway applies to each
+	// model from Xolo's provisioning API, over mutual TLS with the client
+	// certificate, key and CA files. XoloProvisioningTenant is the slug of
+	// the gateway tenant read in api_token mode; delegated mode reads the
+	// tenant of the chat tenant's ID. XoloProfileTTL is how long a read is
+	// used.
+	XoloProvisioningURL      string        `env:"XOLO_PROVISIONING_URL" envDefault:""`
+	XoloProvisioningCertFile string        `env:"XOLO_PROVISIONING_CERT_FILE" envDefault:""`
+	XoloProvisioningKeyFile  string        `env:"XOLO_PROVISIONING_KEY_FILE" envDefault:""`
+	XoloProvisioningCAFile   string        `env:"XOLO_PROVISIONING_CA_FILE" envDefault:""`
+	XoloProvisioningTenant   string        `env:"XOLO_PROVISIONING_TENANT" envDefault:"default"`
+	XoloProfileTTL           time.Duration `env:"XOLO_PROFILE_TTL" envDefault:"1m"`
+	MaxMessageBytes          int           `env:"MAX_MESSAGE_BYTES" envDefault:"16384"`
 	// MaxAttachmentBytes bounds the files attached to one message, all
 	// together; MaxDocumentTextBytes bounds the text read from one of them.
 	MaxAttachmentBytes   int64 `env:"MAX_ATTACHMENT_BYTES" envDefault:"10485760"`
@@ -145,6 +157,10 @@ func (c Config) ChatEnabled() bool { return c.XoloAPIToken != "" || c.GatewayDel
 // GatewayDelegated reports whether the chat sends the member's access token
 // to the endpoint of the tenant's service binding.
 func (c Config) GatewayDelegated() bool { return c.XoloAuth == XoloAuthDelegated }
+
+// ModelProfilesEnabled reports whether the chat reads what the gateway
+// applies to each model from Xolo's provisioning API.
+func (c Config) ModelProfilesEnabled() bool { return c.XoloProvisioningURL != "" }
 
 // AuthRedirectURL is derived from BaseURL rather than configured, so the
 // redirect URI registered at the provider can never drift from the public URL
@@ -504,6 +520,7 @@ func (c Config) validateChat() []error {
 	if c.XoloResponseHeaderTimeout < time.Second || c.XoloResponseHeaderTimeout > 5*time.Minute {
 		errs = append(errs, errors.New("chat gateway response header timeout must be between one second and five minutes"))
 	}
+	errs = append(errs, c.validateModelProfiles()...)
 	if c.MaxMessageBytes < 1024 || c.MaxMessageBytes > 65536 {
 		errs = append(errs, errors.New("max message bytes must be between 1024 and 65536"))
 	}
@@ -515,6 +532,42 @@ func (c Config) validateChat() []error {
 	}
 	return errs
 }
+
+// validateModelProfiles checks the provisioning API settings: an https URL
+// and the three PEM files, all set together and only for an enabled chat.
+// The files themselves are read when the server starts.
+func (c Config) validateModelProfiles() []error {
+	var errs []error
+	files := []string{c.XoloProvisioningCertFile, c.XoloProvisioningKeyFile, c.XoloProvisioningCAFile}
+	if !c.ModelProfilesEnabled() {
+		if slices.ContainsFunc(files, func(file string) bool { return file != "" }) {
+			errs = append(errs, errors.New("chat gateway provisioning files require the provisioning URL"))
+		}
+	} else {
+		provisioning, err := url.Parse(c.XoloProvisioningURL)
+		switch {
+		case !c.ChatEnabled():
+			errs = append(errs, errors.New("chat gateway provisioning URL requires the chat to be enabled"))
+		case err != nil || provisioning.Scheme != "https" || provisioning.Host == "" || provisioning.User != nil || provisioning.RawQuery != "" || provisioning.Fragment != "":
+			errs = append(errs, errors.New("chat gateway provisioning URL must be an absolute https URL without credentials, a query, or a fragment"))
+		}
+		for _, file := range files {
+			if strings.TrimSpace(file) == "" || strings.TrimSpace(file) != file || strings.ContainsAny(file, "\r\n\x00") {
+				errs = append(errs, errors.New("chat gateway provisioning certificate, key and CA files must be valid paths"))
+				break
+			}
+		}
+	}
+	if !xoloTenantPattern.MatchString(c.XoloProvisioningTenant) {
+		errs = append(errs, errors.New("chat gateway provisioning tenant must be a slug of 1 to 63 lowercase letters, digits or hyphens"))
+	}
+	if c.XoloProfileTTL < 5*time.Second || c.XoloProfileTTL > time.Hour {
+		errs = append(errs, errors.New("chat gateway profile time to live must be between five seconds and one hour"))
+	}
+	return errs
+}
+
+var xoloTenantPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
 
 // xoloServicePattern matches an App Covenant application ID.
 var xoloServicePattern = regexp.MustCompile(`^[a-z][a-z0-9]{0,15}$`)

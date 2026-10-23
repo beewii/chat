@@ -2,6 +2,8 @@ package components
 
 import (
 	"strconv"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/a-h/templ"
 
@@ -43,9 +45,13 @@ type Composer struct {
 	// ModelLabel names the model the message goes to.
 	ModelLabel string
 	// Models and Selected offer the model choice of a new conversation; an
-	// open conversation keeps its model and sets neither.
+	// open conversation keeps its model and sets neither, but Model.
 	Models   []chatdomain.Model
 	Selected string
+	Model    string
+	// Profiles tell what the gateway applies to each model; nil when the
+	// chat does not read them.
+	Profiles map[string]chatdomain.ModelProfile
 	// Disabled refuses input; Help then says why.
 	Disabled bool
 	Help     string
@@ -59,6 +65,55 @@ type Composer struct {
 	// Reattach names the documents to choose again after a refusal.
 	AttachLimit int64
 	Reattach    []string
+}
+
+// pseudonymizations are the notices of the models the composer may send to,
+// each with whether it is the one selected. A notice names its model as the
+// model select does (labels, from OfferedLabels), so the one shown stays true
+// without JavaScript once the member picks another.
+func (c Composer) pseudonymizations(labels map[string]string) []pseudonymizationNotice {
+	if c.Profiles == nil {
+		return nil
+	}
+	type named struct{ id, name string }
+	models := []named{{c.Model, c.ModelLabel}}
+	if len(c.Models) > 0 {
+		models = models[:0]
+		for _, model := range c.Models {
+			models = append(models, named{model.ID, labels[model.ID]})
+		}
+	}
+	var notices []pseudonymizationNotice
+	for _, model := range models {
+		notice, ok := Pseudonymization(c.Profiles, model.id)
+		if !ok || model.id == "" {
+			continue
+		}
+		notices = append(notices, pseudonymizationNotice{
+			Tone:     notice.Tone,
+			Model:    model.id,
+			Text:     model.name + " : " + lowerFirst(notice.Label),
+			Selected: len(c.Models) == 0 || model.id == c.Selected,
+		})
+	}
+	return notices
+}
+
+// lowerFirst lowers the first letter of s, which a notice continues after
+// the model name.
+func lowerFirst(s string) string {
+	if s == "" {
+		return s
+	}
+	first, size := utf8.DecodeRuneInString(s)
+	return string(unicode.ToLower(first)) + s[size:]
+}
+
+type pseudonymizationNotice struct {
+	Tone     PseudonymizationTone
+	Model    string
+	Text     string
+	Selected bool
 }
 
 // MessageView is how a message renders in its conversation.

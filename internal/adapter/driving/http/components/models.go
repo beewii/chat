@@ -108,6 +108,50 @@ func groupDigits(n int64) string {
 	return grouped.String()
 }
 
+// PseudonymizationTone sorts what the gateway does with the personal values
+// a model receives.
+type PseudonymizationTone int
+
+const (
+	// PseudonymizationUnavailable means the gateway's configuration of the
+	// model could not be read or confirmed entirely, such as a personal
+	// model's, which the provisioning API does not serve.
+	PseudonymizationUnavailable PseudonymizationTone = iota
+	PseudonymizationActive
+	// PseudonymizationPossible means a pseudonymizing rule may apply, which
+	// the configuration read cannot confirm.
+	PseudonymizationPossible
+	PseudonymizationNone
+)
+
+// ModelPseudonymization says whether the gateway is configured to
+// pseudonymize the messages sent to a model.
+type ModelPseudonymization struct {
+	Tone          PseudonymizationTone
+	Label, Detail string
+}
+
+// Pseudonymization describes the profile of model among profiles. ok is
+// false when the chat does not read the gateway's configuration at all.
+func Pseudonymization(profiles map[string]chatdomain.ModelProfile, model string) (ModelPseudonymization, bool) {
+	if profiles == nil {
+		return ModelPseudonymization{}, false
+	}
+	profile, read := profiles[model]
+	steps := len(profile.StepsOf(chatdomain.PluginPseudonymizer)) > 0
+	switch {
+	case read && steps && profile.Exact:
+		// The gateway passes a message through as typed when its pseudonymizer
+		// fails: the chat only knows the configuration.
+		return ModelPseudonymization{PseudonymizationActive, "Pseudonymisation configurée par la passerelle", "La passerelle est configurée pour remplacer les valeurs personnelles qu'elle détecte avant de les transmettre au modèle. Si ce traitement échoue, elle transmet le message tel quel."}, true
+	case read && steps:
+		return ModelPseudonymization{PseudonymizationPossible, "Pseudonymisation possible", "Une règle de la passerelle peut pseudonymiser vos messages pour ce modèle, sans que cela ait pu être vérifié."}, true
+	case read && profile.Exact:
+		return ModelPseudonymization{PseudonymizationNone, "Sans pseudonymisation", "La passerelle transmet vos messages au modèle tels que vous les écrivez."}, true
+	}
+	return ModelPseudonymization{PseudonymizationUnavailable, "Configuration de pseudonymisation indisponible", "La configuration de la passerelle pour ce modèle n'a pas pu être lue ou vérifiée entièrement."}, true
+}
+
 // OfferedModels are the models a new conversation offers: each model once,
 // under its first name, and the selected one under whichever name it is.
 func OfferedModels(models []chatdomain.Model, selected string) []chatdomain.Model {
@@ -129,6 +173,30 @@ func ModelLabel(id string, models []chatdomain.Model) string {
 		}
 	}
 	return id[strings.LastIndex(id, "/")+1:]
+}
+
+// OfferedLabels names each offered model by its ID: its label, or its ID
+// when another offered model has the same label, as a team and its
+// organization may offer models of the same name, to which the gateway
+// applies different middlewares. A page computes it once for all the places
+// that name a model.
+func OfferedLabels(offered []chatdomain.Model) map[string]string {
+	labels := make(map[string]string, len(offered))
+	uses := make(map[string]int, len(offered))
+	for _, model := range offered {
+		label := model.Name
+		if label == "" {
+			label = model.ID[strings.LastIndex(model.ID, "/")+1:]
+		}
+		labels[model.ID] = label
+		uses[label]++
+	}
+	for id, label := range labels {
+		if uses[label] > 1 {
+			labels[id] = id
+		}
+	}
+	return labels
 }
 
 // FirstName is the first word of a display name, used to greet the member.

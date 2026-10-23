@@ -24,6 +24,7 @@ const chatStreamHeartbeat = 15 * time.Second
 
 type chatService interface {
 	ModelChoice(ctx context.Context, tenantID, gatewayToken string) (chatdomain.ModelChoice, error)
+	Models(ctx context.Context, tenantID, gatewayToken string) ([]chatdomain.Model, error)
 	Quota(ctx context.Context, owner chatdomain.Owner, gatewayToken string) (chatdomain.Quota, error)
 	ListConversations(context.Context, chatdomain.Owner) ([]chatdomain.Conversation, error)
 	SearchConversations(ctx context.Context, owner chatdomain.Owner, query string) ([]chatdomain.Conversation, error)
@@ -105,8 +106,9 @@ type conversationState struct {
 	Conversation chatdomain.Conversation
 	Messages     []chatdomain.Message
 	// Models are the models the gateway serves; nil when it could not be
-	// asked.
-	Models []chatdomain.Model
+	// asked. Profiles tell what the gateway applies to them.
+	Models   []chatdomain.Model
+	Profiles map[string]chatdomain.ModelProfile
 }
 
 // modelUnavailable reports that the gateway no longer serves the
@@ -132,6 +134,7 @@ func (s conversationState) composer() appcomponents.Composer {
 		Draft:       s.Draft,
 		FieldError:  s.FieldError,
 		ModelLabel:  appcomponents.ModelLabel(s.Conversation.Model, s.Models),
+		Model:       s.Conversation.Model,
 		Disabled:    s.modelUnavailable() || pending,
 		Help:        chatComposerHelp(false, s.modelUnavailable(), pending),
 		AttachLimit: s.AttachLimit,
@@ -140,21 +143,26 @@ func (s conversationState) composer() appcomponents.Composer {
 	if pending {
 		composer.StopPath = replyPath(s.Organization.Slug, s.Conversation.ID, reply.ID)
 	}
+	// A model the gateway no longer serves has no profile to tell.
+	if !s.modelUnavailable() {
+		composer.Profiles = s.Profiles
+	}
 	return composer
 }
 
 // servedModels are the models the gateway serves, nil when it could not be
-// asked. Serving none is an empty list, so the conversation's model is gone.
-func (h *handler) servedModels(r *http.Request) []chatdomain.Model {
+// asked, with their profiles. Serving none is an empty list, so the
+// conversation's model is gone.
+func (h *handler) servedModels(r *http.Request) ([]chatdomain.Model, map[string]chatdomain.ModelProfile) {
 	ctx := r.Context()
 	switch choice, err := h.chat.ModelChoice(ctx, tenantFromRequest(r).ID, gatewayToken(r)); {
 	case err == nil:
-		return choice.Models
+		return choice.Models, choice.Profiles
 	case errors.Is(err, chatdomain.ErrNoModels):
-		return []chatdomain.Model{}
+		return []chatdomain.Model{}, nil
 	default:
 		h.logger.WarnContext(ctx, "list chat models", "error", err)
-		return nil
+		return nil, nil
 	}
 }
 
@@ -250,7 +258,7 @@ func (h *handler) renderConversationMode(w http.ResponseWriter, r *http.Request,
 	state.Shell.ActiveConversation = conversationPath(access.Organization.Slug, conversation.ID)
 	// The served models only name the model and mark one that is gone; the
 	// conversation stays readable when the gateway cannot list them.
-	state.Models = h.servedModels(r)
+	state.Models, state.Profiles = h.servedModels(r)
 	h.renderPageOrFragment(w, r, status, conversationPage(state), conversationMain(state))
 }
 

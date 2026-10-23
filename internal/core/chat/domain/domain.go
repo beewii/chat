@@ -83,9 +83,13 @@ type ModelPrice struct {
 }
 
 // ModelChoice is the model list of a new conversation with its preselection.
+// Profiles holds what the gateway applies to each model: nil when the
+// gateway's configuration is not read at all, and without the models whose
+// profile could not be read.
 type ModelChoice struct {
 	Models   []Model
 	Selected string
+	Profiles map[string]ModelProfile
 }
 
 // Owner scopes every conversation to one member of one organization.
