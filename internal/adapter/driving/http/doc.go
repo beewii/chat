@@ -91,9 +91,13 @@
 // delegated mode. With Options.GatewayDelegated, a tenant without an active
 // binding and a refused member token have their own explanations, which ask
 // to reload or to sign in again, and the account menu leads to
-// GET .../chat/usage: the member's own budget per day, month and year, as a
-// full page or fragment, or why the gateway does not report it. Outside
-// delegated mode that page does not exist.
+// GET .../chat/usage: the member's own budget per day, month and year, its
+// monthly pace and the offered models' prices, as a full page or fragment, or
+// why the gateway does not report it. GET .../chat/usage/today is the
+// fragment of the day's budget the sidebar loads after the page (hx-get on
+// load); it is empty when the budget is not reported, so the preview
+// disappears without delaying the page. Outside delegated mode neither route
+// exists.
 //
 // The composer posts multipart/form-data with up to five files in its
 // documents field. readComposerForm reads the parts as a stream, in memory,

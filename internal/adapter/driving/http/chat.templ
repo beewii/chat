@@ -307,11 +307,11 @@ templ usageMain(state usageState) {
 	<title>{ appcomponents.PageTitle(ctx, "Consommation - "+state.Organization.Name) }</title>
 	@chatFrame(state.Shell, chatHeading("Consommation", state.Organization.Name)) {
 		<div class="min-h-0 flex-1 overflow-y-auto">
-			<section aria-labelledby="usage-budget" class="mx-auto grid w-full max-w-[760px] gap-4 px-[clamp(16px,4vw,40px)] py-8">
-				<h2 id="usage-budget" class="m-0 text-[20px] font-semibold">Mon budget</h2>
+			<section aria-labelledby="usage-budget" class="mx-auto grid w-full max-w-[960px] gap-4 px-[clamp(16px,4vw,40px)] py-8">
 				if state.Budget != nil {
-					@appcomponents.UsagePeriods(*state.Budget)
+					@appcomponents.UsageOverview(*state.Budget, state.Tariffs)
 				} else {
+					<h2 id="usage-budget" class="m-0 text-[20px] leading-7 font-semibold">Mon budget</h2>
 					<p class="m-0 text-[14px] text-pretty text-muted-foreground">{ state.Problem }</p>
 				}
 			</section>

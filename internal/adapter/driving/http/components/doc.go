@@ -14,7 +14,9 @@
 // navigation); without it the head shows the brand alone. The product name is rendered by
 // BrandName only, from DefaultBrandName until the brand is configurable; no
 // other component names a brand. UI copy is French. usage.templ holds
-// UsagePeriods, the member's budget per period from a UsageBudget, with the
-// progress primitive for a limited period; amounts are written the French
-// way and dates in the server's time zone.
+// UsageOverview, the member's budget per period from a UsageBudget with an
+// SVG gauge for a limited period (drawn with attributes, which the CSP
+// allows), the pace of the month and the ModelTariffs of the offered models,
+// and UsageToday, the sidebar's preview of the day; amounts are written the
+// French way and dates in the server's time zone.
 package components

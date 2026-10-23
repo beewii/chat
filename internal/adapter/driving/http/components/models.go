@@ -71,10 +71,13 @@ func modelPrice(price *chatdomain.ModelPrice) string {
 	case price.Prompt == 0 && price.Completion == 0:
 		return "Gratuit"
 	}
-	perMillion := func(perThousand float64) string {
-		return formatAmount(int64(math.Round(perThousand*1e9)), price.Currency)
-	}
-	return perMillion(price.Prompt) + " / " + perMillion(price.Completion) + " par million de tokens (entrée / sortie)"
+	return perMillionTokens(price.Prompt, price.Currency) + " / " + perMillionTokens(price.Completion, price.Currency) + " par million de tokens (entrée / sortie)"
+}
+
+// perMillionTokens writes a price per 1,000 tokens as the amount of a million
+// tokens.
+func perMillionTokens(perThousand float64, currency string) string {
+	return formatAmount(int64(math.Round(perThousand*1e9)), currency)
 }
 
 // formatAmount writes millionths of a currency unit rounded to the cent, in

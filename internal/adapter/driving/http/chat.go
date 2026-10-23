@@ -66,6 +66,7 @@ func (h *handler) registerChatRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /o/{organizationSlug}/chat", chat(h.startChat))
 	mux.HandleFunc("GET /o/{organizationSlug}/chat/search", chat(h.searchConversations))
 	mux.HandleFunc("GET /o/{organizationSlug}/chat/usage", chat(h.chatUsage))
+	mux.HandleFunc("GET /o/{organizationSlug}/chat/usage/today", chat(h.usageToday))
 	mux.HandleFunc("GET /o/{organizationSlug}/chat/{conversationID}", chat(h.conversation))
 	mux.HandleFunc("GET /o/{organizationSlug}/chat/{conversationID}/rename", chat(h.renameConversationForm))
 	mux.HandleFunc("POST /o/{organizationSlug}/chat/{conversationID}/title", chat(h.renameConversation))
@@ -541,8 +542,9 @@ type usageState struct {
 	Organization tenantdomain.Organization
 	Shell        appcomponents.Shell
 	// Budget is nil when the gateway cannot report it; Problem then says
-	// why.
+	// why. Tariffs is empty when the model list cannot be read.
 	Budget  *appcomponents.UsageBudget
+	Tariffs []appcomponents.ModelTariff
 	Problem string
 }
 
@@ -559,9 +561,16 @@ func (h *handler) chatUsage(w http.ResponseWriter, r *http.Request) {
 	}
 	access := organizationAccessFromRequest(r)
 	state := usageState{Organization: access.Organization, Shell: h.shell(r, access)}
+	state.Shell.User.UsageCurrent = true
 	switch quota, err := h.chat.Quota(r.Context(), chatOwner(r), gatewayToken(r)); {
 	case err == nil:
 		state.Budget = &appcomponents.UsageBudget{Quota: quota, Now: time.Now()}
+		// The prices complete the page; it renders without them.
+		if models, err := h.chat.Models(r.Context(), tenantFromRequest(r).ID, gatewayToken(r)); err == nil {
+			state.Tariffs = appcomponents.ModelTariffs(models)
+		} else {
+			h.logger.WarnContext(r.Context(), "list models for the usage page", "error", err)
+		}
 	case errors.Is(err, chatdomain.ErrQuotaUnavailable):
 		state.Problem = "Votre consommation n'est pas communiquée par la passerelle de modèles pour cette organisation."
 	case chatdomain.IsGatewayFailure(err):
@@ -572,4 +581,26 @@ func (h *handler) chatUsage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.renderPageOrFragment(w, r, http.StatusOK, usagePage(state), usageMain(state))
+}
+
+// usageToday is the fragment of the day's budget the sidebar loads after the
+// page, so a slow gateway never holds the page up. It answers an empty
+// fragment when the budget cannot be read, and the preview disappears.
+func (h *handler) usageToday(w http.ResponseWriter, r *http.Request) {
+	if h.chat == nil || !h.gatewayDelegated {
+		h.notFound(w, r)
+		return
+	}
+	slug := organizationAccessFromRequest(r).Organization.Slug
+	quota, err := h.chat.Quota(r.Context(), chatOwner(r), gatewayToken(r))
+	if err != nil {
+		if !errors.Is(err, chatdomain.ErrQuotaUnavailable) {
+			h.logger.WarnContext(r.Context(), "read member quota for the sidebar", "error", err)
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+	budget := appcomponents.UsageBudget{Quota: quota, Now: time.Now()}
+	h.render(w, r, http.StatusOK, appcomponents.UsageToday(budget.Today(), usagePath(slug), r.URL.Query().Has("current")))
 }

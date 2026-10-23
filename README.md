@@ -204,6 +204,7 @@ Tenant routes:
 | `POST .../replies/{replyID}/stop`, `.../regenerate`, `.../generate` | stop a reply, regenerate the latest one, resume one whose generation vanished |
 | `GET /o/{organizationSlug}/chat/search?q=` | search the member's conversations by title |
 | `GET /o/{organizationSlug}/chat/usage` | the member's own budget, in `delegated` mode only |
+| `GET /o/{organizationSlug}/chat/usage/today` | the sidebar's preview of the day's budget, an HTML fragment, empty when the gateway does not report it; `delegated` mode only |
 | `GET .../{conversationID}/rename`, `POST .../title` | rename a conversation (80 characters at most) |
 | `GET` and `POST .../{conversationID}/delete` | confirm, then delete a conversation and its messages |
 | `GET .../{conversationID}/export` | download a conversation as Markdown |
@@ -346,10 +347,15 @@ chat pages; the conversations stay readable. See
 [Authentication](docs/authentication.md#delegated-gateway-access-deviation) for
 the stored token. In this mode only, the account menu leads to
 `/o/{slug}/chat/usage`: the member's own budget in the organization per day,
-month and year, read from Xolo's `GET /quota` each time the page opens. It is
-the personal budget or the member's share of the organization's, never the
+month and year, read from Xolo's `GET /quota` each time the page opens, as a
+gauge per period, the pace of the month (average per day, days before the
+renewal) and the prices of the offered models from `GET /models`. It is the
+personal budget or the member's share of the organization's, never the
 organization's whole budget; with the application token, Xolo would report the
-token's owner, so the page does not exist.
+token's owner, so the page does not exist. The sidebar previews the day's
+budget between the history and the account: htmx loads it after the page from
+`/o/{slug}/chat/usage/today`, so a slow gateway never holds a page up, and the
+preview disappears when the budget is not reported.
 
 A message carries up to five documents: plain text (`.txt`), Markdown (`.md`,
 `.markdown`) or CSV (`.csv`) in UTF-8, Word (`.docx`), OpenDocument text

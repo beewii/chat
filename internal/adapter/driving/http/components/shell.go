@@ -70,9 +70,12 @@ type UserMenu struct {
 	// MembersHref and TeamsHref are empty without the permission to manage
 	// members or teams. UsageHref shows the member's own budget, empty unless
 	// the gateway knows the member.
-	MembersHref   string
-	TeamsHref     string
-	UsageHref     string
+	MembersHref string
+	TeamsHref   string
+	UsageHref   string
+	// UsageCurrent is set on the usage page, which the budget preview of the
+	// sidebar then marks as current.
+	UsageCurrent  bool
 	TenantConsole bool
 }
 

@@ -29,6 +29,9 @@ templ AppShell(shell Shell) {
 					@organizationLinks(shell)
 				}
 			}
+			if shell.User.UsageHref != "" {
+				@usageTodaySlot(shell.User)
+			}
 			@sidebar.Footer(sidebar.FooterProps{Class: "relative gap-0 border-t border-border px-2.5 pt-2 pb-2.5"}) {
 				@accountMenu(shell)
 				@SourceNotice("px-2 pt-1.5")
@@ -48,6 +51,16 @@ templ AppShell(shell Shell) {
 		}
 	}
 	@LiveRegions()
+}
+
+// usageTodaySlot loads the day's budget once the page is shown; it stays
+// empty without JavaScript or when the gateway does not report the budget.
+templ usageTodaySlot(user UserMenu) {
+	{{ path := user.UsageHref + "/today" }}
+	if user.UsageCurrent {
+		{{ path += "?current" }}
+	}
+	<div class="px-2.5 pb-2 empty:hidden" hx-get={ path } hx-trigger="load" hx-swap="innerHTML" data-usage-today-slot></div>
 }
 
 // LiveRegions are the polite and assertive announcement regions and the
