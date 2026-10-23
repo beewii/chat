@@ -624,3 +624,12 @@ type notFoundState struct {
 	Organization tenantdomain.Organization
 	Shell        appcomponents.Shell
 }
+
+// greeting welcomes the member by first name, or plainly when the identity
+// gives none.
+func greeting(firstName string) string {
+	if firstName == "" {
+		return "Bonjour."
+	}
+	return "Bonjour " + firstName + "."
+}

@@ -629,6 +629,58 @@
     sendDelete(true);
   });
 
+  // The model menu replaces the native select, which stays in the form: a
+  // choice in the menu sets it, so the status chips follow as they do.
+  function setupModelMenus(root) {
+    root.querySelectorAll("[data-model-menu-trigger][hidden]").forEach(function (trigger) {
+      var form = trigger.closest("form");
+      var select = form && form.querySelector("[data-model-select]");
+      if (!select) {
+        return;
+      }
+      select.hidden = true;
+      trigger.hidden = false;
+    });
+  }
+
+  document.addEventListener("click", function (event) {
+    var option = event.target instanceof Element && event.target.closest("[data-model-option]");
+    var select = document.getElementById("composer-model");
+    if (!option || !select) {
+      return;
+    }
+    select.value = option.getAttribute("data-model-option");
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    var label = option.getAttribute("data-model-label");
+    var trigger = document.querySelector("[data-model-menu-trigger]");
+    if (trigger) {
+      trigger.setAttribute("aria-label", "Modèle : " + label);
+      trigger.querySelector("[data-model-menu-label]").textContent = label;
+    }
+    var composer = document.getElementById("composer");
+    if (composer) {
+      composer.labels.forEach(function (text) {
+        text.textContent = "Votre message à " + label;
+      });
+    }
+  });
+
+  // Send waits for a message: an empty composer cannot send.
+  function syncSend(root) {
+    root.querySelectorAll("[data-composer] textarea").forEach(function (textarea) {
+      var send = textarea.form.querySelector("[data-send]");
+      if (send && !textarea.disabled) {
+        send.disabled = textarea.value.trim() === "";
+      }
+    });
+  }
+
+  document.addEventListener("input", function (event) {
+    if (event.target.matches("[data-composer] textarea")) {
+      syncSend(event.target.form);
+    }
+  });
+
   // The composer shows whether the gateway pseudonymizes the selected model.
   document.addEventListener("change", function (event) {
     if (event.target.id !== "composer-model") {
@@ -704,7 +756,9 @@
   document.addEventListener("htmx:load", function (event) {
     showCopyButtons(event.target);
     setupReviews(event.target);
+    setupModelMenus(event.target);
     restoreDraft(event.target);
+    syncSend(event.target);
     hidePendingDelete();
     if (event.target.matches("[data-thread]") || event.target.querySelector("[data-thread]")) {
       scrollToEnd();
@@ -715,8 +769,10 @@
   function start() {
     showCopyButtons(document);
     setupReviews(document);
+    setupModelMenus(document);
     settleSentDraft();
     restoreDraft(document);
+    syncSend(document);
     scrollToEnd();
     focusReview(document);
   }

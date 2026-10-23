@@ -31,6 +31,7 @@ func (h *handler) shell(r *http.Request, access tenantdomain.OrganizationAccess)
 		User: appcomponents.UserMenu{
 			ID:            identity.ID,
 			Name:          displayName(identity.DisplayName, identity.Email),
+			FirstName:     appcomponents.FirstName(identity.DisplayName),
 			Email:         identity.Email,
 			TenantConsole: actorFromRequest(r).TenantRole.Permits(tenantdomain.PermissionManageOrganizations),
 		},

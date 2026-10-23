@@ -83,8 +83,8 @@
 // offered model, only the selected one visible, and chat.js follows the
 // model select. Each notice is a chip after the model, a details element
 // whose detail explains the status and, with Options.PseudonymizationPreview,
-// says whether a preview comes before sending; the model list shows each
-// model's status line. The model select, the model list and each composer notice
+// says whether a preview comes before sending; the model menu shows each
+// model's status line. The model select, the model menu and each composer notice
 // name a model alike, by its ID when another offered model has the same
 // name, so without JavaScript, where the notice of the model selected when
 // the page rendered stays, it never describes another. No route is added.
@@ -129,7 +129,7 @@
 // stored. Without JavaScript the page refreshes while a reply is pending,
 // except when it gives back a refused draft, and offers to resume one whose
 // generation vanished. Stop and Regenerate are form posts. While a reply
-// generates, the composer keeps a draft refused meanwhile read-only, so Stop
+// generates, the composer keeps a draft refused meanwhile editable, so Stop
 // posts it and the conversation is rendered with it instead of redirecting.
 // A reply action whose form cannot be read is refused before it runs.
 //

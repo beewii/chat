@@ -45,7 +45,7 @@ templ attachButton(c Composer) {
 		for="composer-documents"
 		title={ attachHelp(c.AttachLimit) }
 		aria-describedby="composer-attach-help"
-		class={ "inline-flex size-9 cursor-pointer items-center justify-center rounded-[8px] text-muted-foreground hover:bg-accent hover:text-foreground has-[+input:disabled]:pointer-events-none has-[+input:disabled]:opacity-50 [&_svg]:size-[17px] " + focusOutline }
+		class={ "inline-flex size-10 flex-none cursor-pointer items-center justify-center rounded-full text-muted-foreground shadow-[inset_0_0_0_1px_var(--border-strong)] hover:bg-hover hover:text-foreground has-[+input:disabled]:pointer-events-none has-[+input:disabled]:opacity-50 [&_svg]:size-[18px] " + focusOutline }
 		data-attach-documents
 	>
 		@icon.Paperclip(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})

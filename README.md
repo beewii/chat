@@ -290,10 +290,16 @@ edit generated templ, the bundle or compiled CSS.
 ## Chat
 
 Every organization role holds the `use_chat` permission. A member opens
-`/o/{slug}/chat`, picks one of the chat models Xolo lists (with its declared
-description, capabilities, context and price; `CHAT_XOLO_DEFAULT_MODEL` is
-preselected when listed), and sends a message. Conversations are private to
-one member of one organization and are kept across reloads.
+`/o/{slug}/chat`, picks one of the chat models Xolo lists in the composer's
+model menu (its declared description, capabilities, context and price, and
+what the gateway does with its messages; a native select without JavaScript,
+a plain label when only one model is offered; `CHAT_XOLO_DEFAULT_MODEL` is
+preselected when listed), and sends a message. The composer is a floating
+card with round attach, send and stop actions; the draft stays editable while
+a reply generates, and the conversation follows the reply with the
+message-scroller primitive, with "Aller à la fin" once the member scrolls up.
+Conversations are private to one member of one organization and are kept
+across reloads.
 
 The sidebar lists the member's 50 most recent conversations, grouped as today,
 the previous seven days and older, by calendar day in the server's time zone

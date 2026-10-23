@@ -8,22 +8,16 @@ import (
 	chatdomain "github.com/beewii/chat/internal/core/chat/domain"
 )
 
-// modelCapability is a capability the model list shows as a badge and a
-// detail. Undeclared agrees with the gender of Row.
+// modelCapability is a capability the model menu shows as a badge.
 type modelCapability struct {
-	Label, Row, Undeclared string
-	has                    func(chatdomain.ModelCapabilities) bool
+	Label string
+	has   func(chatdomain.ModelCapabilities) bool
 }
 
 var modelCapabilities = []modelCapability{
-	{"Lit les images", "Lecture des images", "Non déclarée", func(c chatdomain.ModelCapabilities) bool { return c.Vision }},
-	{"Utilise des outils", "Utilisation d'outils", "Non déclarée", func(c chatdomain.ModelCapabilities) bool { return c.Tools }},
-	{"Raisonnement", "Raisonnement étendu", "Non déclaré", func(c chatdomain.ModelCapabilities) bool { return c.Reasoning }},
-}
-
-// ModelDetailRow is one line of a model's details.
-type ModelDetailRow struct {
-	Label, Value string
+	{"Lit les images", func(c chatdomain.ModelCapabilities) bool { return c.Vision }},
+	{"Utilise des outils", func(c chatdomain.ModelCapabilities) bool { return c.Tools }},
+	{"Raisonnement", func(c chatdomain.ModelCapabilities) bool { return c.Reasoning }},
 }
 
 // ModelBadges names the declared capabilities of a model; nil when the gateway
@@ -41,25 +35,14 @@ func ModelBadges(model chatdomain.Model) []string {
 	return badges
 }
 
-// ModelDetailRows describes a model as the gateway declares it.
-func ModelDetailRows(model chatdomain.Model) []ModelDetailRow {
-	rows := make([]ModelDetailRow, 0, len(modelCapabilities)+2)
-	for _, capability := range modelCapabilities {
-		value := capability.Undeclared
-		if model.Capabilities != nil {
-			value = "Non"
-			if capability.has(*model.Capabilities) {
-				value = "Oui"
-			}
-		}
-		rows = append(rows, ModelDetailRow{capability.Row, value})
-	}
-	context := "Non déclarée"
+// modelMeta is the context and the price of a model, as the gateway
+// declares them, under its name in the model menu.
+func modelMeta(model chatdomain.Model) []string {
+	context := "Taille de contexte non déclarée"
 	if model.ContextLength > 0 {
-		context = groupDigits(int64(model.ContextLength)) + " tokens"
+		context = "Contexte " + groupDigits(int64(model.ContextLength)) + " tokens"
 	}
-	rows = append(rows, ModelDetailRow{"Taille de contexte", context})
-	return append(rows, ModelDetailRow{"Tarif", modelPrice(model.Price)})
+	return []string{context, modelPrice(model.Price)}
 }
 
 // modelPrice writes a price per 1,000 tokens per million tokens, the unit

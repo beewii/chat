@@ -484,13 +484,24 @@ func TestNewChatOffersTheGatewayModels(t *testing.T) {
 	full, fragment := pageBodies(t, f.handler, "/o/main/chat")
 	for _, body := range []string{full, fragment} {
 		assertContains(t, body,
-			"<title>Nouvelle conversation - Main - Chat</title>", "<h1", "Nouvelle conversation", "Bonjour ada.",
+			"<title>Nouvelle conversation - Main - Chat</title>", `<h1 id="page-heading" class="sr-text">Nouvelle conversation</h1>`, "Bonjour.",
+			"Vos conversations dans Main ne sont visibles que par vous.",
 			`action="/o/main/chat"`, `name="message"`, `name="model"`, `value="acme/small">Small</option>`, `value="acme/large" selected>Large</option>`,
-			"Comparer les modèles disponibles", "Rapide et économe", "Utilise des outils", "32 000 tokens", "0,10 € / 0,30 € par million de tokens (entrée / sortie)", "Non communiqué par la passerelle",
+			// The menu shows the same data as the select, at the moment of
+			// the choice; chat.js reveals it.
+			"data-model-select", `data-model-menu-trigger`, `aria-label="Modèle : Large"`, `aria-label="Modèle de la conversation"`, `data-model-option="acme/small"`,
+			"Rapide et économe", "Utilise des outils", "Contexte 32 000 tokens", "0,10 € / 0,30 € par million de tokens (entrée / sortie)", "Non communiqué par la passerelle",
+			"Le modèle est fixé au premier message : pour en changer, démarrez une nouvelle conversation.",
+			`aria-label="Envoyer"`, `title="Envoyer (Entrée)"`, "rounded-4xl",
 			`href="/o/main/chat"`, ">Nouvelle conversation<",
 		)
 		assertContains(t, body, "Aucune conversation pour l'instant.", `href="/o/main/chat/search"`, `aria-keyshortcuts="Control+K"`)
-		refuteContains(t, body, ` href="/o/main/"`, `id="conversations-today"`, "data-model-pseudonymization", "Pseudonymisation")
+		refuteContains(t, body, ` href="/o/main/"`, `id="conversations-today"`, "data-model-pseudonymization", "Pseudonymisation", "Comparer les modèles disponibles")
+	}
+
+	// A named member is greeted by first name.
+	if got := greeting("Camille"); got != "Bonjour Camille." {
+		t.Errorf("greeting = %q", got)
 	}
 }
 
@@ -852,7 +863,8 @@ func TestStreamThatCannotStartEndsWithANotice(t *testing.T) {
 	f.store.readErr = errors.New("database unavailable")
 	f.store.mu.Unlock()
 	events := f.streamEvents(t, fmt.Sprintf("%s/replies/%d/stream", path, replyID), "done")
-	assertContains(t, events[len(events)-1], fmt.Sprintf(`id="message-%d"`, replyID), "La réponse n'a pas pu être suivie.", `href="`+path+`"`)
+	assertContains(t, events[len(events)-1], fmt.Sprintf(`id="message-%d"`, replyID), "La réponse n'a pas pu être suivie.", `href="`+path+`"`,
+		"La réponse continue d'être générée sur le serveur : rechargez la conversation pour la retrouver.", "Recharger la conversation", `data-slot="alert"`)
 	assertContains(t, f.logs.String(), "level=ERROR", "read streamed conversation")
 }
 
@@ -959,13 +971,15 @@ func TestStopAfterARefusedSendKeepsTheDraft(t *testing.T) {
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("refused send status=%d", rec.Code)
 	}
+	// The draft stays editable while the reply runs; only sending waits.
 	readOnly, disabled := regexp.MustCompile(`<textarea[^>]*\sreadonly[\s>]`), regexp.MustCompile(`<textarea[^>]*\sdisabled[\s>]`)
-	if body := rec.Body.String(); !readOnly.MatchString(body) || disabled.MatchString(body) {
+	if body := rec.Body.String(); readOnly.MatchString(body) || disabled.MatchString(body) || strings.Contains(body, "data-send") {
 		t.Fatalf("pending composer textarea = %s", regexp.MustCompile(`<textarea[^>]*>`).FindString(body))
 	}
 	// The composer posts multipart; Stop sends its fields alone, as the
 	// request below does.
-	assertContains(t, rec.Body.String(), ">Brouillon gardé</textarea>", fmt.Sprintf(`formaction="%s/replies/%d/stop" formenctype="application/x-www-form-urlencoded"`, path, replyID))
+	assertContains(t, rec.Body.String(), ">Brouillon gardé</textarea>", fmt.Sprintf(`formaction="%s/replies/%d/stop" formenctype="application/x-www-form-urlencoded"`, path, replyID),
+		`aria-label="Arrêter la génération"`, "bg-primary text-primary-foreground")
 
 	rec = f.post(t, fmt.Sprintf("%s/replies/%d/stop", path, replyID), url.Values{"message": {"Brouillon gardé"}})
 	if rec.Code != http.StatusOK {

@@ -66,10 +66,12 @@ type OrganizationOption struct {
 
 // UserMenu lists who is signed in and the destinations of the account menu.
 type UserMenu struct {
-	// ID identifies the signed-in account.
-	ID    string
-	Name  string
-	Email string
+	// ID identifies the signed-in account. FirstName greets the member; it
+	// is empty when the identity names no one, only an email.
+	ID        string
+	Name      string
+	FirstName string
+	Email     string
 	// MembersHref and TeamsHref are empty without the permission to manage
 	// members or teams. UsageHref shows the member's own budget, empty unless
 	// the gateway knows the member.
