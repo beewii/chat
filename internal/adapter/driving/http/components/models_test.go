@@ -137,3 +137,27 @@ func TestModelDialogHelpers(t *testing.T) {
 		t.Error("modelCount wording")
 	}
 }
+
+func TestReplyUsageDescribesWhatTheGatewayReported(t *testing.T) {
+	price := &chatdomain.ModelPrice{Prompt: 0.0018, Completion: 0.0054, Currency: "EUR"}
+	for name, tt := range map[string]struct {
+		usage       chatdomain.ReplyUsage
+		price       *chatdomain.ModelPrice
+		text, label string
+	}{
+		"all": {chatdomain.ReplyUsage{PromptTokens: 12_400, CompletionTokens: 3_800, Model: "mistral-large-2411"}, price,
+			"12 400 tokens en entrée · 3 800 en sortie · ~0,04 € · mistral-large-2411",
+			"12 400 tokens en entrée, 3 800 tokens en sortie, coût estimé 0,04 €, réponse du modèle mistral-large-2411."},
+		"no price": {chatdomain.ReplyUsage{PromptTokens: 20, CompletionTokens: 5}, nil,
+			"20 tokens en entrée · 5 en sortie", "20 tokens en entrée, 5 tokens en sortie."},
+		"model only": {chatdomain.ReplyUsage{Model: "small-2503"}, price, "small-2503", "Réponse du modèle small-2503."},
+	} {
+		usage, ok := replyUsageOf(tt.usage, tt.price)
+		if !ok || usage.Text != tt.text || usage.Label != tt.label {
+			t.Errorf("%s: replyUsageOf = %+v, %v", name, usage, ok)
+		}
+	}
+	if _, ok := replyUsageOf(chatdomain.ReplyUsage{}, price); ok {
+		t.Error("nothing reported is described")
+	}
+}

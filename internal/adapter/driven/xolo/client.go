@@ -235,11 +235,18 @@ type completionRequest struct {
 }
 
 type streamChunk struct {
+	// Model names the model that answered, the provider's; the final chunk
+	// carries Usage when the provider reports its counters.
+	Model   string `json:"model"`
 	Choices []struct {
 		Delta struct {
 			Content string `json:"content"`
 		} `json:"delta"`
 	} `json:"choices"`
+	Usage *struct {
+		PromptTokens     int `json:"prompt_tokens"`
+		CompletionTokens int `json:"completion_tokens"`
+	} `json:"usage"`
 	Error *struct {
 		Type    string `json:"type"`
 		Code    string `json:"code"`
@@ -250,34 +257,35 @@ type streamChunk struct {
 // Stream reads the OpenAI-compatible event stream until [DONE]. A stream that
 // ends without it is a gateway failure, so a cut connection never passes for a
 // complete reply.
-func (c *Client) Stream(ctx context.Context, access domain.GatewayAccess, model string, turns []domain.Turn, onDelta func(string) error) error {
+func (c *Client) Stream(ctx context.Context, access domain.GatewayAccess, model string, turns []domain.Turn, onDelta func(string) error) (domain.ReplyUsage, error) {
 	payload := completionRequest{Model: model, Messages: make([]chatMessage, len(turns)), Stream: true}
 	for i, turn := range turns {
 		payload.Messages[i] = chatMessage{Role: string(turn.Role), Content: turn.Content}
 	}
 	body, err := json.Marshal(payload)
 	if err != nil {
-		return fmt.Errorf("encode completion request: %w", err)
+		return domain.ReplyUsage{}, fmt.Errorf("encode completion request: %w", err)
 	}
 	request, err := c.newRequest(ctx, access, http.MethodPost, "/chat/completions", bytes.NewReader(body))
 	if err != nil {
-		return fmt.Errorf("build completion request: %w", err)
+		return domain.ReplyUsage{}, fmt.Errorf("build completion request: %w", err)
 	}
 	request.Header.Set("Accept", "text/event-stream")
 	request.Header.Set("Content-Type", "application/json")
 	response, err := c.httpClient.Do(request)
 	if err != nil {
-		return fmt.Errorf("%w: stream: %w", domain.ErrGatewayUnavailable, err)
+		return domain.ReplyUsage{}, fmt.Errorf("%w: stream: %w", domain.ErrGatewayUnavailable, err)
 	}
 	defer response.Body.Close()
 	if err := statusError(response, domain.ErrModelUnavailable); err != nil {
-		return fmt.Errorf("stream: %w", err)
+		return domain.ReplyUsage{}, fmt.Errorf("stream: %w", err)
 	}
 
 	// Start from the default small buffer: a large first read buffer made the
 	// gateway's events arrive only at the end of the reply.
 	scanner := bufio.NewScanner(response.Body)
 	scanner.Buffer(nil, maxStreamLine)
+	var usage domain.ReplyUsage
 	for scanner.Scan() {
 		data, isData := strings.CutPrefix(scanner.Text(), "data:")
 		if !isData {
@@ -285,11 +293,11 @@ func (c *Client) Stream(ctx context.Context, access domain.GatewayAccess, model 
 		}
 		data = strings.TrimSpace(data)
 		if data == "[DONE]" {
-			return nil
+			return usage, nil
 		}
 		var chunk streamChunk
 		if err := json.Unmarshal([]byte(data), &chunk); err != nil {
-			return fmt.Errorf("%w: malformed stream chunk", domain.ErrGatewayUnavailable)
+			return usage, fmt.Errorf("%w: malformed stream chunk", domain.ErrGatewayUnavailable)
 		}
 		if chunk.Error != nil {
 			kind, code := domain.ErrGatewayUnavailable, chunk.Error.Code
@@ -298,21 +306,51 @@ func (c *Client) Stream(ctx context.Context, access domain.GatewayAccess, model 
 			} else if code == "" {
 				code = chunk.Error.Type
 			}
-			return fmt.Errorf("%w: stream error %s", kind, errorCode(code))
+			return usage, fmt.Errorf("%w: stream error %s", kind, errorCode(code))
 		}
+		usage = chunk.usage(usage)
 		for _, choice := range chunk.Choices {
 			if choice.Delta.Content == "" {
 				continue
 			}
 			if err := onDelta(choice.Delta.Content); err != nil {
-				return err
+				return usage, err
 			}
 		}
 	}
 	if err := scanner.Err(); err != nil {
-		return fmt.Errorf("%w: read stream: %w", domain.ErrGatewayUnavailable, err)
+		return usage, fmt.Errorf("%w: read stream: %w", domain.ErrGatewayUnavailable, err)
 	}
-	return fmt.Errorf("%w: stream ended before [DONE]", domain.ErrGatewayUnavailable)
+	return usage, fmt.Errorf("%w: stream ended before [DONE]", domain.ErrGatewayUnavailable)
+}
+
+// maxTokens bounds a reported token count; maxModelName a reported model
+// name, which is shown to the member.
+const (
+	maxTokens    = 100_000_000
+	maxModelName = 200
+)
+
+// modelName matches the model names the reply metadata keeps: letters,
+// digits and the punctuation of provider names, without spaces.
+var modelName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/@+-]*$`)
+
+// usage folds what a chunk reports into what the stream reported so far: a
+// later model name or counter replaces an earlier one, and an implausible
+// value is ignored.
+func (c streamChunk) usage(usage domain.ReplyUsage) domain.ReplyUsage {
+	if len(c.Model) <= maxModelName && modelName.MatchString(c.Model) {
+		usage.Model = c.Model
+	}
+	if c.Usage != nil {
+		if c.Usage.PromptTokens >= 0 && c.Usage.PromptTokens <= maxTokens {
+			usage.PromptTokens = c.Usage.PromptTokens
+		}
+		if c.Usage.CompletionTokens >= 0 && c.Usage.CompletionTokens <= maxTokens {
+			usage.CompletionTokens = c.Usage.CompletionTokens
+		}
+	}
+	return usage
 }
 
 // errorCodePattern accepts the machine-readable codes of OpenAI-compatible

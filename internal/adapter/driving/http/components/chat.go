@@ -1,7 +1,9 @@
 package components
 
 import (
+	"math"
 	"strconv"
+	"strings"
 	"unicode"
 	"unicode/utf8"
 
@@ -121,6 +123,9 @@ type pseudonymizationNotice struct {
 // MessageView is how a message renders in its conversation.
 type MessageView struct {
 	ModelLabel string
+	// Price is the declared price of the conversation's model, which
+	// estimates the cost of a reply; nil when unknown.
+	Price *chatdomain.ModelPrice
 	// ReplyPath is the path of the reply's routes; MessagePath that of a
 	// held message's.
 	ReplyPath   string
@@ -155,4 +160,40 @@ func (c Composer) textarea() textarea.Props {
 		Class:      "max-h-[260px] min-h-14 resize-none border-0 bg-transparent px-[18px] pt-3.5 pb-1 text-[16px] leading-[26px] shadow-none [field-sizing:content] focus-visible:ring-0 disabled:cursor-not-allowed disabled:bg-transparent disabled:opacity-100 dark:bg-transparent dark:disabled:bg-transparent",
 		Attributes: attributes,
 	}
+}
+
+// replyUsage is what the footer of a reply says of what the gateway
+// reported: Text, short, and Label, the sentence assistive technology reads.
+type replyUsage struct {
+	Text, Label string
+}
+
+// replyUsageOf describes the tokens of a reply, its cost estimated from the
+// model's declared price, and the model that answered; ok is false when the
+// gateway reported nothing.
+func replyUsageOf(usage chatdomain.ReplyUsage, price *chatdomain.ModelPrice) (replyUsage, bool) {
+	if !usage.Reported() {
+		return replyUsage{}, false
+	}
+	var text, label []string
+	if usage.PromptTokens > 0 || usage.CompletionTokens > 0 {
+		in, out := groupDigits(int64(usage.PromptTokens)), groupDigits(int64(usage.CompletionTokens))
+		text = append(text, in+" tokens en entrée", out+" en sortie")
+		label = append(label, in+" tokens en entrée", out+" tokens en sortie")
+		if price != nil {
+			cost := formatAmount(int64(math.Round((float64(usage.PromptTokens)*price.Prompt+float64(usage.CompletionTokens)*price.Completion)*1000)), price.Currency)
+			// "~" marks an estimate, unless the amount already says it is
+			// below the cent.
+			if !strings.HasPrefix(cost, "moins") {
+				cost = "~" + cost
+			}
+			text = append(text, cost)
+			label = append(label, "coût estimé "+strings.TrimPrefix(cost, "~"))
+		}
+	}
+	if usage.Model != "" {
+		text = append(text, usage.Model)
+		label = append(label, "réponse du modèle "+usage.Model)
+	}
+	return replyUsage{Text: strings.Join(text, " · "), Label: upperFirst(strings.Join(label, ", ")) + "."}, true
 }

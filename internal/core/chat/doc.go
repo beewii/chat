@@ -56,7 +56,8 @@
 // generation claims the pending reply for a lease longer than its timeout,
 // streams it and stores its final state, fenced by the claim's token:
 // complete, failed (with its kind and partial text) or stopped (with its
-// partial text). Stop, Close at shutdown or reaching MaxReplyBytes ends it as
+// partial text), with the domain.ReplyUsage the gateway reported, as far as
+// the stream got. Stop, Close at shutdown or reaching MaxReplyBytes ends it as
 // stopped; the final state is stored on a detached context, which Stop
 // awaits, and Close awaits until its own context ends, then cancels. A member generates at most
 // MaxConcurrentReplies replies at once in one instance: each one reserves its

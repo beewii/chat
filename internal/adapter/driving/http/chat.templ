@@ -127,7 +127,7 @@ templ conversationMain(state conversationState) {
 		}
 		// The transcript scrolls under the header unless a notice sits
 		// between them.
-		@appcomponents.Thread(state.Mode != conversationDelete && !state.modelUnavailable(), state.Messages, label, func(id int64) string {
+		@appcomponents.Thread(state.Mode != conversationDelete && !state.modelUnavailable(), state.Messages, label, appcomponents.ModelPriceOf(state.Conversation.Model, state.Models), func(id int64) string {
 			return replyPath(state.Organization.Slug, state.Conversation.ID, id)
 		}, func(id int64) string {
 			return messagePath(state.Organization.Slug, state.Conversation.ID, id)

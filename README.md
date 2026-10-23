@@ -324,7 +324,11 @@ The server stores the message with a pending reply, redirects to the
 conversation and generates the reply in the background: it asks Xolo
 (`POST /chat/completions`, streamed) with the full history, and the page
 streams the reply as it comes (server-sent events through the htmx SSE
-extension), then renders it as sanitized Markdown with copy buttons. Leaving
+extension), then renders it as sanitized Markdown with copy buttons. Under a
+finished reply, the chat shows what the stream reported: the prompt and
+completion tokens, a cost estimated from the model's declared price (Xolo may
+bill otherwise) and the provider's name of the model that answered, kept with
+the reply. Xolo exposes neither its own cost nor energy per request. Leaving
 the page does not stop the reply; a reload follows it again, and a member
 follows at most 16 replies at once. A member generates at most four
 replies at once per instance; beyond that, a new message is refused and

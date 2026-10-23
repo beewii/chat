@@ -22,7 +22,7 @@ import (
 
 // Thread is the transcript of a conversation, oldest message first. Only
 // the latest reply can be regenerated; a held message is reviewed in place.
-templ Thread(underHeader bool, messages []chatdomain.Message, modelLabel string, replyPath, messagePath func(int64) string) {
+templ Thread(underHeader bool, messages []chatdomain.Message, modelLabel string, price *chatdomain.ModelPrice, replyPath, messagePath func(int64) string) {
 	// The conversation opens at its end and follows a streamed reply while
 	// the member stays near it; scrolled up, "Aller à la fin" brings it back.
 	// Without JavaScript the viewport is a plain scrolling region.
@@ -32,7 +32,7 @@ templ Thread(underHeader bool, messages []chatdomain.Message, modelLabel string,
 				@messagescroller.Content(messagescroller.ContentProps{Class: "mx-auto w-full max-w-[768px] gap-6 px-[clamp(16px,3vw,24px)] pt-7 pb-10 in-data-under-header:pt-[80px]", Attributes: templ.Attributes{"aria-label": "Fil de la conversation", "data-thread": true}}) {
 					for i, m := range messages {
 						@messagescroller.Item(messagescroller.ItemProps{MessageID: messageID(m), ScrollAnchor: m.Role == chatdomain.RoleUser}) {
-							@ChatMessage(m, MessageView{ModelLabel: modelLabel, ReplyPath: replyPath(m.ID), MessagePath: messagePath(m.ID), Latest: i == len(messages)-1})
+							@ChatMessage(m, MessageView{ModelLabel: modelLabel, Price: price, ReplyPath: replyPath(m.ID), MessagePath: messagePath(m.ID), Latest: i == len(messages)-1})
 						}
 					}
 				}
@@ -115,6 +115,16 @@ templ ChatMessage(m chatdomain.Message, view MessageView) {
 										@icon.RefreshCw(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
 									}
 								</form>
+							}
+							if usage, ok := replyUsageOf(m.Usage, view.Price); ok {
+								// What the gateway reported of the reply; the cost is an
+								// estimate from the model's declared price.
+								<span
+									data-reply-usage
+									aria-label={ usage.Label }
+									title="Tokens lus et écrits par le modèle, tels que la passerelle les déclare. Le coût est estimé d'après le tarif déclaré du modèle : la passerelle peut facturer autrement."
+									class="ml-1.5 min-w-0 truncate text-[12px] text-muted-foreground tabular-nums"
+								>{ usage.Text }</span>
 							}
 						}
 					}

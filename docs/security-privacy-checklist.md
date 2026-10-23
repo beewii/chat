@@ -155,6 +155,11 @@ it is not an authenticity signature. See [adoption](provisioning-adoption.md).
       `chat_messages` and `chat_attachments`, under forced tenant RLS, private
       to one member of one organization, and never enter logs, audit,
       publication or webhooks.
+- [ ] Each finished reply keeps what the gateway reported of it: its prompt
+      and completion tokens and the provider's name of the model that
+      answered. Derived metadata without content, stored on `chat_messages`
+      under the same RLS and deleted with the reply; the gateway's completion
+      identifier is not kept, as it links to nothing.
 - [ ] Attached documents are read as text in memory, up to five per message
       within `CHAT_MAX_ATTACHMENT_BYTES`; the file is never stored or written
       to disk. The text read is kept with its file name, format and size, and

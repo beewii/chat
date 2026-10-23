@@ -58,8 +58,10 @@ func TestChatStoreRepliesArePrivateClaimedOnceAndOrdered(t *testing.T) {
 	if late, err := store.FinishReply(ctx, alice, first.ID, pending.ID, "", chat.Reply{Status: chat.StatusStopped}); err != nil || late.Status != chat.StatusPending {
 		t.Fatalf("finish without the claim = %+v, %v, want the reply left pending", late, err)
 	}
-	finished, err := store.FinishReply(ctx, alice, first.ID, pending.ID, token, chat.Reply{Status: chat.StatusFailed, Failure: chat.FailureContextTooLong, Content: "Half"})
-	if err != nil || finished.Status != chat.StatusFailed || finished.Failure != chat.FailureContextTooLong || finished.Content != "Half" {
+	// What the gateway reported is kept with the final state.
+	usage := chat.ReplyUsage{PromptTokens: 1240, CompletionTokens: 380, Model: "mistral-small-2503"}
+	finished, err := store.FinishReply(ctx, alice, first.ID, pending.ID, token, chat.Reply{Status: chat.StatusFailed, Failure: chat.FailureContextTooLong, Content: "Half", Usage: usage})
+	if err != nil || finished.Status != chat.StatusFailed || finished.Failure != chat.FailureContextTooLong || finished.Content != "Half" || finished.Usage != usage {
 		t.Fatalf("FinishReply() = %+v, %v", finished, err)
 	}
 	again, err := store.FinishReply(ctx, alice, first.ID, pending.ID, token, chat.Reply{Status: chat.StatusComplete, Content: "Late"})
@@ -88,12 +90,12 @@ func TestChatStoreRepliesArePrivateClaimedOnceAndOrdered(t *testing.T) {
 	}
 	want := []chat.Message{
 		{Role: chat.RoleUser, Content: "Hello", Status: chat.StatusComplete},
-		{Role: chat.RoleAssistant, Content: "Half", Status: chat.StatusFailed, Failure: chat.FailureContextTooLong},
+		{Role: chat.RoleAssistant, Content: "Half", Status: chat.StatusFailed, Failure: chat.FailureContextTooLong, Usage: usage},
 		{Role: chat.RoleUser, Content: "Again", Status: chat.StatusComplete},
 		{Role: chat.RoleAssistant, Content: "Partial", Status: chat.StatusStopped},
 	}
 	for i, message := range messages {
-		if message.Role != want[i].Role || message.Content != want[i].Content || message.Status != want[i].Status || message.Failure != want[i].Failure {
+		if message.Role != want[i].Role || message.Content != want[i].Content || message.Status != want[i].Status || message.Failure != want[i].Failure || message.Usage != want[i].Usage {
 			t.Fatalf("message %d = %+v, want %+v", i, message, want[i])
 		}
 		if i > 0 && message.ID <= messages[i-1].ID {

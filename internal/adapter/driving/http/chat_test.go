@@ -213,7 +213,7 @@ func (s *memoryChatStore) FinishReply(_ context.Context, owner chatdomain.Owner,
 		if message.ID == replyID {
 			if message.Status == chatdomain.StatusPending && stored.claimed[replyID] == token {
 				delete(stored.claimed, replyID)
-				message.Status, message.Failure, message.Content = reply.Status, reply.Failure, reply.Content
+				message.Status, message.Failure, message.Content, message.Usage = reply.Status, reply.Failure, reply.Content, reply.Usage
 				stored.messages[i] = message
 			}
 			return message, nil
@@ -289,6 +289,8 @@ type fakeXolo struct {
 	modelsStatus     int
 	completionStatus int
 	reply            string
+	// usage, when set, is the final chunk that reports the reply.
+	usage string
 	// hold, when set, keeps a completion open after its first fragment.
 	hold       chan struct{}
 	requests   []string
@@ -330,7 +332,7 @@ func (x *fakeXolo) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "/api/v1/chat/completions":
 		body, _ := io.ReadAll(r.Body)
 		x.requests = append(x.requests, string(body))
-		status, reply, hold := x.completionStatus, x.reply, x.hold
+		status, reply, hold, usage := x.completionStatus, x.reply, x.hold, x.usage
 		x.mu.Unlock()
 		if status != 0 {
 			w.WriteHeader(status)
@@ -347,6 +349,9 @@ func (x *fakeXolo) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			case <-r.Context().Done():
 				return
 			}
+		}
+		if usage != "" {
+			_, _ = fmt.Fprintf(w, "data: %s\n\n", usage)
 		}
 		_, _ = io.WriteString(w, "data: [DONE]\n\n")
 	default:

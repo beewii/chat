@@ -485,8 +485,9 @@ implementation order.
 ## Later
 
 - Per-tenant branding, provisioned by the console as an App Covenant resource.
-- Pinned conversations; content search; tools; token and cost details per
-  reply; changing the model of a conversation; editing a sent message; bulk
+- Pinned conversations; content search; tools; the gateway's own cost,
+  energy and CO2 per reply (the chat shows the tokens and model the stream
+  reports, and estimates the cost from the declared price); changing the model of a conversation; editing a sent message; bulk
   export and delete.
 - English UI and translations.
 - Links to the Xolo console for tenant owners.

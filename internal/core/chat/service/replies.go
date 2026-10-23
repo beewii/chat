@@ -278,11 +278,12 @@ func (s *Service) stream(active *activeReply, conversation domain.Conversation, 
 	// and a tenant gateway that cannot be reached fails it like the gateway.
 	err := active.ctx.Err()
 	var access domain.GatewayAccess
+	var usage domain.ReplyUsage
 	if err == nil {
 		access, err = s.access(streamCtx, key.owner.TenantID, active.gatewayToken)
 	}
 	if err == nil {
-		err = s.completer.Stream(streamCtx, access, conversation.Model, domain.History(before(messages, key.replyID)), func(delta string) error {
+		usage, err = s.completer.Stream(streamCtx, access, conversation.Model, domain.History(before(messages, key.replyID)), func(delta string) error {
 			// The store cannot keep NUL, so a reply carrying one is stored
 			// without it.
 			delta = strings.ReplaceAll(delta, "\x00", "")
@@ -307,6 +308,7 @@ func (s *Service) stream(active *activeReply, conversation domain.Conversation, 
 		s.options.Logger.WarnContext(active.ctx, "chat reply failed", "conversation_id", conversation.ID, "model", conversation.Model, "error", err)
 		reply = domain.Reply{Status: domain.StatusFailed, Failure: domain.FailureFor(err), Content: content.String()}
 	}
+	reply.Usage = usage
 
 	// The reply may have been stopped or the service closed; the final state
 	// is stored regardless, unless Close stopped waiting for it.

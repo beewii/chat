@@ -169,6 +169,25 @@ type Message struct {
 	// stay once it is sent.
 	Preview      string
 	Replacements []Replacement
+	// Usage is what the gateway reported of an assistant reply; zero when it
+	// reported nothing.
+	Usage ReplyUsage
+}
+
+// ReplyUsage is what the gateway reports at the end of a reply: the tokens
+// of the history it read and of the reply it wrote, and the name of the
+// model that answered, the provider's, which may differ from the model the
+// conversation asked for, such as behind a virtual model. Each is zero when
+// the gateway does not report it.
+type ReplyUsage struct {
+	PromptTokens     int
+	CompletionTokens int
+	Model            string
+}
+
+// Reported tells whether the gateway reported anything of the reply.
+func (u ReplyUsage) Reported() bool {
+	return u.PromptTokens > 0 || u.CompletionTokens > 0 || u.Model != ""
 }
 
 // MemberMessage is a member message ready to store. A Held message waits for
@@ -198,6 +217,7 @@ type Reply struct {
 	Status  MessageStatus
 	Failure Failure
 	Content string
+	Usage   ReplyUsage
 }
 
 // Turn is one message of the history sent to the gateway.

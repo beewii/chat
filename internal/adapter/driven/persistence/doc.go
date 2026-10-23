@@ -166,4 +166,8 @@
 // pending reply; WithdrawMessage deletes it with its documents and returns it
 // as a draft, deleting the conversation it leaves empty; both refuse a
 // message no longer held. Rollback refuses while a message is held.
+// Migration 000024 keeps what the gateway reported of a finished reply:
+// prompt_tokens, completion_tokens and answered_model, null when unreported,
+// allowed on a finished assistant message only. FinishReply stores them with
+// the final state.
 package persistence

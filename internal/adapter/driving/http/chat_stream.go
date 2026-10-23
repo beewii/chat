@@ -175,6 +175,7 @@ func (h *handler) streamReply(w http.ResponseWriter, r *http.Request) {
 		}
 		view := appcomponents.MessageView{
 			ModelLabel:  label,
+			Price:       appcomponents.ModelPriceOf(state.Conversation.Model, state.Models),
 			ReplyPath:   replyPath(access.Organization.Slug, conversationID, m.ID),
 			MessagePath: messagePath(access.Organization.Slug, conversationID, m.ID),
 			Latest:      i == len(state.Messages)-1,

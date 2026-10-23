@@ -15,9 +15,11 @@ type ModelCatalog interface {
 }
 
 // Completer streams the next assistant turn of a history. It calls onDelta
-// for each text fragment in order and stops with onDelta's error.
+// for each text fragment in order and stops with onDelta's error. It returns
+// what the gateway reported of the reply, as far as it got, also with an
+// error.
 type Completer interface {
-	Stream(ctx context.Context, access domain.GatewayAccess, model string, turns []domain.Turn, onDelta func(string) error) error
+	Stream(ctx context.Context, access domain.GatewayAccess, model string, turns []domain.Turn, onDelta func(string) error) (domain.ReplyUsage, error)
 }
 
 // QuotaReader reads the budget of the member the access authenticates inside

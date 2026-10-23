@@ -177,6 +177,30 @@ func TestConversationScrollsWithTheMessageScroller(t *testing.T) {
 	}
 }
 
+func TestRepliesShowWhatTheGatewayReported(t *testing.T) {
+	f := newChatFixture(t)
+	// Small declares 0,10 € / 0,30 € per million tokens.
+	f.xolo.update(func(x *fakeXolo) {
+		x.usage = `{"model":"small-2503","choices":[{"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":12400,"completion_tokens":3800,"total_tokens":16200}}`
+	})
+	path := f.start(t, "Bonjour")
+	f.settle(t, path)
+	full, fragment := pageBodies(t, f.handler, path)
+	for _, body := range []string{full, fragment} {
+		assertContains(t, body, "data-reply-usage",
+			"12 400 tokens en entrée · 3 800 en sortie · moins de 0,01 € · small-2503",
+			`aria-label="12 400 tokens en entrée, 3 800 tokens en sortie, coût estimé moins de 0,01 €, réponse du modèle small-2503."`,
+			"Le coût est estimé d'après le tarif déclaré du modèle")
+	}
+
+	// Nothing reported, nothing shown.
+	f.xolo.update(func(x *fakeXolo) { x.usage = "" })
+	other := f.start(t, "Encore")
+	f.settle(t, other)
+	body, _ := pageBodies(t, f.handler, other)
+	refuteContains(t, body, "data-reply-usage")
+}
+
 func TestDeletePageOpensTheDialog(t *testing.T) {
 	f := newChatFixture(t)
 	path := f.start(t, "Bonjour")

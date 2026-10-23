@@ -172,6 +172,17 @@ func ModelLabel(id string, models []chatdomain.Model) string {
 	return id[strings.LastIndex(id, "/")+1:]
 }
 
+// ModelPriceOf is the declared price of model among models, nil when the
+// gateway does not list it or declares none.
+func ModelPriceOf(id string, models []chatdomain.Model) *chatdomain.ModelPrice {
+	for _, model := range models {
+		if model.ID == id {
+			return model.Price
+		}
+	}
+	return nil
+}
+
 // OfferedLabels names each offered model by its ID: its label, or its ID
 // when another offered model has the same label, as a team and its
 // organization may offer models of the same name, to which the gateway

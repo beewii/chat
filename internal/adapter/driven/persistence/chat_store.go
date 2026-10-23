@@ -27,7 +27,7 @@ func NewChatStore(pool *pgxpool.Pool) *ChatStore { return &ChatStore{pool: pool}
 
 const (
 	conversationColumns = `id, title, model, created_at, updated_at`
-	messageColumns      = `id, role, status, COALESCE(failure, ''), content, created_at, COALESCE(preview, ''), replacements`
+	messageColumns      = `id, role, status, COALESCE(failure, ''), content, created_at, COALESCE(preview, ''), replacements, COALESCE(prompt_tokens, 0), COALESCE(completion_tokens, 0), COALESCE(answered_model, '')`
 )
 
 // storedReplacement is the JSON form of a replacement in chat_messages.
@@ -210,11 +210,13 @@ func (s *ChatStore) FinishReply(ctx context.Context, owner domain.Owner, convers
 			return err
 		}
 		err := scanMessage(tx.QueryRow(ctx, `
-			UPDATE chat_messages SET status = $5, failure = NULLIF($6, ''), content = $7, claimed_at = NULL, claim_token = NULL
+			UPDATE chat_messages SET status = $5, failure = NULLIF($6, ''), content = $7, claimed_at = NULL, claim_token = NULL,
+			  prompt_tokens = NULLIF($8, 0), completion_tokens = NULLIF($9, 0), answered_model = NULLIF($10, '')
 			WHERE tenant_id = $1 AND conversation_id = $2 AND id = $3 AND role = 'assistant' AND status = 'pending'
 			  AND claim_token IS NOT DISTINCT FROM NULLIF($4, '')::uuid
 			RETURNING `+messageColumns,
-			owner.TenantID, conversationID, replyID, token, string(reply.Status), string(reply.Failure), reply.Content), &finished)
+			owner.TenantID, conversationID, replyID, token, string(reply.Status), string(reply.Failure), reply.Content,
+			reply.Usage.PromptTokens, reply.Usage.CompletionTokens, reply.Usage.Model), &finished)
 		if !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
@@ -515,7 +517,8 @@ func readMessages(ctx context.Context, tx pgx.Tx, tenantID, conversationID strin
 
 func scanMessage(row pgx.Row, message *domain.Message) error {
 	var replacements []byte
-	if err := row.Scan(&message.ID, &message.Role, &message.Status, &message.Failure, &message.Content, &message.CreatedAt, &message.Preview, &replacements); err != nil {
+	if err := row.Scan(&message.ID, &message.Role, &message.Status, &message.Failure, &message.Content, &message.CreatedAt, &message.Preview, &replacements,
+		&message.Usage.PromptTokens, &message.Usage.CompletionTokens, &message.Usage.Model); err != nil {
 		return err
 	}
 	if len(replacements) == 0 {

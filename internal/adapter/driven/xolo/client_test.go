@@ -129,21 +129,50 @@ func TestStreamSendsHistoryAndDeliversDeltasInOrder(t *testing.T) {
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = io.WriteString(w, ": keep-alive\n\n"+
-			`data: {"choices":[{"index":0,"delta":{"role":"assistant","content":"Sec"},"finish_reason":null}]}`+"\n\n"+
-			`data: {"choices":[{"index":0,"delta":{"content":"ond\nline"},"finish_reason":null}]}`+"\n\n"+
-			`data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"total_tokens":3}}`+"\n\n"+
+			`data: {"model":"mistral-small-2503","choices":[{"index":0,"delta":{"role":"assistant","content":"Sec"},"finish_reason":null}]}`+"\n\n"+
+			`data: {"model":"mistral-small-2503","choices":[{"index":0,"delta":{"content":"ond\nline"},"finish_reason":null}]}`+"\n\n"+
+			`data: {"model":"mistral-small-2503","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":1240,"completion_tokens":380,"total_tokens":1620}}`+"\n\n"+
 			"data: [DONE]\n\n")
 	}))
 	defer server.Close()
 
 	turns := []domain.Turn{{Role: domain.RoleUser, Content: "Hi"}, {Role: domain.RoleAssistant, Content: "Hello"}, {Role: domain.RoleUser, Content: "Again"}}
 	var deltas []string
-	err := New(server.URL+"/api/v1", testToken, server.Client(), time.Second).Stream(context.Background(), domain.GatewayAccess{}, "acme/mistral-small", turns, func(delta string) error {
+	usage, err := New(server.URL+"/api/v1", testToken, server.Client(), time.Second).Stream(context.Background(), domain.GatewayAccess{}, "acme/mistral-small", turns, func(delta string) error {
 		deltas = append(deltas, delta)
 		return nil
 	})
 	if err != nil || strings.Join(deltas, "|") != "Sec|ond\nline" {
 		t.Fatalf("Stream() deltas = %q, err = %v", deltas, err)
+	}
+	// The final chunk reports the tokens and every chunk the model that
+	// answered, the provider's.
+	if want := (domain.ReplyUsage{PromptTokens: 1240, CompletionTokens: 380, Model: "mistral-small-2503"}); usage != want {
+		t.Fatalf("Stream() usage = %+v, want %+v", usage, want)
+	}
+}
+
+func TestStreamIgnoresImplausibleUsage(t *testing.T) {
+	for name, tt := range map[string]struct {
+		chunk string
+		want  domain.ReplyUsage
+	}{
+		"not reported":    {`{"choices":[{"delta":{"content":"Hi"}}]}`, domain.ReplyUsage{}},
+		"tokens only":     {`{"choices":[{"delta":{"content":"Hi"}}],"usage":{"prompt_tokens":12,"completion_tokens":3}}`, domain.ReplyUsage{PromptTokens: 12, CompletionTokens: 3}},
+		"negative":        {`{"model":"m","choices":[{"delta":{"content":"Hi"}}],"usage":{"prompt_tokens":-1,"completion_tokens":200000000}}`, domain.ReplyUsage{Model: "m"}},
+		"odd model name":  {`{"model":"<b>x</b> y","choices":[{"delta":{"content":"Hi"}}]}`, domain.ReplyUsage{}},
+		"long model name": {`{"model":"` + strings.Repeat("a", 201) + `","choices":[{"delta":{"content":"Hi"}}]}`, domain.ReplyUsage{}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = io.WriteString(w, "data: "+tt.chunk+"\n\ndata: [DONE]\n\n")
+			}))
+			defer server.Close()
+			usage, err := New(server.URL, testToken, server.Client(), time.Second).Stream(context.Background(), domain.GatewayAccess{}, "acme/a", nil, func(string) error { return nil })
+			if err != nil || usage != tt.want {
+				t.Fatalf("Stream() usage = %+v, %v, want %+v", usage, err, tt.want)
+			}
+		})
 	}
 }
 
@@ -177,7 +206,7 @@ func TestStreamMapsFailures(t *testing.T) {
 			}))
 			defer server.Close()
 			deltas := 0
-			err := New(server.URL, testToken, server.Client(), time.Second).Stream(context.Background(), domain.GatewayAccess{}, "acme/a", []domain.Turn{{Role: domain.RoleUser, Content: "Hi"}}, func(string) error {
+			_, err := New(server.URL, testToken, server.Client(), time.Second).Stream(context.Background(), domain.GatewayAccess{}, "acme/a", []domain.Turn{{Role: domain.RoleUser, Content: "Hi"}}, func(string) error {
 				deltas++
 				return nil
 			})
@@ -201,19 +230,19 @@ func TestStreamStopsOnDeltaErrorAndCancellation(t *testing.T) {
 	client := New(server.URL, testToken, server.Client(), time.Second)
 
 	stop := errors.New("client gone")
-	if err := client.Stream(context.Background(), domain.GatewayAccess{}, "acme/a", nil, func(string) error { return stop }); !errors.Is(err, stop) || errors.Is(err, domain.ErrGatewayUnavailable) {
+	if _, err := client.Stream(context.Background(), domain.GatewayAccess{}, "acme/a", nil, func(string) error { return stop }); !errors.Is(err, stop) || errors.Is(err, domain.ErrGatewayUnavailable) {
 		t.Fatalf("delta error = %v, want it returned as is", err)
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
-	err := client.Stream(ctx, domain.GatewayAccess{}, "acme/a", nil, func(string) error { cancel(); return nil })
+	_, err := client.Stream(ctx, domain.GatewayAccess{}, "acme/a", nil, func(string) error { cancel(); return nil })
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancelled stream error = %v", err)
 	}
 
 	closed := httptest.NewServer(http.NotFoundHandler())
 	closed.Close()
-	if err := New(closed.URL, testToken, http.DefaultClient, time.Second).Stream(context.Background(), domain.GatewayAccess{}, "acme/a", nil, func(string) error { return nil }); !errors.Is(err, domain.ErrGatewayUnavailable) {
+	if _, err := New(closed.URL, testToken, http.DefaultClient, time.Second).Stream(context.Background(), domain.GatewayAccess{}, "acme/a", nil, func(string) error { return nil }); !errors.Is(err, domain.ErrGatewayUnavailable) {
 		t.Fatalf("unreachable gateway error = %v", err)
 	}
 }
@@ -234,7 +263,7 @@ func TestGatewayErrorsNeverCarryTheirMessage(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			server := httptest.NewServer(handler)
 			defer server.Close()
-			err := New(server.URL, testToken, server.Client(), time.Second).Stream(context.Background(), domain.GatewayAccess{}, "acme/a", []domain.Turn{{Role: domain.RoleUser, Content: secret}}, func(string) error { return nil })
+			_, err := New(server.URL, testToken, server.Client(), time.Second).Stream(context.Background(), domain.GatewayAccess{}, "acme/a", []domain.Turn{{Role: domain.RoleUser, Content: secret}}, func(string) error { return nil })
 			if !errors.Is(err, domain.ErrGatewayUnavailable) || strings.Contains(err.Error(), "sécurité") || !strings.Contains(err.Error(), "unknown") {
 				t.Fatalf("Stream() error = %v", err)
 			}

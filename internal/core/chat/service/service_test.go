@@ -38,26 +38,27 @@ type fakeCompleter struct {
 	model  string
 	access domain.GatewayAccess
 	calls  int
+	usage  domain.ReplyUsage
 }
 
-func (c *fakeCompleter) Stream(ctx context.Context, access domain.GatewayAccess, model string, turns []domain.Turn, onDelta func(string) error) error {
+func (c *fakeCompleter) Stream(ctx context.Context, access domain.GatewayAccess, model string, turns []domain.Turn, onDelta func(string) error) (domain.ReplyUsage, error) {
 	c.mu.Lock()
 	c.access, c.model, c.turns, c.calls = access, model, turns, c.calls+1
-	deltas, err, hold := c.deltas, c.err, c.hold
+	deltas, err, hold, usage := c.deltas, c.err, c.hold, c.usage
 	c.mu.Unlock()
 	for _, delta := range deltas {
 		if err := onDelta(delta); err != nil {
-			return err
+			return domain.ReplyUsage{}, err
 		}
 	}
 	if hold != nil {
 		select {
 		case <-hold:
 		case <-ctx.Done():
-			return ctx.Err()
+			return domain.ReplyUsage{}, ctx.Err()
 		}
 	}
-	return err
+	return usage, err
 }
 
 func (c *fakeCompleter) set(deltas []string, err error) {
@@ -259,7 +260,7 @@ func (s *fakeStore) FinishReply(_ context.Context, owner domain.Owner, conversat
 		if message.ID == replyID {
 			if message.Status == domain.StatusPending && stored.claimed[replyID] == token {
 				delete(stored.claimed, replyID)
-				message.Status, message.Failure, message.Content = reply.Status, reply.Failure, reply.Content
+				message.Status, message.Failure, message.Content, message.Usage = reply.Status, reply.Failure, reply.Content, reply.Usage
 				stored.messages[i] = message
 			}
 			return message, nil
@@ -705,6 +706,16 @@ func TestTitleFromKeepsEightyCharacters(t *testing.T) {
 	title := domain.TitleFrom(strings.Repeat("é", 100))
 	if len([]rune(title)) != 80 || !strings.HasSuffix(title, "...") {
 		t.Fatalf("title = %q", title)
+	}
+}
+
+func TestRepliesKeepWhatTheGatewayReports(t *testing.T) {
+	hold := make(chan struct{})
+	usage := domain.ReplyUsage{PromptTokens: 1240, CompletionTokens: 380, Model: "mistral-small-2503"}
+	service := newService(t, &fakeCompleter{deltas: []string{"Bonjour"}, hold: hold, usage: usage}, newFakeStore(), nil)
+	conversation, reply, _ := service.StartConversation(context.Background(), owner, "", "acme/small", "Salut", nil)
+	if final, _ := followHeld(t, service, conversation.ID, reply.ID, hold); final.Usage != usage {
+		t.Fatalf("final usage = %+v, want %+v", final.Usage, usage)
 	}
 }
 
