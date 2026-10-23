@@ -179,15 +179,88 @@ func TestChatUsageShowsTheMemberBudget(t *testing.T) {
 	for _, body := range []string{full, fragment} {
 		assertContains(t, body,
 			"<title>Consommation - Main - Chat</title>", "Mon budget", "Budget personnel",
-			"Aujourd&#39;hui", "1,00 €", "sur 1,00 €", "Limite atteinte : les nouvelles demandes sont refusées jusqu'au renouvellement.",
-			"1,50 €", "sur 5,00 €", "Reste 3,50 €", `aria-valuemax="5000000"`, `aria-valuenow="1500000"`,
+			"Tel que la passerelle de modèles le communique à l'ouverture de la page.",
+			"Aujourd&#39;hui", "1,00 €", "sur 1,00 €", "</span> Limite atteinte</span>", "Les nouvelles demandes sont refusées jusqu'au renouvellement.",
+			`aria-label="100 % du budget du jour utilisés"`, "stroke-destructive",
+			"1,50 €", "sur 5,00 €", `Reste <strong class="font-semibold tabular-nums">3,50 €</strong>`,
+			`aria-label="30 % du budget du mois utilisés"`, `stroke-dasharray="226.2"`, `stroke-dashoffset="158.3"`,
 			"dépensés, sans limite personnelle", "Renouvelé le 1er janvier "+strconv.Itoa(time.Now().Year()+1),
-			`<span class="text-[13px] text-destructive-strong">Limite atteinte`,
+			"Votre rythme en ", "par jour en moyenne depuis le 1er ", "avant le renouvellement du 1er ",
+			"Tarifs des modèles disponibles", "Prix par million de tokens", ">Small</span>", "Entrée 0,10 €", "Sortie 0,30 €",
+			`<rect width="33" height="6"`, `<rect width="100" height="6"`, ">Large</span>", "Tarif non communiqué par la passerelle",
 			"data-active:bg-selected data-active:font-medium", "bg-tint-slate-soft",
+			`hx-get="/o/main/chat/usage/today?current"`, `hx-trigger="load"`,
 		)
+		// The gauges are drawn with SVG attributes, which the CSP allows.
+		refuteContains(t, body, `style="stroke`, `style="width`)
 	}
-	if seen := f.gateway.credentials(); len(seen) != 2 || seen[0] != "Bearer "+memberToken {
-		t.Fatalf("quota requests = %q", seen)
+	for _, seen := range f.gateway.credentials() {
+		if seen != "Bearer "+memberToken {
+			t.Fatalf("gateway request = %q", seen)
+		}
+	}
+}
+
+func TestChatUsageRendersWithoutTheModelPrices(t *testing.T) {
+	f := newDelegatedFixture(t, nil, memberToken)
+	f.xolo.modelsStatus = http.StatusBadGateway
+	full, fragment := pageBodies(t, f.handler, "/o/main/chat/usage")
+	for _, body := range []string{full, fragment} {
+		assertContains(t, body, "Mon budget", `aria-label="30 % du budget du mois utilisés"`)
+		refuteContains(t, body, "Tarifs des modèles disponibles")
+	}
+}
+
+func TestSidebarPreviewsTheDayBudget(t *testing.T) {
+	f := newDelegatedFixture(t, nil, memberToken)
+	full, fragment := pageBodies(t, f.handler, "/o/main/chat")
+	for _, body := range []string{full, fragment} {
+		assertContains(t, body, `hx-get="/o/main/chat/usage/today"`, `hx-trigger="load"`, "data-usage-today-slot")
+		refuteContains(t, body, "?current", "data-usage-today ")
+	}
+
+	rec := pageRequest(t, f.handler, "/o/main/chat/usage/today", true)
+	body := rec.Body.String()
+	if rec.Code != http.StatusOK || rec.Header().Get("Cache-Control") != "no-store" || strings.Contains(body, "<!doctype") {
+		t.Fatalf("today status=%d headers=%v body=%s", rec.Code, rec.Header(), body)
+	}
+	assertContains(t, body, `href="/o/main/chat/usage"`, "Budget du jour", "1,00 € / 1,00 €",
+		`aria-label="Budget du jour atteint : 1,00 € sur 1,00 €. Voir ma consommation"`, "Limite atteinte jusqu'au renouvellement", "fill-destructive")
+	refuteContains(t, body, `aria-current`, "style=")
+
+	current := pageRequest(t, f.handler, "/o/main/chat/usage/today?current", true).Body.String()
+	assertContains(t, current, `aria-current="page"`)
+}
+
+func TestSidebarDayBudgetStates(t *testing.T) {
+	for name, tt := range map[string]struct {
+		quota string
+		want  []string
+	}{
+		"limited": {`{"source":"personal","currency":"EUR","periods":{"daily":{"budget":2000000,"spent":420000,"resets_at":"2030-01-02T00:00:00Z"},"monthly":{"spent":0,"resets_at":"2030-02-01T00:00:00Z"},"yearly":{"spent":0,"resets_at":"2031-01-01T00:00:00Z"}}}`,
+			[]string{"0,42 € / 2,00 €", `aria-label="Budget du jour : 0,42 € sur 2,00 €. Voir ma consommation"`, `<rect width="21" height="4"`, "fill-brand"}},
+		"unlimited": {`{"source":"none","currency":"EUR","periods":{"daily":{"spent":420000,"resets_at":"2030-01-02T00:00:00Z"},"monthly":{"spent":0,"resets_at":"2030-02-01T00:00:00Z"},"yearly":{"spent":0,"resets_at":"2031-01-01T00:00:00Z"}}}`,
+			[]string{">0,42 €<", "Sans limite personnelle", `aria-label="Budget du jour : 0,42 € dépensés, sans limite. Voir ma consommation"`}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newDelegatedFixture(t, nil, memberToken)
+			f.gateway.quota = tt.quota
+			body := pageRequest(t, f.handler, "/o/main/chat/usage/today", true).Body.String()
+			assertContains(t, body, tt.want...)
+		})
+	}
+}
+
+func TestSidebarDayBudgetDisappearsWhenUnreported(t *testing.T) {
+	for name, status := range map[string]int{"unknown organization": http.StatusNotFound, "gateway down": http.StatusBadGateway} {
+		t.Run(name, func(t *testing.T) {
+			f := newDelegatedFixture(t, nil, memberToken)
+			f.gateway.quotaStatus = status
+			rec := pageRequest(t, f.handler, "/o/main/chat/usage/today", true)
+			if rec.Code != http.StatusOK || rec.Body.Len() != 0 {
+				t.Fatalf("today status=%d body=%q", rec.Code, rec.Body.String())
+			}
+		})
 	}
 }
 
@@ -217,6 +290,9 @@ func TestChatUsageExistsInDelegatedModeOnly(t *testing.T) {
 	f := newChatFixture(t)
 	if rec := pageRequest(t, f.handler, "/o/main/chat/usage", false); rec.Code != http.StatusNotFound {
 		t.Fatalf("usage status=%d", rec.Code)
+	}
+	if rec := pageRequest(t, f.handler, "/o/main/chat/usage/today", true); rec.Code != http.StatusNotFound {
+		t.Fatalf("today status=%d", rec.Code)
 	}
 	full, _ := pageBodies(t, f.handler, "/o/main/chat")
 	refuteContains(t, full, "/o/main/chat/usage", ">Consommation<")
