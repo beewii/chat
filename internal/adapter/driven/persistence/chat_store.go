@@ -2,6 +2,7 @@ package persistence
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -26,10 +27,17 @@ func NewChatStore(pool *pgxpool.Pool) *ChatStore { return &ChatStore{pool: pool}
 
 const (
 	conversationColumns = `id, title, model, created_at, updated_at`
-	messageColumns      = `id, role, status, COALESCE(failure, ''), content, created_at`
+	messageColumns      = `id, role, status, COALESCE(failure, ''), content, created_at, COALESCE(preview, ''), replacements`
 )
 
-func (s *ChatStore) CreateConversation(ctx context.Context, owner domain.Owner, conversation domain.NewConversation, content string, documents []domain.Document) (domain.Conversation, domain.Message, error) {
+// storedReplacement is the JSON form of a replacement in chat_messages.
+type storedReplacement struct {
+	Kind        string `json:"kind"`
+	Original    string `json:"original"`
+	Replacement string `json:"replacement"`
+}
+
+func (s *ChatStore) CreateConversation(ctx context.Context, owner domain.Owner, conversation domain.NewConversation, first domain.MemberMessage) (domain.Conversation, domain.Message, error) {
 	var created domain.Conversation
 	var reply domain.Message
 	err := withTenant(ctx, s.pool, owner.TenantID, func(tx pgx.Tx) error {
@@ -44,7 +52,7 @@ func (s *ChatStore) CreateConversation(ctx context.Context, owner domain.Owner, 
 			return err
 		}
 		var err error
-		reply, err = insertTurn(ctx, tx, owner.TenantID, created.ID, content, documents)
+		reply, err = insertTurn(ctx, tx, owner.TenantID, created.ID, first)
 		return err
 	})
 	if err != nil {
@@ -53,31 +61,111 @@ func (s *ChatStore) CreateConversation(ctx context.Context, owner domain.Owner, 
 	return created, reply, nil
 }
 
-// SubmitMessage relies on the conversation lock and the one-pending index to
-// refuse a message while a reply is pending.
-func (s *ChatStore) SubmitMessage(ctx context.Context, owner domain.Owner, conversationID, content string, documents []domain.Document) (domain.Message, error) {
+// SubmitMessage relies on the conversation lock and the one-in-flight index
+// to refuse a message while another is held or awaits its reply.
+func (s *ChatStore) SubmitMessage(ctx context.Context, owner domain.Owner, conversationID string, message domain.MemberMessage) (domain.Message, error) {
 	var reply domain.Message
 	err := withTenant(ctx, s.pool, owner.TenantID, func(tx pgx.Tx) error {
 		if err := lockConversation(ctx, tx, owner, conversationID, nil); err != nil {
 			return err
 		}
-		var pending bool
-		if err := tx.QueryRow(ctx, `
-			SELECT EXISTS (SELECT 1 FROM chat_messages WHERE tenant_id = $1 AND conversation_id = $2 AND status = 'pending')`,
-			owner.TenantID, conversationID).Scan(&pending); err != nil {
+		var inFlight domain.MessageStatus
+		err := tx.QueryRow(ctx, `
+			SELECT status FROM chat_messages WHERE tenant_id = $1 AND conversation_id = $2 AND status IN ('review', 'pending')`,
+			owner.TenantID, conversationID).Scan(&inFlight)
+		switch {
+		case err == nil && inFlight == domain.StatusReview:
+			return domain.ErrReviewPending
+		case err == nil:
+			return domain.ErrReplyInProgress
+		case !errors.Is(err, pgx.ErrNoRows):
 			return err
 		}
-		if pending {
-			return domain.ErrReplyInProgress
-		}
-		var err error
-		reply, err = insertTurn(ctx, tx, owner.TenantID, conversationID, content, documents)
+		reply, err = insertTurn(ctx, tx, owner.TenantID, conversationID, message)
 		return err
 	})
 	if err != nil {
 		return domain.Message{}, chatError("submit message", err)
 	}
 	return reply, nil
+}
+
+// ConfirmMessage sends a held message as typed: its previews go, and its
+// pending reply comes.
+func (s *ChatStore) ConfirmMessage(ctx context.Context, owner domain.Owner, conversationID string, messageID int64) (domain.Message, error) {
+	var reply domain.Message
+	err := withTenant(ctx, s.pool, owner.TenantID, func(tx pgx.Tx) error {
+		if err := lockConversation(ctx, tx, owner, conversationID, nil); err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, `
+			UPDATE chat_messages SET status = 'complete', preview = NULL
+			WHERE tenant_id = $1 AND conversation_id = $2 AND id = $3 AND status = 'review'`,
+			owner.TenantID, conversationID, messageID)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return domain.ErrNoReview
+		}
+		if _, err := tx.Exec(ctx, `
+			UPDATE chat_attachments SET preview = NULL WHERE tenant_id = $1 AND message_id = $2`,
+			owner.TenantID, messageID); err != nil {
+			return err
+		}
+		reply, err = insertPendingReply(ctx, tx, owner.TenantID, conversationID)
+		return err
+	})
+	if err != nil {
+		return domain.Message{}, chatError("confirm message", err)
+	}
+	return reply, nil
+}
+
+// WithdrawMessage deletes a held message, with its documents by cascade, and
+// the conversation it leaves empty.
+func (s *ChatStore) WithdrawMessage(ctx context.Context, owner domain.Owner, conversationID string, messageID int64) (domain.Draft, error) {
+	var draft domain.Draft
+	err := withTenant(ctx, s.pool, owner.TenantID, func(tx pgx.Tx) error {
+		var conversation domain.Conversation
+		if err := lockConversation(ctx, tx, owner, conversationID, &conversation); err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, `
+			SELECT a.name FROM chat_attachments a
+			JOIN chat_messages m ON m.tenant_id = a.tenant_id AND m.id = a.message_id
+			WHERE a.tenant_id = $1 AND m.conversation_id = $2 AND a.message_id = $3 AND m.status = 'review'
+			ORDER BY a.position`,
+			owner.TenantID, conversationID, messageID)
+		if err != nil {
+			return err
+		}
+		if draft.Documents, err = pgx.CollectRows(rows, pgx.RowTo[string]); err != nil {
+			return err
+		}
+		err = tx.QueryRow(ctx, `
+			DELETE FROM chat_messages
+			WHERE tenant_id = $1 AND conversation_id = $2 AND id = $3 AND status = 'review'
+			RETURNING content`,
+			owner.TenantID, conversationID, messageID).Scan(&draft.Content)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return domain.ErrNoReview
+		} else if err != nil {
+			return err
+		}
+		draft.Model = conversation.Model
+		tag, err := tx.Exec(ctx, `
+			DELETE FROM chat_conversations c
+			WHERE tenant_id = $1 AND id = $2
+			  AND NOT EXISTS (SELECT 1 FROM chat_messages m WHERE m.tenant_id = c.tenant_id AND m.conversation_id = c.id)`,
+			owner.TenantID, conversationID)
+		draft.ConversationDeleted = err == nil && tag.RowsAffected() == 1
+		return err
+	})
+	if err != nil {
+		return domain.Draft{}, chatError("withdraw message", err)
+	}
+	return draft, nil
 }
 
 // ClaimReply gives each claim a new token, so a generation whose lease expired
@@ -317,25 +405,66 @@ func lockConversation(ctx context.Context, tx pgx.Tx, owner domain.Owner, conver
 	return nil
 }
 
-// insertTurn stores a member message and the pending reply it awaits, which
-// it returns.
-func insertTurn(ctx context.Context, tx pgx.Tx, tenantID, conversationID, content string, documents []domain.Document) (domain.Message, error) {
-	var messageID int64
-	if err := tx.QueryRow(ctx, `
-		INSERT INTO chat_messages (tenant_id, conversation_id, role, status, content)
-		VALUES ($1, $2, 'user', 'complete', $3)
-		RETURNING id`,
-		tenantID, conversationID, content).Scan(&messageID); err != nil {
+// insertTurn stores a member message with its documents and the pending
+// reply it awaits, which it returns. A held message is stored with its
+// previews and returned alone.
+func insertTurn(ctx context.Context, tx pgx.Tx, tenantID, conversationID string, message domain.MemberMessage) (domain.Message, error) {
+	replacements, err := encodeReplacements(message.Replacements)
+	if err != nil {
 		return domain.Message{}, err
 	}
-	for i, document := range documents {
-		if _, err := tx.Exec(ctx, `
-			INSERT INTO chat_attachments (tenant_id, message_id, position, name, format, size_bytes, text)
-			VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-			tenantID, messageID, i+1, document.Name, string(document.Format), document.SizeBytes, document.Text); err != nil {
+	if message.Held {
+		var held domain.Message
+		if err := scanMessage(tx.QueryRow(ctx, `
+			INSERT INTO chat_messages (tenant_id, conversation_id, role, status, content, preview, replacements)
+			VALUES ($1, $2, 'user', 'review', $3, NULLIF($4, ''), $5)
+			RETURNING `+messageColumns,
+			tenantID, conversationID, message.Content, message.Preview, replacements), &held); err != nil {
 			return domain.Message{}, err
 		}
+		held.Documents = message.Documents
+		return held, insertDocuments(ctx, tx, tenantID, held.ID, message.Documents)
 	}
+	var messageID int64
+	if err := tx.QueryRow(ctx, `
+		INSERT INTO chat_messages (tenant_id, conversation_id, role, status, content, replacements)
+		VALUES ($1, $2, 'user', 'complete', $3, $4)
+		RETURNING id`,
+		tenantID, conversationID, message.Content, replacements).Scan(&messageID); err != nil {
+		return domain.Message{}, err
+	}
+	if err := insertDocuments(ctx, tx, tenantID, messageID, message.Documents); err != nil {
+		return domain.Message{}, err
+	}
+	return insertPendingReply(ctx, tx, tenantID, conversationID)
+}
+
+// encodeReplacements is the JSON array stored for replacements, nil for
+// none.
+func encodeReplacements(replacements []domain.Replacement) ([]byte, error) {
+	if len(replacements) == 0 {
+		return nil, nil
+	}
+	stored := make([]storedReplacement, len(replacements))
+	for i, replacement := range replacements {
+		stored[i] = storedReplacement{Kind: string(replacement.Kind), Original: replacement.Original, Replacement: replacement.Replacement}
+	}
+	return json.Marshal(stored)
+}
+
+func insertDocuments(ctx context.Context, tx pgx.Tx, tenantID string, messageID int64, documents []domain.Document) error {
+	for i, document := range documents {
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO chat_attachments (tenant_id, message_id, position, name, format, size_bytes, text, preview)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, NULLIF($8, ''))`,
+			tenantID, messageID, i+1, document.Name, string(document.Format), document.SizeBytes, document.Text, document.Preview); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func insertPendingReply(ctx context.Context, tx pgx.Tx, tenantID, conversationID string) (domain.Message, error) {
 	var reply domain.Message
 	err := scanMessage(tx.QueryRow(ctx, `
 		INSERT INTO chat_messages (tenant_id, conversation_id, role, status, content)
@@ -366,7 +495,7 @@ func readMessages(ctx context.Context, tx pgx.Tx, tenantID, conversationID strin
 		index[message.ID] = i
 	}
 	rows, err = tx.Query(ctx, `
-		SELECT a.message_id, a.name, a.format, a.size_bytes, a.text FROM chat_attachments a
+		SELECT a.message_id, a.name, a.format, a.size_bytes, a.text, COALESCE(a.preview, '') FROM chat_attachments a
 		JOIN chat_messages m ON m.tenant_id = a.tenant_id AND m.id = a.message_id
 		WHERE a.tenant_id = $1 AND m.conversation_id = $2
 		ORDER BY a.message_id, a.position`, tenantID, conversationID)
@@ -375,7 +504,7 @@ func readMessages(ctx context.Context, tx pgx.Tx, tenantID, conversationID strin
 	}
 	var messageID int64
 	var document domain.Document
-	_, err = pgx.ForEachRow(rows, []any{&messageID, &document.Name, &document.Format, &document.SizeBytes, &document.Text}, func() error {
+	_, err = pgx.ForEachRow(rows, []any{&messageID, &document.Name, &document.Format, &document.SizeBytes, &document.Text, &document.Preview}, func() error {
 		if i, ok := index[messageID]; ok {
 			messages[i].Documents = append(messages[i].Documents, document)
 		}
@@ -385,7 +514,22 @@ func readMessages(ctx context.Context, tx pgx.Tx, tenantID, conversationID strin
 }
 
 func scanMessage(row pgx.Row, message *domain.Message) error {
-	return row.Scan(&message.ID, &message.Role, &message.Status, &message.Failure, &message.Content, &message.CreatedAt)
+	var replacements []byte
+	if err := row.Scan(&message.ID, &message.Role, &message.Status, &message.Failure, &message.Content, &message.CreatedAt, &message.Preview, &replacements); err != nil {
+		return err
+	}
+	if len(replacements) == 0 {
+		return nil
+	}
+	var stored []storedReplacement
+	if err := json.Unmarshal(replacements, &stored); err != nil {
+		return fmt.Errorf("decode replacements: %w", err)
+	}
+	message.Replacements = make([]domain.Replacement, len(stored))
+	for i, replacement := range stored {
+		message.Replacements[i] = domain.Replacement{Kind: domain.ReplacementKind(replacement.Kind), Original: replacement.Original, Replacement: replacement.Replacement}
+	}
+	return nil
 }
 
 func scanConversation(row pgx.Row, conversation *domain.Conversation) error {
@@ -401,6 +545,10 @@ func chatError(operation string, err error) error {
 		errors.Is(err, tenantdomain.ErrNotFound), errors.Is(err, tenantdomain.ErrDeleted),
 		pgCode(err, "22P02"), isForeignKey(err):
 		return domain.ErrNotFound
+	case errors.Is(err, domain.ErrReviewPending):
+		return domain.ErrReviewPending
+	case errors.Is(err, domain.ErrNoReview):
+		return domain.ErrNoReview
 	case errors.Is(err, domain.ErrReplyInProgress), pgCode(err, "23505"):
 		return domain.ErrReplyInProgress
 	case errors.Is(err, domain.ErrNotLatestReply):

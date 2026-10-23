@@ -23,7 +23,7 @@ const chatStreamWriteWindow = time.Minute
 const chatStreamHeartbeat = 15 * time.Second
 
 type chatService interface {
-	ModelChoice(ctx context.Context, tenantID, gatewayToken string) (chatdomain.ModelChoice, error)
+	ModelChoice(ctx context.Context, owner chatdomain.Owner, gatewayToken string) (chatdomain.ModelChoice, error)
 	Models(ctx context.Context, tenantID, gatewayToken string) ([]chatdomain.Model, error)
 	Quota(ctx context.Context, owner chatdomain.Owner, gatewayToken string) (chatdomain.Quota, error)
 	ListConversations(context.Context, chatdomain.Owner) ([]chatdomain.Conversation, error)
@@ -32,6 +32,8 @@ type chatService interface {
 	DeleteConversation(ctx context.Context, owner chatdomain.Owner, conversationID string) error
 	Conversation(context.Context, chatdomain.Owner, string) (chatdomain.Conversation, []chatdomain.Message, error)
 	StartConversation(ctx context.Context, owner chatdomain.Owner, gatewayToken, model, content string, uploads []chatdomain.Upload) (chatdomain.Conversation, chatdomain.Message, error)
+	ConfirmMessage(ctx context.Context, owner chatdomain.Owner, gatewayToken, conversationID string, messageID int64) (chatdomain.Message, error)
+	WithdrawMessage(ctx context.Context, owner chatdomain.Owner, conversationID string, messageID int64) (chatdomain.Draft, error)
 	SendMessage(ctx context.Context, owner chatdomain.Owner, gatewayToken, conversationID, content string, uploads []chatdomain.Upload) (chatdomain.Message, error)
 	FollowReply(ctx context.Context, owner chatdomain.Owner, gatewayToken, conversationID string, replyID int64, onDelta func(string) error) (chatdomain.Message, error)
 	ResumeReply(ctx context.Context, owner chatdomain.Owner, gatewayToken, conversationID string, replyID int64) error
@@ -71,6 +73,8 @@ func (h *handler) registerChatRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /o/{organizationSlug}/chat/{conversationID}/delete", chat(h.deleteConversation))
 	mux.HandleFunc("GET /o/{organizationSlug}/chat/{conversationID}/export", chat(h.exportConversation))
 	mux.HandleFunc("POST /o/{organizationSlug}/chat/{conversationID}/messages", chat(h.sendChatMessage))
+	mux.HandleFunc("POST /o/{organizationSlug}/chat/{conversationID}/messages/{messageID}/confirm", chat(h.confirmMessage))
+	mux.HandleFunc("POST /o/{organizationSlug}/chat/{conversationID}/messages/{messageID}/edit", chat(h.editMessage))
 	mux.HandleFunc("GET /o/{organizationSlug}/chat/{conversationID}/replies/{replyID}/stream", chat(h.streamReply))
 	mux.HandleFunc("POST /o/{organizationSlug}/chat/{conversationID}/replies/{replyID}/generate", chat(h.resumeReply))
 	mux.HandleFunc("POST /o/{organizationSlug}/chat/{conversationID}/replies/{replyID}/regenerate", chat(h.regenerateReply))
@@ -125,18 +129,27 @@ func (s conversationState) pendingReply() (chatdomain.Message, bool) {
 	return chatdomain.Message{}, false
 }
 
-// composer refuses input while a reply is pending, offering to stop it, and
-// once the model is gone.
+// held reports whether the conversation's last message waits for its review.
+func (s conversationState) held() bool {
+	return len(s.Messages) > 0 && s.Messages[len(s.Messages)-1].Status == chatdomain.StatusReview
+}
+
+// composer refuses input while a reply is pending, offering to stop it,
+// while a message waits for its review, and once the model is gone.
 func (s conversationState) composer() appcomponents.Composer {
 	reply, pending := s.pendingReply()
+	help := chatComposerHelp(false, s.modelUnavailable(), pending)
+	if s.held() && !s.modelUnavailable() {
+		help = "Votre message attend votre vérification : envoyez-le ou modifiez-le pour écrire."
+	}
 	composer := appcomponents.Composer{
 		Action:      conversationPath(s.Organization.Slug, s.Conversation.ID) + "/messages",
 		Draft:       s.Draft,
 		FieldError:  s.FieldError,
 		ModelLabel:  appcomponents.ModelLabel(s.Conversation.Model, s.Models),
 		Model:       s.Conversation.Model,
-		Disabled:    s.modelUnavailable() || pending,
-		Help:        chatComposerHelp(false, s.modelUnavailable(), pending),
+		Disabled:    s.modelUnavailable() || pending || s.held(),
+		Help:        help,
 		AttachLimit: s.AttachLimit,
 		Reattach:    s.Reattach,
 	}
@@ -155,7 +168,7 @@ func (s conversationState) composer() appcomponents.Composer {
 // conversation's model is gone.
 func (h *handler) servedModels(r *http.Request) ([]chatdomain.Model, map[string]chatdomain.ModelProfile) {
 	ctx := r.Context()
-	switch choice, err := h.chat.ModelChoice(ctx, tenantFromRequest(r).ID, gatewayToken(r)); {
+	switch choice, err := h.chat.ModelChoice(ctx, chatOwner(r), gatewayToken(r)); {
 	case err == nil:
 		return choice.Models, choice.Profiles
 	case errors.Is(err, chatdomain.ErrNoModels):
@@ -183,7 +196,7 @@ func (h *handler) renderNewChat(w http.ResponseWriter, r *http.Request, status i
 		// only double the wait.
 	default:
 		selected := state.Choice.Selected
-		choice, err := h.chat.ModelChoice(r.Context(), tenantFromRequest(r).ID, gatewayToken(r))
+		choice, err := h.chat.ModelChoice(r.Context(), chatOwner(r), gatewayToken(r))
 		if err != nil {
 			h.logger.WarnContext(r.Context(), "list chat models", "error", err)
 		}
@@ -288,8 +301,65 @@ func (h *handler) sendChatMessage(w http.ResponseWriter, r *http.Request) {
 		h.redirectToSentMessage(w, r, conversationID)
 	case errors.Is(err, chatdomain.ErrReplyInProgress):
 		refused(http.StatusConflict, "Une réponse est en cours. Attendez sa fin avant d'envoyer un autre message.")
+	case errors.Is(err, chatdomain.ErrReviewPending):
+		refused(http.StatusConflict, "Un message attend votre vérification. Envoyez-le ou modifiez-le avant d'en écrire un autre.")
 	default:
 		h.chatFailure(w, r, "send chat message", err)
+	}
+}
+
+// confirmMessage sends a held message as written. A page that is no longer
+// current, whose message was already sent or withdrawn, comes back to the
+// conversation.
+func (h *handler) confirmMessage(w http.ResponseWriter, r *http.Request) {
+	if h.chat == nil {
+		h.notFound(w, r)
+		return
+	}
+	conversationID := r.PathValue("conversationID")
+	messageID, ok := messageIDFrom(r)
+	if !ok {
+		h.notFound(w, r)
+		return
+	}
+	_, err := h.chat.ConfirmMessage(r.Context(), chatOwner(r), gatewayToken(r), conversationID, messageID)
+	if status, message, ok := h.composerRefusal(err); ok {
+		h.renderConversation(w, r, status, composerState{FieldError: message})
+		return
+	}
+	switch {
+	case err == nil, errors.Is(err, chatdomain.ErrNoReview):
+		h.redirectToConversation(w, r, conversationID)
+	default:
+		h.chatFailure(w, r, "confirm chat message", err)
+	}
+}
+
+// editMessage withdraws a held message and gives it back in the composer,
+// with the documents to attach again, since files are never kept. When it was
+// the conversation's only message, the conversation went with it, and the
+// new conversation page takes the draft with its model.
+func (h *handler) editMessage(w http.ResponseWriter, r *http.Request) {
+	if h.chat == nil {
+		h.notFound(w, r)
+		return
+	}
+	conversationID := r.PathValue("conversationID")
+	messageID, ok := messageIDFrom(r)
+	if !ok {
+		h.notFound(w, r)
+		return
+	}
+	draft, err := h.chat.WithdrawMessage(r.Context(), chatOwner(r), conversationID, messageID)
+	switch {
+	case errors.Is(err, chatdomain.ErrNoReview):
+		h.redirectToConversation(w, r, conversationID)
+	case err != nil:
+		h.chatFailure(w, r, "withdraw chat message", err)
+	case draft.ConversationDeleted:
+		h.renderNewChat(w, r, http.StatusOK, chatState{composerState: composerState{Draft: draft.Content, Reattach: draft.Documents}, Choice: chatdomain.ModelChoice{Selected: draft.Model}})
+	default:
+		h.renderConversation(w, r, http.StatusOK, composerState{Draft: draft.Content, Reattach: draft.Documents})
 	}
 }
 
@@ -367,6 +437,11 @@ func replyIDFrom(r *http.Request) (int64, bool) {
 	return id, err == nil && id > 0
 }
 
+func messageIDFrom(r *http.Request) (int64, bool) {
+	id, err := strconv.ParseInt(r.PathValue("messageID"), 10, 64)
+	return id, err == nil && id > 0
+}
+
 func (h *handler) chatFailure(w http.ResponseWriter, r *http.Request, operation string, err error) {
 	if errors.Is(err, chatdomain.ErrNotFound) {
 		h.notFound(w, r)
@@ -438,6 +513,10 @@ func conversationPath(organizationSlug, conversationID string) string {
 
 func replyPath(organizationSlug, conversationID string, replyID int64) string {
 	return conversationPath(organizationSlug, conversationID) + "/replies/" + strconv.FormatInt(replyID, 10)
+}
+
+func messagePath(organizationSlug, conversationID string, messageID int64) string {
+	return conversationPath(organizationSlug, conversationID) + "/messages/" + strconv.FormatInt(messageID, 10)
 }
 
 // formUnreadable reports a form body the server could not parse.

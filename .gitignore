@@ -1,5 +1,7 @@
 .env
 .conclave*
+# Pseudonymization models (make models)
+.models/
 .tmp/
 bin/
 node_modules/

@@ -147,7 +147,7 @@ func Pseudonymization(profiles map[string]chatdomain.ModelProfile, model string)
 	case read && steps:
 		return ModelPseudonymization{PseudonymizationPossible, "Pseudonymisation possible", "Une règle de la passerelle peut pseudonymiser vos messages pour ce modèle, sans que cela ait pu être vérifié."}, true
 	case read && profile.Exact:
-		return ModelPseudonymization{PseudonymizationNone, "Sans pseudonymisation", "La passerelle transmet vos messages au modèle tels que vous les écrivez."}, true
+		return ModelPseudonymization{PseudonymizationNone, "Sans pseudonymisation", "Aucune pseudonymisation n'est configurée par la passerelle pour ce modèle."}, true
 	}
 	return ModelPseudonymization{PseudonymizationUnavailable, "Configuration de pseudonymisation indisponible", "La configuration de la passerelle pour ce modèle n'a pas pu être lue ou vérifiée entièrement."}, true
 }

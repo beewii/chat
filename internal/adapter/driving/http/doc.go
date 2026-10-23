@@ -136,6 +136,17 @@
 // behind an Annuler toast and posts it when the toast closes, or when the
 // page is left, with HX-Request: the server then answers 204, so a redirect
 // to sign in is never taken for a deletion.
+// A held message renders in the thread as its review: the message as written
+// beside its pseudonymized version, each document in a disclosure, the values
+// detected, and two forms, POST .../messages/{messageID}/confirm, which sends
+// it and redirects to the conversation, and .../edit, which withdraws it and
+// renders the conversation, or the new conversation page with its model when
+// it was the only message, with the draft and the documents to attach again.
+// A message no longer held redirects to the conversation. The composer is
+// disabled while a message is held, and a message sent meanwhile is refused
+// with its draft (409). Sent messages show the count of the values the
+// preview detected. The export leaves the held message out.
+//
 // GET .../export downloads the conversation as Markdown with a file name
 // reduced to letters, digits, spaces, hyphens and underscores; it lists the
 // models to name the conversation's, without reading their profiles. chat.js keeps

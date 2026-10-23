@@ -15,6 +15,11 @@ import (
 	"github.com/beewii/chat/internal/core/chat/domain"
 )
 
+// ownerOf is a member of tenant.
+func ownerOf(tenant string) domain.Owner {
+	return domain.Owner{TenantID: tenant, OrganizationID: "organization", UserID: "member-1"}
+}
+
 const (
 	tenantID = "11111111-1111-4111-8111-111111111111"
 	orgID    = "22222222-2222-4222-8222-222222222222"
@@ -62,7 +67,7 @@ func (g *gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			_, _ = w.Write([]byte(`{}`))
 			return
 		}
-		_, _ = w.Write([]byte(`{"items":[{"key":{"tenant_id":"` + tenantID + `","organization_id":"` + orgID + `","team_id":"team-1"},"representation":{"description":"","share_quota_equally":false,"model_grants":[],"middleware_ids":["mw-team"],"member_roles":[]},"etag":"W/\"2\""}],"next_cursor":null}`))
+		_, _ = w.Write([]byte(`{"items":[{"key":{"tenant_id":"` + tenantID + `","organization_id":"` + orgID + `","resource_id":"team-1"},"representation":{"description":"","share_quota_equally":false,"model_grants":[],"middleware_ids":["mw-team"],"member_roles":[]},"etag":"W/\"2\""}],"next_cursor":null}`))
 	case business + "/middlewares":
 		if query.Get("limit") != "100" {
 			g.t.Errorf("middlewares limit = %q, want 100", query.Get("limit"))
@@ -72,7 +77,20 @@ func (g *gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		_, _ = w.Write([]byte(`{"items":[{"key":{"tenant_id":"` + tenantID + `","organization_id":"` + orgID + `","resource_id":"mw-team"},"representation":{"name":"team","description":"","enabled":true,"priority":0,"applies_to_all":true,"targets":[],"graph":{"nodes":[{"id":"gen","type":"generator","position":{"x":0,"y":0},"data":{}},{"id":"model","type":"model","position":{"x":0,"y":0},"data":{"passthrough":true}},{"id":"audit","type":"plugin","position":{"x":0,"y":0},"data":{"pluginName":"audit"}}],"edges":[{"id":"e1","source":"gen","source_port":"request","target":"audit","target_port":"request"},{"id":"e2","source":"audit","source_port":"request","target":"model","target_port":"request"}]}},"etag":"W/\"4\""}],"next_cursor":null}`))
+	case business + "/llm-models":
+		_, _ = w.Write([]byte(`{"items":[` +
+			`{"key":{"tenant_id":"` + tenantID + `","organization_id":"` + orgID + `","resource_id":"llm-1"},"representation":{"provider_id":"p-1","proxy_name":"gpt","kind":"completion","enabled":true},"etag":"W/\"5\""},` +
+			`{"key":{"tenant_id":"` + tenantID + `","organization_id":"` + orgID + `","resource_id":"llm-2"},"representation":{"provider_id":"p-1","proxy_name":"old","kind":"completion","enabled":false},"etag":"W/\"6\""}` +
+			`],"next_cursor":null}`))
 	case business + "/virtual-models":
+		_, _ = w.Write([]byte(`{"items":[],"next_cursor":null}`))
+	case "/v1/xolo/tenants/" + tenantID + "/members/member-1/personal-models":
+		_, _ = w.Write([]byte(`{"items":[{"key":{"tenant_id":"` + tenantID + `","member_id":"member-1","resource_id":"pvm-1"},"representation":{"name":"mine","description":"","team_id":"","catalog_overrides":null,"graph":{"nodes":[` +
+			`{"id":"gen","type":"generator","position":{"x":0,"y":0},"data":{}},` +
+			`{"id":"model","type":"model","position":{"x":0,"y":0},"data":{"proxyName":"acme/gpt"}},` +
+			`{"id":"pseudo","type":"plugin","position":{"x":0,"y":0},"data":{"config":{},"pluginName":"pseudonymizer"}}],` +
+			`"edges":[{"id":"e1","source":"gen","source_port":"request","target":"pseudo","target_port":"request"},{"id":"e2","source":"pseudo","source_port":"request","target":"model","target_port":"request"}]}},"etag":"W/\"7\""}],"next_cursor":null}`))
+	case "/v1/xolo/tenants/" + tenantID + "/members/member-2/personal-models":
 		_, _ = w.Write([]byte(`{"items":[],"next_cursor":null}`))
 	default:
 		g.t.Errorf("unexpected request %s", r.URL)
@@ -101,7 +119,7 @@ func TestModelProfileReadsTheOrganizationOnce(t *testing.T) {
 	client, g, now := newClient(t, "")
 	ctx := context.Background()
 
-	profile, err := client.ModelProfile(ctx, tenantID, "acme/gpt")
+	profile, err := client.ModelProfile(ctx, ownerOf(tenantID), "acme/gpt")
 	if err != nil {
 		t.Fatalf("ModelProfile() error = %v", err)
 	}
@@ -113,11 +131,11 @@ func TestModelProfileReadsTheOrganizationOnce(t *testing.T) {
 		t.Errorf("organization model profile = %+v, want the organization middleware alone, exactly", profile)
 	}
 	reads := g.count()
-	if reads != 6 {
-		t.Errorf("a snapshot sent %d requests, want 6 (organization, teams, team settings, two middleware pages, virtual models)", reads)
+	if reads != 7 {
+		t.Errorf("a snapshot sent %d requests, want 7 (organization, teams, team settings, two middleware pages, LLM models, virtual models)", reads)
 	}
 
-	team, err := client.ModelProfile(ctx, tenantID, "acme/legal/gpt")
+	team, err := client.ModelProfile(ctx, ownerOf(tenantID), "acme/legal/gpt")
 	if err != nil || len(team.Steps) != 2 || team.Steps[1].Plugin != "audit" {
 		t.Errorf("team model profile = %+v, %v, want the team middleware after the organization's", team, err)
 	}
@@ -126,7 +144,7 @@ func TestModelProfileReadsTheOrganizationOnce(t *testing.T) {
 	}
 
 	*now = now.Add(time.Minute)
-	if profile, err := client.ModelProfile(ctx, tenantID, "acme/gpt"); err != nil || len(profile.Steps) != 1 {
+	if profile, err := client.ModelProfile(ctx, ownerOf(tenantID), "acme/gpt"); err != nil || len(profile.Steps) != 1 {
 		t.Errorf("after the time to live: %+v, %v, want the previous snapshot at once", profile, err)
 	}
 	client.loads.Wait()
@@ -137,11 +155,11 @@ func TestModelProfileReadsTheOrganizationOnce(t *testing.T) {
 
 func TestModelProfileReadsTheConfiguredTenantOnce(t *testing.T) {
 	client, g, now := newClient(t, "default")
-	if _, err := client.ModelProfile(context.Background(), "chat-tenant", "acme/gpt"); err != nil {
+	if _, err := client.ModelProfile(context.Background(), ownerOf("chat-tenant"), "acme/gpt"); err != nil {
 		t.Fatalf("ModelProfile() error = %v", err)
 	}
 	*now = now.Add(time.Minute)
-	if _, err := client.ModelProfile(context.Background(), "another-chat-tenant", "acme/gpt"); err != nil {
+	if _, err := client.ModelProfile(context.Background(), ownerOf("another-chat-tenant"), "acme/gpt"); err != nil {
 		t.Fatalf("ModelProfile() error = %v", err)
 	}
 	client.loads.Wait()
@@ -159,19 +177,19 @@ func TestModelProfileReadsTheConfiguredTenantOnce(t *testing.T) {
 func TestModelProfileKeepsTheLastSnapshotWhenAReadFails(t *testing.T) {
 	client, g, now := newClient(t, "")
 	ctx := context.Background()
-	if _, err := client.ModelProfile(ctx, tenantID, "acme/gpt"); err != nil {
+	if _, err := client.ModelProfile(ctx, ownerOf(tenantID), "acme/gpt"); err != nil {
 		t.Fatalf("ModelProfile() error = %v", err)
 	}
 	g.mu.Lock()
 	g.fail = true
 	g.mu.Unlock()
 	*now = now.Add(time.Minute)
-	if profile, err := client.ModelProfile(ctx, tenantID, "acme/gpt"); err != nil || len(profile.Steps) != 1 {
+	if profile, err := client.ModelProfile(ctx, ownerOf(tenantID), "acme/gpt"); err != nil || len(profile.Steps) != 1 {
 		t.Fatalf("stale profile = %+v, %v, want the last snapshot", profile, err)
 	}
 	client.loads.Wait()
 	reads := g.count()
-	if _, err := client.ModelProfile(ctx, tenantID, "acme/gpt"); err != nil || g.count() != reads {
+	if _, err := client.ModelProfile(ctx, ownerOf(tenantID), "acme/gpt"); err != nil || g.count() != reads {
 		t.Errorf("a failed read was retried at once: %d requests after %d, error %v", g.count(), reads, err)
 	}
 }
@@ -180,14 +198,14 @@ func TestModelProfileFailures(t *testing.T) {
 	client, g, now := newClient(t, "")
 	ctx := context.Background()
 
-	if _, err := client.ModelProfile(ctx, tenantID, "other/gpt"); !errors.Is(err, domain.ErrProfileUnavailable) {
+	if _, err := client.ModelProfile(ctx, ownerOf(tenantID), "other/gpt"); !errors.Is(err, domain.ErrProfileUnavailable) {
 		t.Errorf("unknown organization error = %v, want ErrProfileUnavailable", err)
 	}
 
 	g.mu.Lock()
 	g.fail = true
 	g.mu.Unlock()
-	_, err := client.ModelProfile(ctx, tenantID, "acme/gpt")
+	_, err := client.ModelProfile(ctx, ownerOf(tenantID), "acme/gpt")
 	if !errors.Is(err, domain.ErrProfileUnavailable) || !strings.Contains(err.Error(), "status 429: rate_limited") || strings.Contains(err.Error(), "quoted") {
 		t.Errorf("refused read error = %v, want ErrProfileUnavailable with the status and code only", err)
 	}
@@ -195,19 +213,19 @@ func TestModelProfileFailures(t *testing.T) {
 	g.mu.Lock()
 	g.fail = false
 	g.mu.Unlock()
-	if _, err := client.ModelProfile(ctx, tenantID, "acme/gpt"); !errors.Is(err, domain.ErrProfileUnavailable) || g.count() != reads {
+	if _, err := client.ModelProfile(ctx, ownerOf(tenantID), "acme/gpt"); !errors.Is(err, domain.ErrProfileUnavailable) || g.count() != reads {
 		t.Errorf("a failure was not kept until its retry: error %v", err)
 	}
 	*now = now.Add(retryDelay)
-	if _, err := client.ModelProfile(ctx, tenantID, "acme/gpt"); err != nil {
+	if _, err := client.ModelProfile(ctx, ownerOf(tenantID), "acme/gpt"); err != nil {
 		t.Errorf("retry error = %v", err)
 	}
 }
 
 func TestModelProfileOutsideAnOrganizationReadsNothing(t *testing.T) {
 	client, g, _ := newClient(t, "")
-	for _, model := range []string{"gpt", "~/mine", "/gpt", "acme/"} {
-		profile, err := client.ModelProfile(context.Background(), tenantID, model)
+	for _, model := range []string{"gpt", "/gpt", "acme/"} {
+		profile, err := client.ModelProfile(context.Background(), ownerOf(tenantID), model)
 		if err != nil || profile.Exact || len(profile.Steps) != 0 {
 			t.Errorf("ModelProfile(%q) = %+v, %v, want an empty profile that is not exact", model, profile, err)
 		}
@@ -226,7 +244,7 @@ func TestModelProfileRefusesAnOversizedPage(t *testing.T) {
 		_, _ = w.Write([]byte(`{"items":[],"next_cursor":null,"padding":"` + strings.Repeat("x", maxPage) + `"}`))
 	}))
 	defer server.Close()
-	_, err := New(server.URL, server.Client(), time.Minute, "").ModelProfile(context.Background(), tenantID, "acme/gpt")
+	_, err := New(server.URL, server.Client(), time.Minute, "").ModelProfile(context.Background(), ownerOf(tenantID), "acme/gpt")
 	if !errors.Is(err, domain.ErrProfileUnavailable) || !strings.Contains(err.Error(), "larger than") {
 		t.Errorf("oversized page error = %v", err)
 	}
@@ -237,14 +255,14 @@ func TestModelProfileSharesOneRead(t *testing.T) {
 	var wg sync.WaitGroup
 	for range 8 {
 		wg.Go(func() {
-			if _, err := client.ModelProfile(context.Background(), tenantID, "acme/gpt"); err != nil {
+			if _, err := client.ModelProfile(context.Background(), ownerOf(tenantID), "acme/gpt"); err != nil {
 				t.Errorf("ModelProfile() error = %v", err)
 			}
 		})
 	}
 	wg.Wait()
-	if g.count() != 6 {
-		t.Errorf("concurrent profiles sent %d requests, want one read of 6", g.count())
+	if g.count() != 7 {
+		t.Errorf("concurrent profiles sent %d requests, want one read of 7", g.count())
 	}
 }
 
@@ -264,12 +282,12 @@ func TestModelProfileStopsWaitingWithItsCaller(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 	defer cancel()
 	started := time.Now()
-	if _, err := client.ModelProfile(ctx, tenantID, "acme/gpt"); !errors.Is(err, domain.ErrProfileUnavailable) || !errors.Is(err, context.DeadlineExceeded) {
+	if _, err := client.ModelProfile(ctx, ownerOf(tenantID), "acme/gpt"); !errors.Is(err, domain.ErrProfileUnavailable) || !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("stalled read error = %v, want ErrProfileUnavailable past the caller's deadline", err)
 	}
 	canceled, cancelNow := context.WithCancel(context.Background())
 	cancelNow()
-	if _, err := client.ModelProfile(canceled, tenantID, "acme/gpt"); !errors.Is(err, context.Canceled) {
+	if _, err := client.ModelProfile(canceled, ownerOf(tenantID), "acme/gpt"); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled caller error = %v, want context.Canceled", err)
 	}
 	if elapsed := time.Since(started); elapsed > time.Second {
@@ -280,7 +298,7 @@ func TestModelProfileStopsWaitingWithItsCaller(t *testing.T) {
 	close(release)
 	client.loads.Wait()
 	reads := g.count()
-	if profile, err := client.ModelProfile(context.Background(), tenantID, "acme/gpt"); err != nil || len(profile.Steps) != 1 || g.count() != reads {
+	if profile, err := client.ModelProfile(context.Background(), ownerOf(tenantID), "acme/gpt"); err != nil || len(profile.Steps) != 1 || g.count() != reads {
 		t.Errorf("after the detached read: %+v, %v, %d requests after %d, want its snapshot without a new read", profile, err, g.count(), reads)
 	}
 }
@@ -288,7 +306,7 @@ func TestModelProfileStopsWaitingWithItsCaller(t *testing.T) {
 func TestModelProfileStopsClaimingAfterTwiceTheTimeToLive(t *testing.T) {
 	client, g, now := newClient(t, "")
 	ctx := context.Background()
-	if profile, err := client.ModelProfile(ctx, tenantID, "acme/gpt"); err != nil || !profile.Exact {
+	if profile, err := client.ModelProfile(ctx, ownerOf(tenantID), "acme/gpt"); err != nil || !profile.Exact {
 		t.Fatalf("first profile = %+v, %v, want an exact one", profile, err)
 	}
 	g.mu.Lock()
@@ -296,12 +314,12 @@ func TestModelProfileStopsClaimingAfterTwiceTheTimeToLive(t *testing.T) {
 	g.mu.Unlock()
 
 	*now = now.Add(2 * time.Minute)
-	if profile, err := client.ModelProfile(ctx, tenantID, "acme/gpt"); err != nil || !profile.Exact {
+	if profile, err := client.ModelProfile(ctx, ownerOf(tenantID), "acme/gpt"); err != nil || !profile.Exact {
 		t.Errorf("profile at twice the time to live = %+v, %v, want the snapshot, exact", profile, err)
 	}
 	client.loads.Wait()
 	*now = now.Add(time.Second)
-	profile, err := client.ModelProfile(ctx, tenantID, "acme/gpt")
+	profile, err := client.ModelProfile(ctx, ownerOf(tenantID), "acme/gpt")
 	if err != nil || profile.Exact || len(profile.StepsOf(domain.PluginPseudonymizer)) != 1 {
 		t.Errorf("profile past twice the time to live after failed reads = %+v, %v, want its steps, not exact", profile, err)
 	}
@@ -310,11 +328,11 @@ func TestModelProfileStopsClaimingAfterTwiceTheTimeToLive(t *testing.T) {
 	g.fail = false
 	g.mu.Unlock()
 	*now = now.Add(retryDelay)
-	if profile, err := client.ModelProfile(ctx, tenantID, "acme/gpt"); err != nil || profile.Exact {
+	if profile, err := client.ModelProfile(ctx, ownerOf(tenantID), "acme/gpt"); err != nil || profile.Exact {
 		t.Errorf("profile while it is read again = %+v, %v, want the old snapshot, not exact", profile, err)
 	}
 	client.loads.Wait()
-	if profile, err := client.ModelProfile(ctx, tenantID, "acme/gpt"); err != nil || !profile.Exact {
+	if profile, err := client.ModelProfile(ctx, ownerOf(tenantID), "acme/gpt"); err != nil || !profile.Exact {
 		t.Errorf("profile after a successful read = %+v, %v, want an exact one", profile, err)
 	}
 }
@@ -324,11 +342,11 @@ func TestModelProfileRefusesAnOrganizationWhenTheCacheIsFullOfReads(t *testing.T
 	for i := range maxEntries {
 		client.entries[entryKey{tenant: tenantID, organization: fmt.Sprint("org-", i)}] = &entry{loading: make(chan struct{})}
 	}
-	if _, err := client.ModelProfile(context.Background(), tenantID, "acme/gpt"); !errors.Is(err, errCacheFull) || len(client.entries) != maxEntries || g.count() != 0 {
+	if _, err := client.ModelProfile(context.Background(), ownerOf(tenantID), "acme/gpt"); !errors.Is(err, errCacheFull) || len(client.entries) != maxEntries || g.count() != 0 {
 		t.Fatalf("full cache: error %v, %d entries, %d requests, want a refusal without a read", err, len(client.entries), g.count())
 	}
 	client.entries[entryKey{tenant: tenantID, organization: "org-0"}].loading = nil
-	if _, err := client.ModelProfile(context.Background(), tenantID, "acme/gpt"); err != nil {
+	if _, err := client.ModelProfile(context.Background(), ownerOf(tenantID), "acme/gpt"); err != nil {
 		t.Fatalf("ModelProfile() once an entry is free: %v", err)
 	}
 	if len(client.entries) > maxEntries {
@@ -345,7 +363,7 @@ func TestModelProfileNamesTheMalformedCollection(t *testing.T) {
 		_, _ = w.Write([]byte(`{"items":[{"key":{},"representation":{}}],"next_cursor":null}`))
 	}))
 	defer server.Close()
-	_, err := New(server.URL, server.Client(), time.Minute, "").ModelProfile(context.Background(), tenantID, "acme/gpt")
+	_, err := New(server.URL, server.Client(), time.Minute, "").ModelProfile(context.Background(), ownerOf(tenantID), "acme/gpt")
 	if !errors.Is(err, domain.ErrProfileUnavailable) || !strings.Contains(err.Error(), "read teams: ") || strings.Contains(err.Error(), orgID) {
 		t.Errorf("malformed teams error = %v, want ErrProfileUnavailable naming the collection without identifiers", err)
 	}
@@ -373,7 +391,7 @@ func TestModelProfileRefusesEndlessOrBrokenPages(t *testing.T) {
 		*count.(*int)++
 		_, _ = w.Write([]byte(`{"items":[],"next_cursor":"more"}`))
 	})
-	_, err := New(endless.URL, endless.Client(), time.Minute, "").ModelProfile(context.Background(), tenantID, "acme/gpt")
+	_, err := New(endless.URL, endless.Client(), time.Minute, "").ModelProfile(context.Background(), ownerOf(tenantID), "acme/gpt")
 	if !errors.Is(err, domain.ErrProfileUnavailable) || !strings.Contains(err.Error(), fmt.Sprintf("more than %d pages", maxPages)) {
 		t.Errorf("endless collection error = %v, want the page bound", err)
 	}
@@ -387,7 +405,7 @@ func TestModelProfileRefusesEndlessOrBrokenPages(t *testing.T) {
 	empty := serveCollections(t, func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"items":[],"next_cursor":""}`))
 	})
-	if _, err := New(empty.URL, empty.Client(), time.Minute, "").ModelProfile(context.Background(), tenantID, "acme/gpt"); !errors.Is(err, errMalformed) {
+	if _, err := New(empty.URL, empty.Client(), time.Minute, "").ModelProfile(context.Background(), ownerOf(tenantID), "acme/gpt"); !errors.Is(err, errMalformed) {
 		t.Errorf("empty cursor error = %v, want a malformed configuration", err)
 	}
 }
@@ -401,7 +419,7 @@ func TestModelProfileOfAnUnprovisionedTenant(t *testing.T) {
 	}))
 	defer server.Close()
 	client := New(server.URL, server.Client(), time.Minute, "missing")
-	if _, err := client.ModelProfile(context.Background(), "chat-tenant", "acme/gpt"); !errors.Is(err, domain.ErrProfileUnavailable) || !strings.Contains(err.Error(), "tenant not provisioned") {
+	if _, err := client.ModelProfile(context.Background(), ownerOf("chat-tenant"), "acme/gpt"); !errors.Is(err, domain.ErrProfileUnavailable) || !strings.Contains(err.Error(), "tenant not provisioned") {
 		t.Errorf("unprovisioned tenant error = %v", err)
 	}
 	if client.tenantID != "" {
@@ -426,7 +444,7 @@ func TestModelProfileRefusesIncompleteCollections(t *testing.T) {
 				}
 				_, _ = w.Write([]byte(`{"items":[],"next_cursor":null}`))
 			})
-			_, err := New(server.URL, server.Client(), time.Minute, "").ModelProfile(context.Background(), tenantID, "acme/gpt")
+			_, err := New(server.URL, server.Client(), time.Minute, "").ModelProfile(context.Background(), ownerOf(tenantID), "acme/gpt")
 			if !errors.Is(err, errMalformed) || !strings.Contains(err.Error(), "read team-settings: ") {
 				t.Errorf("error = %v, want malformed team settings", err)
 			}
@@ -446,7 +464,7 @@ func TestModelProfileRefusesIncompleteCollections(t *testing.T) {
 				}
 				_, _ = w.Write([]byte(`{"items":[],"next_cursor":null}`))
 			})
-			_, err := New(server.URL, server.Client(), time.Minute, "").ModelProfile(context.Background(), tenantID, "acme/gpt")
+			_, err := New(server.URL, server.Client(), time.Minute, "").ModelProfile(context.Background(), ownerOf(tenantID), "acme/gpt")
 			if !errors.Is(err, errMalformed) || !strings.Contains(err.Error(), "read middlewares: ") {
 				t.Errorf("error = %v, want a malformed middleware", err)
 			}
@@ -457,18 +475,18 @@ func TestModelProfileRefusesIncompleteCollections(t *testing.T) {
 func TestModelProfileKeepsTheLastSnapshotOverAnIncompleteRead(t *testing.T) {
 	client, g, now := newClient(t, "")
 	ctx := context.Background()
-	if _, err := client.ModelProfile(ctx, tenantID, "acme/legal/gpt"); err != nil {
+	if _, err := client.ModelProfile(ctx, ownerOf(tenantID), "acme/legal/gpt"); err != nil {
 		t.Fatalf("ModelProfile() error = %v", err)
 	}
 	g.mu.Lock()
 	g.incomplete = true
 	g.mu.Unlock()
 	*now = now.Add(time.Minute)
-	_, _ = client.ModelProfile(ctx, tenantID, "acme/gpt")
+	_, _ = client.ModelProfile(ctx, ownerOf(tenantID), "acme/gpt")
 	client.loads.Wait()
 	// The team middleware stays the team's: the incomplete read replaced
 	// nothing.
-	profile, err := client.ModelProfile(ctx, tenantID, "acme/gpt")
+	profile, err := client.ModelProfile(ctx, ownerOf(tenantID), "acme/gpt")
 	if err != nil || len(profile.Steps) != 1 || profile.Steps[0].Source != "compliance" || !profile.Exact {
 		t.Errorf("organization profile after an incomplete read = %+v, %v, want the organization middleware alone, exactly", profile, err)
 	}
@@ -478,7 +496,7 @@ func TestModelProfileLooksTheConfiguredTenantUpOnceForConcurrentReads(t *testing
 	client, g, _ := newClient(t, "default")
 	var wg sync.WaitGroup
 	for _, org := range []string{"acme", "beta", "gamma"} {
-		wg.Go(func() { _, _ = client.ModelProfile(context.Background(), "chat-tenant", org+"/gpt") })
+		wg.Go(func() { _, _ = client.ModelProfile(context.Background(), ownerOf("chat-tenant"), org+"/gpt") })
 	}
 	wg.Wait()
 	client.loads.Wait()
@@ -507,7 +525,7 @@ func TestModelProfileKeepsTheChatTenantsApart(t *testing.T) {
 	defer server.Close()
 	client := New(server.URL, server.Client(), time.Minute, "")
 	for _, tenant := range []string{"tenant-a", "tenant-b", "tenant-a"} {
-		if _, err := client.ModelProfile(context.Background(), tenant, "acme/gpt"); err != nil {
+		if _, err := client.ModelProfile(context.Background(), ownerOf(tenant), "acme/gpt"); err != nil {
 			t.Fatalf("ModelProfile(%s) error = %v", tenant, err)
 		}
 	}
@@ -524,5 +542,43 @@ func TestModelProfileKeepsTheChatTenantsApart(t *testing.T) {
 				t.Errorf("%s read %d times, want once", path, count)
 			}
 		}
+	}
+}
+
+func TestModelProfileOfAPersonalModel(t *testing.T) {
+	client, g, _ := newClient(t, "")
+	ctx := context.Background()
+	member := ownerOf(tenantID)
+
+	profile, err := client.ModelProfile(ctx, member, "~/mine")
+	if err != nil || !profile.Exact || len(profile.Steps) != 1 || profile.Steps[0].Origin != domain.OriginPersonalModel || profile.Steps[0].Source != "mine" {
+		t.Fatalf("personal profile = %+v, %v, want its pseudonymizer, exactly", profile, err)
+	}
+
+	// Another member never gets the first member's personal models.
+	other := member
+	other.UserID = "member-2"
+	if profile, err := client.ModelProfile(ctx, other, "~/mine"); err != nil || profile.Exact || len(profile.Steps) != 0 {
+		t.Errorf("another member's profile of ~/mine = %+v, %v, want none of the first member's", profile, err)
+	}
+	g.mu.Lock()
+	personalReads := 0
+	for _, path := range g.requests {
+		if strings.HasSuffix(path, "/personal-models") {
+			personalReads++
+		}
+	}
+	g.mu.Unlock()
+	if personalReads != 2 {
+		t.Errorf("personal models read %d times, want once per member", personalReads)
+	}
+}
+
+func TestModelProfileOfAPersonalModelWithTheApplicationsToken(t *testing.T) {
+	// With the application's token, the personal models are its owner's,
+	// whom the chat does not know.
+	client, g, _ := newClient(t, "default")
+	if profile, err := client.ModelProfile(context.Background(), ownerOf("chat-tenant"), "~/mine"); err != nil || profile.Exact || len(profile.Steps) != 0 || g.count() != 0 {
+		t.Errorf("profile = %+v, %v, %d requests, want an inexact profile without a read", profile, err, g.count())
 	}
 }

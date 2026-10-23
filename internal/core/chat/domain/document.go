@@ -62,6 +62,9 @@ type Document struct {
 	Format    DocumentFormat
 	SizeBytes int64
 	Text      string
+	// Preview is the pseudonymized text of a document of a held message,
+	// empty once the message is sent.
+	Preview string
 }
 
 // DocumentName is the name shown for an upload: its base name, valid UTF-8

@@ -57,9 +57,12 @@ type Client struct {
 	loads sync.WaitGroup
 }
 
-type entryKey struct{ tenant, organization string }
+// entryKey designates an organization of a tenant, or the personal models of
+// a member of a tenant, never both: a member's personal models serve that
+// member alone.
+type entryKey struct{ tenant, organization, member string }
 
-// entry holds the last snapshot of an organization, read at readAt, or the
+// entry holds the last snapshot of an organization or member, read at readAt, or the
 // failure of its last read when it has none. loading is closed when the
 // running read ends.
 type entry struct {
@@ -77,21 +80,44 @@ func New(baseURL string, httpClient *http.Client, ttl time.Duration, tenantSlug 
 	return &Client{baseURL: strings.TrimSuffix(baseURL, "/"), httpClient: httpClient, ttl: ttl, tenantSlug: tenantSlug, now: time.Now, entries: map[entryKey]*entry{}}
 }
 
-func (c *Client) ModelProfile(ctx context.Context, tenantID, model string) (domain.ModelProfile, error) {
+func (c *Client) ModelProfile(ctx context.Context, owner domain.Owner, model string) (domain.ModelProfile, error) {
 	org, rest, qualified := strings.Cut(model, "/")
-	if !qualified || org == "" || rest == "" || org == personalOrg {
-		// Middlewares serve qualified organization models only, and personal
-		// virtual models are not provisioned.
+	var key entryKey
+	switch {
+	case !qualified || org == "" || rest == "":
+		// The gateway lists qualified names only.
 		return domain.ModelProfile{}, nil
+	case org == personalOrg:
+		// A personal model is one of the member the request authenticates:
+		// the owner in delegated mode, the token's owner, whom the chat does
+		// not know, otherwise.
+		if c.tenantSlug != "" || owner.UserID == "" {
+			return domain.ModelProfile{}, nil
+		}
+		key = entryKey{tenant: owner.TenantID, member: owner.UserID}
+	case c.tenantSlug != "":
+		key = entryKey{organization: org}
+	default:
+		key = entryKey{tenant: owner.TenantID, organization: org}
 	}
-	if c.tenantSlug != "" {
-		tenantID = ""
-	}
-	s, readAt, err := c.snapshot(ctx, entryKey{tenant: tenantID, organization: org})
+	s, readAt, err := c.snapshot(ctx, key)
 	if err != nil {
 		return domain.ModelProfile{}, err
 	}
-	profile := s.profile(rest)
+	var profile domain.ModelProfile
+	if s.personal {
+		profile = s.personalProfile(rest, func(slug string) *snapshot {
+			// Only tells whether the organization has a virtual model of a
+			// name; its failure leaves the name unknown.
+			organization, _, err := c.snapshot(ctx, entryKey{tenant: owner.TenantID, organization: slug})
+			if err != nil {
+				return nil
+			}
+			return organization
+		})
+	} else {
+		profile = s.profile(rest)
+	}
 	// A snapshot no read confirmed for twice its time to live, while the API
 	// fails or after a long idle time, only hints at what the gateway does.
 	if c.now().Sub(readAt) > 2*c.ttl {
@@ -201,6 +227,7 @@ type identified struct {
 // item is an item of a collection of the common contract.
 type item struct {
 	Key struct {
+		// TeamID keys a team; ResourceID a resource of a business family.
 		TeamID     string `json:"team_id"`
 		ResourceID string `json:"resource_id"`
 	} `json:"key"`
@@ -239,6 +266,9 @@ func (c *Client) read(ctx context.Context, key entryKey) (*snapshot, error) {
 	if err != nil {
 		return nil, err
 	}
+	if key.member != "" {
+		return c.readPersonal(ctx, tenant, key.member)
+	}
 	var orgs collection[identified]
 	if err := c.get(ctx, "/v1/xolo/tenants/"+url.PathEscape(tenant)+"/organizations?slug="+url.QueryEscape(key.organization), &orgs); err != nil {
 		return nil, fmt.Errorf("read organization: %w", err)
@@ -250,7 +280,7 @@ func (c *Client) read(ctx context.Context, key entryKey) (*snapshot, error) {
 	// resources.
 	organization := "/tenants/" + url.PathEscape(tenant) + "/organizations/" + url.PathEscape(orgs.Items[0].ID)
 	common, business := "/v1"+organization, "/v1/xolo"+organization
-	s := &snapshot{slug: key.organization, teams: map[string]string{}, teamMiddlewares: map[string][]string{}, virtualModels: map[string]virtualModel{}}
+	s := &snapshot{slug: key.organization, teams: map[string]string{}, teamMiddlewares: map[string][]string{}, virtualModels: map[string]virtualModel{}, llmModels: map[string]llmModel{}}
 
 	err = c.list(ctx, common+"/teams", func(i item) error {
 		var team struct {
@@ -270,17 +300,15 @@ func (c *Client) read(ctx context.Context, key entryKey) (*snapshot, error) {
 			var settings struct {
 				MiddlewareIDs []string `json:"middleware_ids"`
 			}
-			team := i.Key.TeamID
-			if team == "" {
-				team = i.Key.ResourceID
-			}
 			if err := decode(i.Representation, &settings, "middleware_ids"); err != nil {
 				return err
 			}
-			if team == "" {
+			// A business family keys its items by resource_id, which is the
+			// team's ID for team settings.
+			if i.Key.ResourceID == "" {
 				return errMalformed
 			}
-			s.teamMiddlewares[team] = settings.MiddlewareIDs
+			s.teamMiddlewares[i.Key.ResourceID] = settings.MiddlewareIDs
 			return nil
 		})
 	}
@@ -295,6 +323,27 @@ func (c *Client) read(ctx context.Context, key entryKey) (*snapshot, error) {
 			}
 			mw.ID = i.Key.ResourceID
 			s.middlewares = append(s.middlewares, mw)
+			return nil
+		})
+	}
+	if err == nil {
+		err = c.list(ctx, business+"/llm-models", func(i item) error {
+			var llm struct {
+				ProxyName string `json:"proxy_name"`
+				Kind      string `json:"kind"`
+				Enabled   bool   `json:"enabled"`
+			}
+			if err := decode(i.Representation, &llm, "proxy_name", "kind", "enabled"); err != nil {
+				return err
+			}
+			if i.Key.ResourceID == "" || llm.ProxyName == "" {
+				return errMalformed
+			}
+			// The gateway resolves a requested name among the enabled models
+			// only.
+			if llm.Enabled {
+				s.llmModels[llm.ProxyName] = llmModel{ID: i.Key.ResourceID, Kind: llm.Kind}
+			}
 			return nil
 		})
 	}
@@ -314,6 +363,27 @@ func (c *Client) read(ctx context.Context, key entryKey) (*snapshot, error) {
 	}
 	if err != nil {
 		return nil, fmt.Errorf("read organization configuration: %w", err)
+	}
+	return s, nil
+}
+
+// readPersonal reads the personal models of a member of tenant.
+func (c *Client) readPersonal(ctx context.Context, tenant, member string) (*snapshot, error) {
+	s := &snapshot{slug: personalOrg, personal: true, virtualModels: map[string]virtualModel{}}
+	err := c.list(ctx, "/v1/xolo/tenants/"+url.PathEscape(tenant)+"/members/"+url.PathEscape(member)+"/personal-models", func(i item) error {
+		var vm virtualModel
+		if err := decode(i.Representation, &vm, "name", "graph"); err != nil {
+			return err
+		}
+		if i.Key.ResourceID == "" {
+			return errMalformed
+		}
+		vm.ID = i.Key.ResourceID
+		s.virtualModels[vm.Name] = vm
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("read personal models: %w", err)
 	}
 	return s, nil
 }

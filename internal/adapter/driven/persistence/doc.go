@@ -156,4 +156,14 @@
 // renames the session token columns to gateway_token, which now hold the
 // delegated access token, and discards the stored ID tokens; rollback
 // discards the access tokens and refuses while bindings exist.
+// Migration 000023 holds a member message for its pseudonymization review:
+// status review, the pseudonymized text of the message (preview) and of each
+// document, allowed only while it is held, and the replacements, a JSON array
+// of kind, original value and pseudonym kept once it is sent. A partial unique
+// index keeps one message in flight per conversation, held or awaiting its
+// reply. ConfirmMessage sends a held message, dropping its previews (the
+// application role may update a document's preview only), and stores its
+// pending reply; WithdrawMessage deletes it with its documents and returns it
+// as a draft, deleting the conversation it leaves empty; both refuse a
+// message no longer held. Rollback refuses while a message is held.
 package persistence

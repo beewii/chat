@@ -1,7 +1,6 @@
 # Roadmap: the production chat by functional slice
 
-Status: plan, 2026-10-23. Slices 0 to 7, 8a and 9 are implemented; slice 8b
-is next.
+Status: plan, 2026-10-23. Slices 0 to 9 are implemented; slice 10 is next.
 
 This plan brings the chat capabilities of [Vision](vision.md) into this
 repository. `../demo/chat-demo` (`internal/core/chat/doc.go`,
@@ -343,8 +342,9 @@ to the selected model are pseudonymized.
   whole Xolo instance (deviation 5) and mirrors Xolo's resolution. Freshness
   is a short cache, no event feed. The API does not list LLM models: a
   middleware targeting LLM models counts as applying to every LLM model, and
-  the profile says the pseudonymization is only possible. A model without a
-  pseudonymizer is sent directly, with a notice.
+  the profile says the pseudonymization is only possible (superseded in 8b,
+  once Xolo listed its LLM models). A model without a pseudonymizer is sent
+  directly, with a notice.
 
 ### Slice 8b: pseudonymization preview (2.5 days)
 
@@ -352,6 +352,14 @@ Outcome: a message whose text or documents contain values Xolo would replace
 for its model is held for review, shown side by side, and sent, edited or
 withdrawn by the member.
 
+- First, the model profiles follow Xolo #174, which exposes the LLM models and
+  the members' personal models on the provisioning API: an LLM-targeted
+  middleware is matched exactly, by the LLM model's ID, instead of counting as
+  possible; a personal model (`~/<name>`) gets the profile of its own
+  pipeline, read per member in `delegated` mode and used for that member
+  alone, so the profile port takes the owner. Team settings are keyed by
+  `resource_id`, as every business family, and "Sans pseudonymisation" states
+  the configuration, not a behavior.
 - `Pseudonymizer` port taking the pseudonymizer steps of the model's profile;
   `internal/adapter/driven/pseudonymizer` (go-anon) translates Xolo's plugin
   configuration into the same recognizer and anonymizer options as the
@@ -369,6 +377,22 @@ withdrawn by the member.
 - Check: held, confirmed, withdrawn, edited, no-plugin, unreadable-profile and
   engine-error paths; Xolo configuration translated into options; `make
   docker-build`.
+- Differences from the plan: the review is a card in the thread rather than a
+  dialog: the message as written beside its pseudonymized version, each
+  document in a disclosure, the values detected and two plain forms, so it
+  works without JavaScript. Withdrawing is the edit route: the draft comes back
+  in the composer with the documents to attach again, on the new conversation
+  page with its model when the message was the only one. The preview applies
+  the pseudonymizer steps in order, with the language the plugin would pick
+  (the configured one, or the one detected on the member's messages); a
+  language the chat did not load sends the message without a preview. Every
+  step shows pseudonyms whatever its strategy, since the strategy only changes
+  their form at the gateway; MISC is replaced unless skipped, as the plugin
+  does. A configuration the plugin refuses, which makes the gateway pass the
+  request through, is left out of the preview and makes the profile inexact.
+  Sent messages keep the count of the values detected. The migration rollback
+  refuses while a message is held. go-anon's language detector adds the
+  `whatlanggo` module to `go.sum`, a dependency go-anon already declared.
 
 ## Slice 9: managed gateway and member budget (2.5 days)
 
@@ -421,7 +445,7 @@ export all of it, and it is deleted with its member or organization.
 - Export of every conversation of a member in an organization as one Markdown
   archive, from the account menu.
 - Deletion cascades through the member and organization purge hooks.
-- Migration `000023_chat_retention`: activity index for the purge.
+- Migration `000024_chat_retention`: activity index for the purge.
 - Update `docs/security-privacy-checklist.md` (chat conversation data) and
   `docs/resource-lifecycle.md`.
 - Check: purge boundary tests and export contents.

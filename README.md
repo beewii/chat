@@ -84,8 +84,19 @@ go run ./cmd/chat provision ensure \
   --organization-id 00000000-0000-0000-0000-000000000102 \
   --organization-slug main --organization-name "Main organization"
 
+go run ./cmd/chat pseudonymization fetch
+go run ./cmd/chat pseudonymization preview --config node.json < message.txt
+
 go run ./cmd/chat version
 ```
+
+`pseudonymization fetch` downloads the go-anon models of
+`CHAT_PSEUDONYMIZATION_LANGUAGES` into `CHAT_PSEUDONYMIZATION_MODELS_DIR`
+(`make models`, which `make setup` runs); `pseudonymization preview` reads a
+text on standard input and prints its pseudonymized version and the values it
+replaces, with the configuration of a pseudonymizer node of Xolo (`--config`,
+a JSON file) or its defaults. It is a local diagnostic: it prints the values it
+finds and logs nothing.
 
 The optional member group requires `--member-id`, `--member-email`, and
 `--member-display-name` together. `--member-tenant-role` and
@@ -98,6 +109,7 @@ Common Make targets:
 
 ```sh
 make tools
+make models
 make up
 make roles
 make down
@@ -131,6 +143,7 @@ internal/core/tenancy/                        tenants, domains, organizations, m
 internal/core/chat/                           conversations, replies, service bindings, member budget, model profiles, gateway failure kinds
 internal/adapter/driven/persistence/          pgx stores, tenant transactions, embedded migrations
 internal/adapter/driven/documents/            text of attached text, Markdown, CSV, Word, OpenDocument and PDF documents
+internal/adapter/driven/pseudonymizer/        go-anon preview of Xolo's pseudonymizer, and its models
 internal/adapter/driven/github/               direct GitHub OAuth adapter
 internal/adapter/driven/oidc/                 Google and generic OIDC adapter
 internal/adapter/driven/smtp/                 informational access email
@@ -357,8 +370,10 @@ authorized do they get two minutes to send it.
 
 With `CHAT_XOLO_PROVISIONING_URL` set, the chat reads what Xolo applies to the
 requests of each model it lists: the plugin steps of the middlewares wrapping
-the model and of its virtual model pipeline, in the order they run, with their
-configuration (never their secrets). The composer of a new conversation then
+the model and of its virtual or personal model pipeline, in the order they
+run, with their configuration (never their secrets). It needs a Xolo that
+serves the `llm-models` and `personal-models` provisioning families (Xolo
+#174); an older one leaves every profile unavailable. The composer of a new conversation then
 says whether the gateway is configured to pseudonymize the messages of the
 selected model, and the model list says it for each model; an open
 conversation says it for its model. The notice describes the configuration,
@@ -373,8 +388,9 @@ certificate may administer the whole Xolo instance, so the chat only sends
 `GET` requests; see
 [Security and privacy](docs/security-privacy-checklist.md). For each
 organization a model belongs to, one read takes its teams, team settings,
-middlewares and virtual models, all pages, within fifteen seconds, and serves
-every model of the organization for `CHAT_XOLO_PROFILE_TTL`; a configuration
+middlewares, LLM models and virtual models, all pages, within fifteen seconds,
+and serves every model of the organization for `CHAT_XOLO_PROFILE_TTL`; the
+personal models of a member are read the same way, for that member alone; a configuration
 changed in Xolo shows after that delay at most. A page waits three seconds at
 most for the profiles of its models; a read it stops waiting for goes on in
 the background for the next pages. While a read is running, the previous
@@ -390,14 +406,52 @@ names, or in `delegated` mode the one every `CHAT_XOLO_SERVICE` binding
 reaches, each tenant through its own host. A binding to another Xolo instance
 would show the configuration of the wrong gateway.
 
-The chat resolves the chain as Xolo does: the organization's middlewares, then
-those of the model's team, each by priority then name, then the virtual
-model's pipeline and the virtual model it names; a model fallback ends the
-chain, since Xolo tries real models from it. Xolo's provisioning API does
-not list the LLM models, so a middleware targeting LLM models may or may not
-wrap an LLM model: the chat counts it and says that the pseudonymization is
-only possible. Personal models, models named at run time and cycles are not
-resolved either.
+The chat resolves the chain as Xolo does: the model is the virtual model of
+its name, otherwise the enabled LLM model of that proxy name; the
+organization's middlewares that apply to all models or target it, then those
+of the model's team, each by priority then name, then the virtual model's
+pipeline and the virtual model it names; a model fallback ends the chain,
+since Xolo tries real models from it. No middleware wraps a personal model
+(`~/<name>`): its pipeline runs, then the personal model it names. Personal
+models are read in `delegated` mode only, where the member's chat ID is their
+member ID at Xolo; with the application's token they belong to the token's
+owner and are shown as unknown. Models named at run time, a model a personal
+pipeline names in an organization that has a virtual model of that name (Xolo
+resolves it in the organization of the request's token) and cycles are not
+resolved either: the notice then says the pseudonymization is only possible.
+
+### Pseudonymization preview
+
+With the model profiles read, a message whose text or documents hold values
+the gateway is configured to replace for its model is held for review before
+anything is sent: the conversation shows it as written beside its
+pseudonymized version, document by document, with the values detected, and
+the member sends it as written, or takes it back to edit, with its documents to
+attach again. Sending it sends the texts as typed and read: Xolo pseudonymizes
+them itself. One message at a time is in flight per conversation, held or
+awaiting its reply. A model without a pseudonymizer step, or whose steps
+Xolo cannot use, sends at once; an unreadable profile or a preview that fails
+sends without a preview and logs the error only, never the text. Sent messages
+keep the count of the values detected.
+
+The preview runs go-anon (GPL-3.0) in the chat with the configuration of each
+pseudonymizer step of the model's profile, decoded and refused as Xolo's
+plugin does, the same recognizer options in the same order, and the same
+language choice: the configured language, or the one detected on the member's
+messages, oldest first, up to 4,000 bytes. The steps apply in order, as the
+gateway's nodes do. It shows pseudonyms whatever the step's strategy, which
+only changes their form at the gateway. Its models are those of
+`CHAT_PSEUDONYMIZATION_LANGUAGES` (default `fr`; the French ones take about
+72 MB on disk and 160 MiB of memory), loaded at startup from `CHAT_PSEUDONYMIZATION_MODELS_DIR`
+(`make models` fills `.models`, one directory per language; the image holds
+them under `/usr/share/chat/models`, for its `PSEUDONYMIZATION_LANGUAGES`
+build argument, with go-anon's license under `/usr/share/doc/chat`). A message Xolo would read
+in a language the chat did not load is sent without a preview. The models come
+from the latest go-anon-resources release, which may differ from the gateway's
+models, so the preview may differ from the gateway, as its notice says.
+`CHAT_PSEUDONYMIZATION_ENABLED=false` turns the preview off; without
+`CHAT_XOLO_PROVISIONING_URL` there is no preview, since the profiles carry the
+configuration.
 
 ## Branding
 
@@ -487,6 +541,9 @@ Important variables:
 | `CHAT_XOLO_PROVISIONING_CERT_FILE`, `CHAT_XOLO_PROVISIONING_KEY_FILE`, `CHAT_XOLO_PROVISIONING_CA_FILE` | empty; PEM client certificate, key and the CA of Xolo's listener, required with the URL and refused without it |
 | `CHAT_XOLO_PROVISIONING_TENANT` | `default`; slug of the Xolo tenant read in `api_token` mode |
 | `CHAT_XOLO_PROFILE_TTL` | `1m`; five seconds to one hour |
+| `CHAT_PSEUDONYMIZATION_ENABLED` | `true`; previews messages once model profiles are read |
+| `CHAT_PSEUDONYMIZATION_MODELS_DIR` | `.models`; directory of the go-anon models, read at startup |
+| `CHAT_PSEUDONYMIZATION_LANGUAGES` | `fr`; distinct languages among `fr`, `en` and `es` |
 | `CHAT_MAX_MESSAGE_BYTES` | `16384`; 1024 to 65536 |
 | `CHAT_MAX_ATTACHMENT_BYTES` | `10485760` (10 MiB), the files of one message together; 65536 to 52428800 |
 | `CHAT_MAX_DOCUMENT_TEXT_BYTES` | `131072`, the text read from one document; 4096 to 1048576 |
@@ -912,7 +969,13 @@ Migration `000018` adds the chat tables. Its rollback refuses while any
 conversation exists: export and delete them first, or prefer a forward fix.
 Migration `000019` adds the documents of chat messages; its rollback refuses
 while any document is stored. Migration `000020` accepts Word, OpenDocument and
-PDF documents; its rollback refuses while any of them is stored.
+PDF documents; its rollback refuses while any of them is stored. Migration
+`000023` holds messages for their pseudonymization review; its rollback refuses
+while a message is held: send or withdraw it first. From this version, a
+server reading model profiles (`CHAT_XOLO_PROVISIONING_URL`) loads the
+pseudonymization models at startup and refuses to start without them: the
+image holds them; elsewhere, run `chat pseudonymization fetch` before the
+upgrade, or set `CHAT_PSEUDONYMIZATION_ENABLED=false`.
 
 Rolling back 000006 discards new sessions, platform audit, and outbox history
 and expands global identity links back onto tenant accounts. Treat rollback as

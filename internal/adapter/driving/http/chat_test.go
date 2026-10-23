@@ -50,7 +50,7 @@ func (s *memoryChatStore) pending(conversationID string) bool {
 	defer s.mu.Unlock()
 	for _, stored := range s.conversations {
 		if stored.conversation.ID == conversationID {
-			return stored.messages[len(stored.messages)-1].Status == chatdomain.StatusPending
+			return len(stored.messages) > 0 && stored.messages[len(stored.messages)-1].Status == chatdomain.StatusPending
 		}
 	}
 	return false
@@ -85,35 +85,95 @@ func (s *memoryChatStore) find(owner chatdomain.Owner, id string) (*memoryConver
 	return nil, chatdomain.ErrNotFound
 }
 
-func (s *memoryChatStore) turn(stored *memoryConversation, content string, documents []chatdomain.Document) chatdomain.Message {
-	s.nextID += 2
-	stored.messages = append(stored.messages,
-		chatdomain.Message{ID: s.nextID - 1, Role: chatdomain.RoleUser, Status: chatdomain.StatusComplete, Content: content, Documents: documents},
-		chatdomain.Message{ID: s.nextID, Role: chatdomain.RoleAssistant, Status: chatdomain.StatusPending})
+// turn stores a member message and its pending reply, which it returns, or
+// a held message alone.
+func (s *memoryChatStore) turn(stored *memoryConversation, message chatdomain.MemberMessage) chatdomain.Message {
 	stored.conversation.UpdatedAt = time.Now()
+	s.nextID++
+	member := chatdomain.Message{ID: s.nextID, Role: chatdomain.RoleUser, Status: chatdomain.StatusComplete, Content: message.Content, Documents: message.Documents, Replacements: message.Replacements}
+	if message.Held {
+		member.Status, member.Preview = chatdomain.StatusReview, message.Preview
+		stored.messages = append(stored.messages, member)
+		return member
+	}
+	s.nextID++
+	stored.messages = append(stored.messages, member, chatdomain.Message{ID: s.nextID, Role: chatdomain.RoleAssistant, Status: chatdomain.StatusPending})
 	return stored.messages[len(stored.messages)-1]
 }
 
-func (s *memoryChatStore) CreateConversation(_ context.Context, owner chatdomain.Owner, conversation chatdomain.NewConversation, content string, documents []chatdomain.Document) (chatdomain.Conversation, chatdomain.Message, error) {
+func (s *memoryChatStore) CreateConversation(_ context.Context, owner chatdomain.Owner, conversation chatdomain.NewConversation, first chatdomain.MemberMessage) (chatdomain.Conversation, chatdomain.Message, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	stored := &memoryConversation{conversation: chatdomain.Conversation{ID: fmt.Sprintf("00000000-0000-0000-0000-%012d", len(s.conversations)+1), Title: conversation.Title, Model: conversation.Model}, owner: owner, claimed: map[int64]string{}}
 	s.conversations = append([]*memoryConversation{stored}, s.conversations...)
-	reply := s.turn(stored, content, documents)
+	reply := s.turn(stored, first)
 	return stored.conversation, reply, nil
 }
 
-func (s *memoryChatStore) SubmitMessage(_ context.Context, owner chatdomain.Owner, conversationID, content string, documents []chatdomain.Document) (chatdomain.Message, error) {
+func (s *memoryChatStore) SubmitMessage(_ context.Context, owner chatdomain.Owner, conversationID string, message chatdomain.MemberMessage) (chatdomain.Message, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	stored, err := s.find(owner, conversationID)
 	if err != nil {
 		return chatdomain.Message{}, err
 	}
-	if last := stored.messages[len(stored.messages)-1]; last.Status == chatdomain.StatusPending {
+	switch stored.messages[len(stored.messages)-1].Status {
+	case chatdomain.StatusPending:
 		return chatdomain.Message{}, chatdomain.ErrReplyInProgress
+	case chatdomain.StatusReview:
+		return chatdomain.Message{}, chatdomain.ErrReviewPending
 	}
-	return s.turn(stored, content, documents), nil
+	return s.turn(stored, message), nil
+}
+
+// held returns the held message of a conversation.
+func (s *memoryChatStore) held(owner chatdomain.Owner, conversationID string, messageID int64) (*memoryConversation, int, error) {
+	stored, err := s.find(owner, conversationID)
+	if err != nil {
+		return nil, 0, err
+	}
+	i := slices.IndexFunc(stored.messages, func(message chatdomain.Message) bool {
+		return message.ID == messageID && message.Status == chatdomain.StatusReview
+	})
+	if i < 0 {
+		return nil, 0, chatdomain.ErrNoReview
+	}
+	return stored, i, nil
+}
+
+func (s *memoryChatStore) ConfirmMessage(_ context.Context, owner chatdomain.Owner, conversationID string, messageID int64) (chatdomain.Message, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	stored, i, err := s.held(owner, conversationID, messageID)
+	if err != nil {
+		return chatdomain.Message{}, err
+	}
+	stored.messages[i].Status, stored.messages[i].Preview = chatdomain.StatusComplete, ""
+	for j := range stored.messages[i].Documents {
+		stored.messages[i].Documents[j].Preview = ""
+	}
+	s.nextID++
+	stored.messages = append(stored.messages, chatdomain.Message{ID: s.nextID, Role: chatdomain.RoleAssistant, Status: chatdomain.StatusPending})
+	return stored.messages[len(stored.messages)-1], nil
+}
+
+func (s *memoryChatStore) WithdrawMessage(_ context.Context, owner chatdomain.Owner, conversationID string, messageID int64) (chatdomain.Draft, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	stored, i, err := s.held(owner, conversationID, messageID)
+	if err != nil {
+		return chatdomain.Draft{}, err
+	}
+	draft := chatdomain.Draft{Content: stored.messages[i].Content, Model: stored.conversation.Model}
+	for _, document := range stored.messages[i].Documents {
+		draft.Documents = append(draft.Documents, document.Name)
+	}
+	stored.messages = slices.Delete(stored.messages, i, i+1)
+	if len(stored.messages) == 0 {
+		s.conversations = slices.DeleteFunc(s.conversations, func(c *memoryConversation) bool { return c == stored })
+		draft.ConversationDeleted = true
+	}
+	return draft, nil
 }
 
 func (s *memoryChatStore) ClaimReply(_ context.Context, owner chatdomain.Owner, conversationID string, replyID int64, _ time.Duration) (chatdomain.Conversation, []chatdomain.Message, string, error) {
@@ -336,6 +396,13 @@ func newChatFixture(t *testing.T) chatFixture {
 // when it is set.
 func newChatFixtureWithProfiles(t *testing.T, profiles chatdriven.ModelProfiles) chatFixture {
 	t.Helper()
+	return newChatFixtureWithPreview(t, profiles, nil)
+}
+
+// newChatFixtureWithPreview also previews messages with pseudonymizer when it
+// is set.
+func newChatFixtureWithPreview(t *testing.T, profiles chatdriven.ModelProfiles, pseudonymizer chatdriven.Pseudonymizer) chatFixture {
+	t.Helper()
 	gateway := &fakeXolo{models: chatModels, reply: "Bonjour, que puis-je faire ?"}
 	server := httptest.NewServer(gateway)
 	t.Cleanup(server.Close)
@@ -343,7 +410,7 @@ func newChatFixtureWithProfiles(t *testing.T, profiles chatdriven.ModelProfiles)
 	logger := slog.New(slog.NewTextHandler(logs, nil))
 	client := xolo.New(server.URL+"/api/v1", "token", server.Client(), time.Second)
 	store := &memoryChatStore{}
-	chat := chatservice.New(client, client, store, chatservice.Options{DefaultModel: "acme/large", MaxMessageBytes: 1024, TextExtractor: documents.Extractor{}, MaxDocumentTextBytes: 4096, Logger: logger, Profiles: profiles})
+	chat := chatservice.New(client, client, store, chatservice.Options{DefaultModel: "acme/large", MaxMessageBytes: 1024, TextExtractor: documents.Extractor{}, MaxDocumentTextBytes: 4096, Logger: logger, Profiles: profiles, Pseudonymizer: pseudonymizer})
 	t.Cleanup(func() { _ = chat.Close(context.Background()) })
 	auth, tenancy := defaultFakes()
 	handler := NewHandler(Options{
@@ -553,7 +620,7 @@ func TestPendingReplyCanBeResumed(t *testing.T) {
 	path := f.start(t, "Bonjour")
 	conversationID := strings.TrimPrefix(path, "/o/main/chat/")
 	owner := f.store.conversations[0].owner
-	reply, err := f.store.SubmitMessage(context.Background(), owner, conversationID, "Resté sans réponse", nil)
+	reply, err := f.store.SubmitMessage(context.Background(), owner, conversationID, chatdomain.MemberMessage{Content: "Resté sans réponse"})
 	if err != nil {
 		t.Fatal(err)
 	}

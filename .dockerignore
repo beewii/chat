@@ -6,3 +6,4 @@ node_modules
 tools
 .env
 coverage.out
+.models

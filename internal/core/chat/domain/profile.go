@@ -14,8 +14,9 @@ const PluginPseudonymizer = "pseudonymizer"
 type StepOrigin string
 
 const (
-	OriginMiddleware   StepOrigin = "middleware"
-	OriginVirtualModel StepOrigin = "virtual_model"
+	OriginMiddleware    StepOrigin = "middleware"
+	OriginVirtualModel  StepOrigin = "virtual_model"
+	OriginPersonalModel StepOrigin = "personal_model"
 )
 
 // PluginStep is one plugin the gateway runs on a request before the model
@@ -25,7 +26,8 @@ const (
 type PluginStep struct {
 	Plugin string
 	Origin StepOrigin
-	// Source names the middleware or virtual model holding the step.
+	// Source names the middleware, virtual model or personal model holding
+	// the step.
 	Source string
 	Config []byte
 }

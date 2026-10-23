@@ -31,10 +31,12 @@
 // offered only once.
 //
 // With Options.Profiles, the model choice also carries the profile of each
-// listed model it can read (domain.ModelProfile): the plugin steps the
-// gateway runs on the model's requests, in order, each with its origin and
+// listed model it can read for its owner (domain.ModelProfile): the plugin
+// steps the gateway runs on the model's requests, in order, each with its
+// origin (a middleware, a virtual model or the owner's personal model) and
 // its configuration, an opaque JSON object without the plugin's secrets, and
-// whether the configuration read resolved every rule (Exact). Consumers pick
+// whether the configuration read resolved every rule (Exact). A personal
+// model's profile is read for its owner alone. Consumers pick
 // the steps of the plugin they understand (StepsOf), such as
 // PluginPseudonymizer, and interpret its configuration in their own adapter.
 // A profile that cannot be read (domain.ErrProfileUnavailable), or not within
@@ -92,6 +94,25 @@
 // MaxDocumentTextBytes of text, which is refused rather than truncated. The text read is stored with the message,
 // and the gateway receives it after the message as numbered blocks with
 // their format, never their file names.
+//
+// With Options.Pseudonymizer and Options.Profiles, a message is previewed
+// before it is stored: the pseudonymizer steps of its model's profile whose
+// configuration the gateway can use (Pseudonymizer.Check) run on its text,
+// then on each document, on one session, with the member turns of the
+// conversation as the gateway's language sample (domain.DetectionSample). A
+// message whose preview replaces a value is stored held (StatusReview) with
+// its previews and replacements, and nothing generates until ConfirmMessage
+// sends it as typed; WithdrawMessage gives it back as a draft, deleting the
+// conversation it leaves empty. A conversation holds one message in flight,
+// held or awaiting its reply (domain.ErrReviewPending), which is refused
+// before any preview runs. A preview takes one of the member's
+// MaxConcurrentReplies places, as the reply would, and a held message gives
+// it back, so a member never runs more previews at once than replies. No usable step,
+// nothing replaced, an unreadable profile, read within three seconds, or a
+// failing preview sends the message at once; only the error is logged. The
+// gateway always receives the texts as typed: it pseudonymizes them itself.
+// A profile whose pseudonymizer configuration the gateway cannot use is not
+// exact.
 //
 // Message content is personal data: the core never logs it, and logs carry
 // conversation identifiers, model names and gateway errors only.

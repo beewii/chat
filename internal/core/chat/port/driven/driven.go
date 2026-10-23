@@ -28,10 +28,12 @@ type QuotaReader interface {
 }
 
 // ModelProfiles reads what the gateway applies to the requests of a model for
-// the members of tenantID. It fails with domain.ErrProfileUnavailable when the
-// gateway's configuration cannot be read.
+// owner: the organization models of the owner's tenant, and the owner's own
+// personal models, which no other member sees. It fails with
+// domain.ErrProfileUnavailable when the gateway's configuration cannot be
+// read.
 type ModelProfiles interface {
-	ModelProfile(ctx context.Context, tenantID, model string) (domain.ModelProfile, error)
+	ModelProfile(ctx context.Context, owner domain.Owner, model string) (domain.ModelProfile, error)
 }
 
 // GatewayDirectory reads the binding the control plane wrote for a tenant to
@@ -48,6 +50,18 @@ type GatewayCredentials interface {
 	Token(ctx context.Context, sessionToken, audience string) (string, error)
 }
 
+// Pseudonymizer previews the pseudonymization the gateway applies to a text.
+// steps are the pseudonymizer steps of the model's profile, in the order they
+// run; sample is the text the gateway detects the language on
+// (domain.DetectionSample); session is the state an earlier call for the same
+// message returned, nil for the first, and the result carries the next one.
+// Check tells whether the gateway can use the configuration of a step: it
+// passes a request through as typed when it cannot.
+type Pseudonymizer interface {
+	Pseudonymize(ctx context.Context, steps []domain.PluginStep, sample string, session []byte, text string) (domain.Pseudonymized, error)
+	Check(config []byte) error
+}
+
 // TextExtractor reads the text of an attached document and tells its
 // format. It fails with domain.ErrUnsupportedDocument for a format it does
 // not read, domain.ErrUnreadableDocument for one it cannot and
@@ -61,12 +75,23 @@ type TextExtractor interface {
 // owner and returns domain.ErrNotFound for another owner's conversation.
 type ConversationStore interface {
 	// CreateConversation stores the conversation, its first message with its
-	// documents and a pending reply, which it returns.
-	CreateConversation(ctx context.Context, owner domain.Owner, conversation domain.NewConversation, content string, documents []domain.Document) (domain.Conversation, domain.Message, error)
+	// documents and a pending reply, which it returns. A held message is
+	// stored with its previews and returned alone.
+	CreateConversation(ctx context.Context, owner domain.Owner, conversation domain.NewConversation, first domain.MemberMessage) (domain.Conversation, domain.Message, error)
 	// SubmitMessage stores a member message with its documents and a pending
-	// reply, which it returns. It fails with domain.ErrReplyInProgress while
-	// a reply is pending.
-	SubmitMessage(ctx context.Context, owner domain.Owner, conversationID, content string, documents []domain.Document) (domain.Message, error)
+	// reply, which it returns; a held message is stored and returned alone.
+	// It fails with domain.ErrReplyInProgress while a reply is pending and
+	// domain.ErrReviewPending while a message is held.
+	SubmitMessage(ctx context.Context, owner domain.Owner, conversationID string, message domain.MemberMessage) (domain.Message, error)
+	// ConfirmMessage sends a held message: it drops its previews, stores a
+	// pending reply and returns it. It fails with domain.ErrNoReview when the
+	// message is no longer held.
+	ConfirmMessage(ctx context.Context, owner domain.Owner, conversationID string, messageID int64) (domain.Message, error)
+	// WithdrawMessage deletes a held message with its documents, and its
+	// conversation when it was the only message, and returns it as a draft
+	// naming the documents. It fails with domain.ErrNoReview when the
+	// message is no longer held.
+	WithdrawMessage(ctx context.Context, owner domain.Owner, conversationID string, messageID int64) (domain.Draft, error)
 	// ClaimReply claims a pending reply unclaimed for at least lease and
 	// returns the conversation with all its messages, and the claim token
 	// that finishes the reply. token is empty when the reply is finished or
