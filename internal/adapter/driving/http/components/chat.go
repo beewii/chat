@@ -43,9 +43,13 @@ type Composer struct {
 	// ModelLabel names the model the message goes to.
 	ModelLabel string
 	// Models and Selected offer the model choice of a new conversation; an
-	// open conversation keeps its model and sets neither.
+	// open conversation keeps its model and sets neither, but Model.
 	Models   []chatdomain.Model
 	Selected string
+	Model    string
+	// Profiles tell what the gateway applies to each model; nil when the
+	// chat does not read them.
+	Profiles map[string]chatdomain.ModelProfile
 	// Disabled refuses input; Help then says why.
 	Disabled bool
 	Help     string
@@ -59,6 +63,31 @@ type Composer struct {
 	// Reattach names the documents to choose again after a refusal.
 	AttachLimit int64
 	Reattach    []string
+}
+
+// pseudonymizations are the notices of the models the composer may send to,
+// each with whether it is the one selected.
+func (c Composer) pseudonymizations() []pseudonymizationNotice {
+	models := []string{c.Model}
+	if len(c.Models) > 0 {
+		models = models[:0]
+		for _, model := range c.Models {
+			models = append(models, model.ID)
+		}
+	}
+	var notices []pseudonymizationNotice
+	for _, model := range models {
+		if notice, ok := Pseudonymization(c.Profiles, model); ok && model != "" {
+			notices = append(notices, pseudonymizationNotice{ModelPseudonymization: notice, Model: model, Selected: len(c.Models) == 0 || model == c.Selected})
+		}
+	}
+	return notices
+}
+
+type pseudonymizationNotice struct {
+	ModelPseudonymization
+	Model    string
+	Selected bool
 }
 
 // MessageView is how a message renders in its conversation.

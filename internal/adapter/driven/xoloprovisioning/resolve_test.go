@@ -1,0 +1,140 @@
+package xoloprovisioning
+
+import (
+	"encoding/json"
+	"fmt"
+	"slices"
+	"testing"
+
+	"github.com/beewii/chat/internal/core/chat/domain"
+)
+
+// pipeline builds a graph running the plugins in order between a generator
+// and a model node holding data.
+func pipeline(model string, plugins ...string) graph {
+	g := graph{Nodes: []node{{ID: "gen", Type: "generator"}, {ID: "model", Type: nodeModel, Data: json.RawMessage(model)}}}
+	previous := "gen"
+	for i, plugin := range plugins {
+		id := fmt.Sprintf("p%d", i)
+		g.Nodes = append(g.Nodes, node{ID: id, Type: nodePlugin, Data: json.RawMessage(`{"pluginName":"` + plugin + `","config":{"step":"` + id + `"}}`)})
+		g.Edges = append(g.Edges, edge{Source: previous, Target: id})
+		previous = id
+	}
+	g.Edges = append(g.Edges, edge{Source: previous, Target: "model"})
+	return g
+}
+
+const passthrough = `{"passthrough":true}`
+
+func plugins(profile domain.ModelProfile) []string {
+	var names []string
+	for _, step := range profile.Steps {
+		names = append(names, step.Source+":"+step.Plugin)
+	}
+	return names
+}
+
+func TestProfileResolvesTheGatewayChain(t *testing.T) {
+	s := &snapshot{
+		slug:            "acme",
+		teams:           map[string]string{"legal": "team-legal", "sales": "team-sales"},
+		teamMiddlewares: map[string][]string{"team-legal": {"mw-legal"}, "team-sales": {"mw-sales"}},
+		middlewares: []middleware{
+			{ID: "mw-late", Name: "late", Enabled: true, Priority: 20, AppliesToAll: true, Graph: pipeline(passthrough, "audit")},
+			{ID: "mw-b", Name: "b", Enabled: true, Priority: 10, AppliesToAll: true, Graph: pipeline(passthrough, "pseudonymizer")},
+			{ID: "mw-a", Name: "a", Enabled: true, Priority: 10, AppliesToAll: true, Graph: pipeline(passthrough, "guard")},
+			{ID: "mw-off", Name: "off", Priority: 0, AppliesToAll: true, Graph: pipeline(passthrough, "off")},
+			{ID: "mw-empty", Name: "empty", Enabled: true, AppliesToAll: true},
+			{ID: "mw-legal", Name: "legal", Enabled: true, Priority: 0, AppliesToAll: true, Graph: pipeline(passthrough, "legal")},
+			{ID: "mw-sales", Name: "sales", Enabled: true, Priority: 0, AppliesToAll: true, Graph: pipeline(passthrough, "sales")},
+			{ID: "mw-router", Name: "router", Enabled: true, Priority: 30, Targets: []target{{Kind: "virtual", ID: "vm-router"}}, Graph: pipeline(passthrough, "routed")},
+			{ID: "mw-llm", Name: "llm", Enabled: true, Priority: 40, Targets: []target{{Kind: "llm", ID: "llm-1"}}, Graph: pipeline(passthrough, "llm")},
+		},
+		virtualModels: map[string]virtualModel{
+			"router": {ID: "vm-router", Name: "router", Graph: pipeline(`{"proxyName":"acme/inner"}`, "outer")},
+			"inner":  {ID: "vm-inner", Name: "inner", Graph: pipeline(`{"proxyName":"acme/gpt"}`, "pseudonymizer")},
+			"loop":   {ID: "vm-loop", Name: "loop", Graph: pipeline(`{"proxyName":"loop"}`, "looped")},
+		},
+	}
+	organization := []string{"a:guard", "b:pseudonymizer", "late:audit"}
+	tests := []struct {
+		name, model string
+		want        []string
+		exact       bool
+	}{
+		{"an LLM model gets the organization middlewares and those targeting LLM models", "gpt", append(slices.Clone(organization), "llm:llm"), false},
+		{"a virtual model adds its targeted middlewares, then its pipeline and the one it names", "router", append(slices.Clone(organization), "router:routed", "router:outer", "inner:pseudonymizer"), true},
+		{"a team model adds the team middlewares after the organization's", "legal/router", append(slices.Clone(organization), "router:routed", "legal:legal", "router:outer", "inner:pseudonymizer"), true},
+		{"a segment that names no team belongs to the model name", "unknown/router", append(slices.Clone(organization), "llm:llm"), false},
+		{"a cycle of virtual models is not exact", "loop", append(slices.Clone(organization), "loop:looped"), false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			profile := s.profile(tt.model)
+			if got := plugins(profile); !slices.Equal(got, tt.want) {
+				t.Errorf("profile(%q) steps = %v, want %v", tt.model, got, tt.want)
+			}
+			if profile.Exact != tt.exact {
+				t.Errorf("profile(%q) exact = %v, want %v", tt.model, profile.Exact, tt.exact)
+			}
+		})
+	}
+}
+
+func TestProfileKeepsThePluginConfiguration(t *testing.T) {
+	g := pipeline(`{"proxyName":"acme/gpt"}`)
+	g.Nodes = append(g.Nodes, node{ID: "bare", Type: nodePlugin, Data: json.RawMessage(`{"pluginName":"pseudonymizer"}`)})
+	g.Edges = append(g.Edges, edge{Source: "gen", Target: "bare"}, edge{Source: "bare", Target: "model"})
+	s := &snapshot{slug: "acme", virtualModels: map[string]virtualModel{"vm": {ID: "vm", Name: "vm", Graph: pipeline(`{"proxyName":"acme/gpt"}`, "pseudonymizer")}, "bare": {ID: "bare", Name: "bare", Graph: g}}}
+
+	profile := s.profile("vm")
+	want := domain.PluginStep{Plugin: "pseudonymizer", Origin: domain.OriginVirtualModel, Source: "vm", Config: []byte(`{"step":"p0"}`)}
+	if len(profile.Steps) != 1 || !profile.Exact || profile.Steps[0].Plugin != want.Plugin || profile.Steps[0].Origin != want.Origin || string(profile.Steps[0].Config) != string(want.Config) {
+		t.Fatalf("profile(vm) = %+v, want exactly %+v", profile, want)
+	}
+	if steps := s.profile("bare").StepsOf(domain.PluginPseudonymizer); len(steps) != 1 || string(steps[0].Config) != "{}" {
+		t.Errorf("a plugin without configuration = %+v, want the empty object", steps)
+	}
+}
+
+func TestProfileStopsAtTheFirstModelNode(t *testing.T) {
+	// The engine runs every node that resolves no model first, a node
+	// unconnected included, and stops once a model resolves: a plugin
+	// reading the model's output never runs forward.
+	g := graph{
+		Nodes: []node{
+			{ID: "after", Type: nodePlugin, Data: json.RawMessage(`{"pluginName":"after"}`)},
+			{ID: "alone", Type: nodePlugin, Data: json.RawMessage(`{"pluginName":"alone"}`)},
+			{ID: "gen", Type: "generator"},
+			{ID: "model", Type: nodeModel, Data: json.RawMessage(`{"proxyName":"acme/gpt"}`)},
+		},
+		Edges: []edge{{Source: "gen", Target: "model"}, {Source: "model", Target: "after"}},
+	}
+	s := &snapshot{slug: "acme", virtualModels: map[string]virtualModel{"vm": {ID: "vm", Name: "vm", Graph: g}}}
+	if got := plugins(s.profile("vm")); !slices.Equal(got, []string{"vm:alone"}) {
+		t.Errorf("steps = %v, want the unconnected plugin only", got)
+	}
+}
+
+func TestProfileIsNotExactWhenTheModelIsChosenAtRunTime(t *testing.T) {
+	dynamic := pipeline(`{"proxyName":"acme/inner"}`)
+	dynamic.Nodes = append(dynamic.Nodes, node{ID: "ref", Type: "model_ref", Data: json.RawMessage(`{"proxyName":"acme/inner"}`)})
+	dynamic.Edges = append(dynamic.Edges, edge{Source: "ref", Target: "model", TargetPort: modelNamePort})
+	fallback := graph{
+		Nodes: []node{{ID: "gen", Type: "generator"}, {ID: "fallback", Type: nodeModelFallback, Data: json.RawMessage(`{"models":["acme/gpt","acme/inner"]}`)}},
+		Edges: []edge{{Source: "gen", Target: "fallback"}},
+	}
+	s := &snapshot{slug: "acme", virtualModels: map[string]virtualModel{
+		"dynamic":  {ID: "dynamic", Name: "dynamic", Graph: dynamic},
+		"fallback": {ID: "fallback", Name: "fallback", Graph: fallback},
+		"personal": {ID: "personal", Name: "personal", Graph: pipeline(`{"proxyName":"~/mine"}`)},
+		"foreign":  {ID: "foreign", Name: "foreign", Graph: pipeline(`{"proxyName":"other/gpt"}`)},
+		"broken":   {ID: "broken", Name: "broken", Graph: graph{Nodes: []node{{ID: "gen", Type: "generator"}}}},
+		"inner":    {ID: "inner", Name: "inner", Graph: pipeline(`{"proxyName":"acme/gpt"}`, "pseudonymizer")},
+	}}
+	for model, exact := range map[string]bool{"dynamic": false, "fallback": false, "personal": false, "broken": false, "foreign": true} {
+		if profile := s.profile(model); profile.Exact != exact || len(profile.Steps) != 0 {
+			t.Errorf("profile(%q) = %+v, want no step and exact %v", model, profile, exact)
+		}
+	}
+}

@@ -1,7 +1,8 @@
 // Behavior of the chat pages: copy buttons, Enter to send, a transcript that
 // follows a streamed reply while the member reads its end, Ctrl K to search,
 // a draft kept per conversation, a deletion that can be undone and the chips
-// of the documents to attach. Forms and links still work without it.
+// of the documents to attach, and the pseudonymization notice of the model
+// selected. Forms and links still work without it.
 (function () {
   "use strict";
 
@@ -480,6 +481,16 @@
 
   window.addEventListener("pagehide", function () {
     sendDelete(true);
+  });
+
+  // The composer shows whether the gateway pseudonymizes the selected model.
+  document.addEventListener("change", function (event) {
+    if (event.target.id !== "composer-model") {
+      return;
+    }
+    document.querySelectorAll("[data-model-pseudonymization]").forEach(function (notice) {
+      notice.hidden = notice.getAttribute("data-model-pseudonymization") !== event.target.value;
+    });
   });
 
   // A boosted navigation loads a conversation without a page load: it opens

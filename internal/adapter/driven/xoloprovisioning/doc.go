@@ -1,0 +1,49 @@
+// Package xoloprovisioning reads, from the Xolo provisioning API, what the
+// gateway applies to the requests of a chat model: the plugin steps of the
+// middlewares wrapping it and of its virtual model pipeline, with their
+// configuration (domain.ModelProfile). It never reads a prompt or a reply.
+//
+// The API is served over mutual TLS 1.3 on a listener of its own; the
+// composition root supplies the HTTP client holding the client certificate,
+// which refuses redirects and ambient proxies. That certificate may write to
+// the whole gateway instance, so the client only sends GET requests, each
+// with a random X-Request-ID. Bodies are bounded, and errors keep the status
+// and the error code of the API's envelope, never a body or a credential.
+// Every failure is domain.ErrProfileUnavailable.
+//
+// A model ID is "<org>/<name>" or "<org>/<team>/<name>", as GET /models lists
+// it. The tenant is the chat's own tenant ID in delegated mode, since the
+// control plane provisions the chat and the gateway under the same IDs, or
+// the configured tenant slug, read once, when the chat reaches one gateway
+// with its own token. The organization comes from the model ID's first
+// segment (GET /v1/xolo/tenants/{tid}/organizations?slug=), then one
+// snapshot reads its teams, team settings, middlewares and virtual models,
+// every page of each, within five seconds. Snapshots are kept per tenant and
+// organization for the configured time to live, at most 1024 of them. A
+// stale snapshot keeps serving while one request reads it again; a failed
+// read keeps it, or its failure when there is none, and is retried after
+// ten seconds at most. A read outlives the request that started it, so the
+// others awaiting it are not failed by a member who leaves.
+//
+// The resolution mirrors xolo/internal/adapter/proxy/plugin_hook_adapter.go,
+// team_scope.go and xolo/internal/pipeline: the team is the model ID's
+// second segment when it is the slug of a team of the organization; enabled
+// middlewares with a pipeline that apply to all models or target the virtual
+// model run first, by priority then name, the organization's (attached to no
+// team) before the team's, and the middlewares of other teams never run;
+// then the virtual model's pipeline runs, and the virtual model its first
+// model node names, at most four deep. In each pipeline, the steps are the
+// plugin nodes the engine runs before the first model or model fallback
+// node, in the engine's topological order; a plugin node without a
+// configuration has the empty object.
+//
+// The profile is not exact (Exact false) when the gateway may apply a step
+// the snapshot cannot place: a middleware targeting LLM models wraps an LLM
+// model of unknown ID (the API does not list them) and counts as applying, a
+// model named at run time through a model_name port, a fallback model that is
+// a virtual model, a personal model, a cycle, a pipeline four virtual models
+// deep or without a model node, or a plugin node naming no plugin. Models
+// outside an organization (unqualified or personal) get an empty, inexact
+// profile without a read. The order of independent nodes follows the API's
+// order, by ID, which the gateway's stored order may not.
+package xoloprovisioning

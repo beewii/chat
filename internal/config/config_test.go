@@ -576,6 +576,58 @@ func TestChatDefaultsAndBounds(t *testing.T) {
 	}
 }
 
+func TestModelProfilesSettings(t *testing.T) {
+	clearAuthEnvironment(t)
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.ModelProfilesEnabled() || cfg.XoloProvisioningTenant != "default" || cfg.XoloProfileTTL != time.Minute {
+		t.Fatalf("model profile defaults = %+v", cfg)
+	}
+
+	t.Setenv(Prefix+"XOLO_API_TOKEN", "token")
+	t.Setenv(Prefix+"XOLO_BASE_URL", "http://localhost:3002/api/v1")
+	t.Setenv(Prefix+"XOLO_PROVISIONING_URL", "https://localhost:3003")
+	t.Setenv(Prefix+"XOLO_PROVISIONING_CERT_FILE", "/secrets/chat.crt")
+	t.Setenv(Prefix+"XOLO_PROVISIONING_KEY_FILE", "/secrets/chat.key")
+	t.Setenv(Prefix+"XOLO_PROVISIONING_CA_FILE", "/secrets/xolo-ca.crt")
+	t.Setenv(Prefix+"XOLO_PROVISIONING_TENANT", "a"+strings.Repeat("-", 62))
+	t.Setenv(Prefix+"XOLO_PROFILE_TTL", "1h")
+	if cfg, err := Load(); err != nil || !cfg.ModelProfilesEnabled() {
+		t.Fatalf("boundary model profile settings rejected: %v", err)
+	}
+	t.Setenv(Prefix+"XOLO_PROFILE_TTL", "5s")
+	if _, err := Load(); err != nil {
+		t.Fatalf("shortest time to live rejected: %v", err)
+	}
+
+	for name, values := range map[string]map[string]string{
+		"chat disabled":       {"XOLO_API_TOKEN": "", "XOLO_BASE_URL": ""},
+		"plain http":          {"XOLO_PROVISIONING_URL": "http://localhost:3003"},
+		"relative URL":        {"XOLO_PROVISIONING_URL": "localhost:3003"},
+		"URL credentials":     {"XOLO_PROVISIONING_URL": "https://user:pass@localhost:3003"},
+		"URL query":           {"XOLO_PROVISIONING_URL": "https://localhost:3003?debug=1"},
+		"missing certificate": {"XOLO_PROVISIONING_CERT_FILE": ""},
+		"missing key":         {"XOLO_PROVISIONING_KEY_FILE": ""},
+		"CA path with spaces": {"XOLO_PROVISIONING_CA_FILE": " /secrets/ca.crt"},
+		"files without URL":   {"XOLO_PROVISIONING_URL": ""},
+		"tenant uppercase":    {"XOLO_PROVISIONING_TENANT": "Default"},
+		"tenant too long":     {"XOLO_PROVISIONING_TENANT": strings.Repeat("a", 64)},
+		"time to live short":  {"XOLO_PROFILE_TTL": "4s"},
+		"time to live long":   {"XOLO_PROFILE_TTL": "61m"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			for key, value := range values {
+				t.Setenv(Prefix+key, value)
+			}
+			if _, err := Load(); err == nil {
+				t.Fatal("invalid model profile setting accepted")
+			}
+		})
+	}
+}
+
 func TestGatewayDelegatedMode(t *testing.T) {
 	clearAuthEnvironment(t)
 	t.Setenv(Prefix+"DEPLOYMENT_MODE", "managed")

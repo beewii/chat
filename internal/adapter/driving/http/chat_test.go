@@ -22,6 +22,7 @@ import (
 	"github.com/beewii/chat/internal/adapter/driven/documents"
 	"github.com/beewii/chat/internal/adapter/driven/xolo"
 	chatdomain "github.com/beewii/chat/internal/core/chat/domain"
+	chatdriven "github.com/beewii/chat/internal/core/chat/port/driven"
 	chatservice "github.com/beewii/chat/internal/core/chat/service"
 )
 
@@ -328,6 +329,13 @@ type chatFixture struct {
 
 func newChatFixture(t *testing.T) chatFixture {
 	t.Helper()
+	return newChatFixtureWithProfiles(t, nil)
+}
+
+// newChatFixtureWithProfiles reads the profiles of the models from profiles
+// when it is set.
+func newChatFixtureWithProfiles(t *testing.T, profiles chatdriven.ModelProfiles) chatFixture {
+	t.Helper()
 	gateway := &fakeXolo{models: chatModels, reply: "Bonjour, que puis-je faire ?"}
 	server := httptest.NewServer(gateway)
 	t.Cleanup(server.Close)
@@ -335,7 +343,7 @@ func newChatFixture(t *testing.T) chatFixture {
 	logger := slog.New(slog.NewTextHandler(logs, nil))
 	client := xolo.New(server.URL+"/api/v1", "token", server.Client(), time.Second)
 	store := &memoryChatStore{}
-	chat := chatservice.New(client, client, store, chatservice.Options{DefaultModel: "acme/large", MaxMessageBytes: 1024, TextExtractor: documents.Extractor{}, MaxDocumentTextBytes: 4096, Logger: logger})
+	chat := chatservice.New(client, client, store, chatservice.Options{DefaultModel: "acme/large", MaxMessageBytes: 1024, TextExtractor: documents.Extractor{}, MaxDocumentTextBytes: 4096, Logger: logger, Profiles: profiles})
 	t.Cleanup(func() { _ = chat.Close(context.Background()) })
 	auth, tenancy := defaultFakes()
 	handler := NewHandler(Options{
@@ -415,7 +423,7 @@ func TestNewChatOffersTheGatewayModels(t *testing.T) {
 			`href="/o/main/chat"`, ">Nouvelle conversation<",
 		)
 		assertContains(t, body, "Aucune conversation pour l'instant.", `href="/o/main/chat/search"`, `aria-keyshortcuts="Control+K"`)
-		refuteContains(t, body, ` href="/o/main/"`, `id="conversations-today"`)
+		refuteContains(t, body, ` href="/o/main/"`, `id="conversations-today"`, "data-model-pseudonymization", "Pseudonymisation")
 	}
 }
 

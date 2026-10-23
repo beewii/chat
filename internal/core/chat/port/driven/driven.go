@@ -27,6 +27,13 @@ type QuotaReader interface {
 	Quota(ctx context.Context, access domain.GatewayAccess, organizationID string) (domain.Quota, error)
 }
 
+// ModelProfiles reads what the gateway applies to the requests of a model for
+// the members of tenantID. It fails with domain.ErrProfileUnavailable when the
+// gateway's configuration cannot be read.
+type ModelProfiles interface {
+	ModelProfile(ctx context.Context, tenantID, model string) (domain.ModelProfile, error)
+}
+
 // GatewayDirectory reads the binding the control plane wrote for a tenant to
 // reach the gateway. It fails with domain.ErrGatewayNotConfigured when there
 // is none.

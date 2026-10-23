@@ -18,7 +18,10 @@ get there is in [Roadmap](roadmap.md).
 Prompts, replies and document text go from the member's browser to the chat,
 from the chat to Xolo, and back. Nothing else is on that path. The chat calls
 Xolo's OpenAI-compatible API directly and stores the conversation in its own
-database, under row-level security.
+database, under row-level security. Out of that path, the chat may read from
+Xolo's provisioning API what the gateway applies to each model, such as its
+pseudonymization rules, so that it shows them and previews them faithfully;
+those reads carry no conversation content.
 
 The Beewii console is out of band. In `managed` mode it provisions tenants,
 domains, organizations, members, memberships, teams and each tenant's gateway
@@ -37,9 +40,15 @@ and reaches one Xolo with a static token.
 - Documents: a message carries up to five TXT, MD, CSV, DOCX, ODT or PDF
   files. Their text is extracted and kept, bounded; the files themselves are
   never stored.
+- Model profiles: the chat reads what the gateway applies to the selected
+  model, the plugins of its middlewares and of its pipeline with their
+  configuration, and tells the member whether their messages are
+  pseudonymized. Features that depend on a gateway plugin build on these
+  profiles.
 - Pseudonymization preview: before sending, the chat shows which values Xolo
-  would replace, side by side, and holds the message until the member confirms,
-  edits or withdraws it.
+  would replace, with the rules the gateway applies to the model, side by
+  side, and holds the message until the member confirms, edits or withdraws
+  it.
 - Usage: with ID-token authentication, a member sees their own budget as Xolo
   reports it.
 - Tenant administration: tenant owners manage accounts, organizations and

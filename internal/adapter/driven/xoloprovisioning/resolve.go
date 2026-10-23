@@ -1,0 +1,282 @@
+package xoloprovisioning
+
+import (
+	"bytes"
+	"cmp"
+	"encoding/json"
+	"slices"
+	"strings"
+
+	"github.com/beewii/chat/internal/core/chat/domain"
+)
+
+// maxModelDepth bounds the virtual models followed through the model nodes
+// of one another.
+const maxModelDepth = 4
+
+// Node types and the model node port the gateway's engine reads, from
+// xolo/internal/core/model/pipeline_graph.go.
+const (
+	nodePlugin        = "plugin"
+	nodeModel         = "model"
+	nodeModelFallback = "model_fallback"
+	modelNamePort     = "model_name"
+	personalOrg       = "~"
+)
+
+type graph struct {
+	Nodes []node `json:"nodes"`
+	Edges []edge `json:"edges"`
+}
+
+type node struct {
+	ID   string          `json:"id"`
+	Type string          `json:"type"`
+	Data json.RawMessage `json:"data"`
+}
+
+type edge struct {
+	Source     string `json:"source"`
+	Target     string `json:"target"`
+	TargetPort string `json:"target_port"`
+}
+
+type target struct {
+	Kind string `json:"kind"`
+	ID   string `json:"id"`
+}
+
+type middleware struct {
+	ID           string
+	Name         string   `json:"name"`
+	Enabled      bool     `json:"enabled"`
+	Priority     int      `json:"priority"`
+	AppliesToAll bool     `json:"applies_to_all"`
+	Targets      []target `json:"targets"`
+	Graph        graph    `json:"graph"`
+}
+
+type virtualModel struct {
+	ID    string
+	Name  string `json:"name"`
+	Graph graph  `json:"graph"`
+}
+
+// snapshot is the configuration of one organization of the gateway, read at
+// once so that every model of the organization resolves from the same state.
+type snapshot struct {
+	slug string
+	// teams maps a team slug to its ID; teamMiddlewares a team ID to the
+	// middlewares attached to it.
+	teams           map[string]string
+	teamMiddlewares map[string][]string
+	middlewares     []middleware
+	virtualModels   map[string]virtualModel
+}
+
+// profile resolves what the gateway applies to the model named rest in the
+// organization, after its "<org>/" prefix, the way
+// xolo/internal/adapter/proxy/plugin_hook_adapter.go does: the middlewares of
+// the organization, then those of the request's team, each by priority then
+// name, then the pipeline of the virtual model and of the virtual models it
+// names. A model that is no virtual model is an LLM model, whose ID the
+// provisioning API does not expose: a middleware targeting LLM models may
+// then apply or not, and the profile is not exact.
+func (s *snapshot) profile(rest string) domain.ModelProfile {
+	team, local := "", rest
+	if segment, name, found := strings.Cut(rest, "/"); found && segment != "" && name != "" {
+		if id, ok := s.teams[segment]; ok {
+			team, local = id, name
+		}
+	}
+	vm, virtual := s.virtualModels[local]
+	r := resolution{snapshot: s, exact: true}
+	for _, mw := range s.applicable(vm, virtual, team, &r.exact) {
+		r.walk(mw.Graph, domain.OriginMiddleware, mw.Name)
+	}
+	if virtual {
+		r.virtual(vm, map[string]bool{}, 0)
+	}
+	return domain.ModelProfile{Steps: r.steps, Exact: r.exact}
+}
+
+// applicable returns the middlewares that wrap the model, in the order they
+// run.
+func (s *snapshot) applicable(vm virtualModel, virtual bool, team string, exact *bool) []middleware {
+	var matching []middleware
+	for _, mw := range s.middlewares {
+		if !mw.Enabled || len(mw.Graph.Nodes) == 0 {
+			continue
+		}
+		switch {
+		case mw.AppliesToAll:
+		case virtual && slices.Contains(mw.Targets, target{Kind: "virtual", ID: vm.ID}):
+		case !virtual && slices.ContainsFunc(mw.Targets, func(t target) bool { return t.Kind == "llm" }):
+			*exact = false
+		default:
+			continue
+		}
+		matching = append(matching, mw)
+	}
+	slices.SortStableFunc(matching, func(a, b middleware) int {
+		return cmp.Or(cmp.Compare(a.Priority, b.Priority), strings.Compare(a.Name, b.Name))
+	})
+	attached, ofTeam := map[string]bool{}, map[string]bool{}
+	for id, middlewares := range s.teamMiddlewares {
+		for _, mw := range middlewares {
+			attached[mw] = true
+			if team != "" && id == team {
+				ofTeam[mw] = true
+			}
+		}
+	}
+	var organization, teamLevel []middleware
+	for _, mw := range matching {
+		switch {
+		case !attached[mw.ID]:
+			organization = append(organization, mw)
+		case ofTeam[mw.ID]:
+			teamLevel = append(teamLevel, mw)
+		}
+	}
+	return append(organization, teamLevel...)
+}
+
+type resolution struct {
+	snapshot *snapshot
+	steps    []domain.PluginStep
+	exact    bool
+}
+
+// virtual adds the steps of a virtual model's pipeline, then follows the
+// virtual model its first model node names, as the engine recurses into it.
+func (r *resolution) virtual(vm virtualModel, visited map[string]bool, depth int) {
+	if visited[vm.ID] || depth >= maxModelDepth {
+		r.exact = false
+		return
+	}
+	visited[vm.ID] = true
+	terminal, ok := r.walk(vm.Graph, domain.OriginVirtualModel, vm.Name)
+	if !ok {
+		return
+	}
+	var names []string
+	switch terminal.Type {
+	case nodeModel:
+		var data struct {
+			ProxyName   string `json:"proxyName"`
+			Passthrough bool   `json:"passthrough"`
+		}
+		_ = json.Unmarshal(terminal.Data, &data)
+		if data.Passthrough {
+			return
+		}
+		// A connected model_name port names the model at run time.
+		if slices.ContainsFunc(vm.Graph.Edges, func(e edge) bool { return e.Target == terminal.ID && e.TargetPort == modelNamePort }) {
+			r.exact = false
+			return
+		}
+		names = []string{data.ProxyName}
+	case nodeModelFallback:
+		var data struct {
+			Models []string `json:"models"`
+		}
+		_ = json.Unmarshal(terminal.Data, &data)
+		names = data.Models
+	}
+	for i, name := range names {
+		next, virtual, known := r.snapshot.named(name)
+		switch {
+		case !known:
+			r.exact = false
+		case !virtual:
+		case i == 0:
+			r.virtual(next, visited, depth+1)
+		default:
+			// A fallback runs only when the models before it fail.
+			r.exact = false
+		}
+	}
+}
+
+// named resolves a model name a pipeline holds: a virtual model of the
+// organization, another model, or a name it cannot tell, such as a personal
+// model.
+func (s *snapshot) named(name string) (vm virtualModel, virtual, known bool) {
+	org, local, qualified := strings.Cut(name, "/")
+	switch {
+	case !qualified:
+		local = name
+	case org == personalOrg:
+		return virtualModel{}, false, false
+	case org != s.slug:
+		return virtualModel{}, false, true
+	}
+	vm, virtual = s.virtualModels[local]
+	return vm, virtual, true
+}
+
+// walk adds the plugin steps the engine runs before the first node resolving
+// a model, which ends its forward pass, and returns that node. It orders the
+// nodes as xolo/internal/pipeline/engine.go topoSort does: Kahn's algorithm
+// from the graph order, taking a ready node that resolves no model first.
+func (r *resolution) walk(g graph, origin domain.StepOrigin, source string) (node, bool) {
+	inDegree := make(map[string]int, len(g.Nodes))
+	next := make(map[string][]string, len(g.Nodes))
+	for _, e := range g.Edges {
+		next[e.Source] = append(next[e.Source], e.Target)
+		inDegree[e.Target]++
+	}
+	byID := make(map[string]node, len(g.Nodes))
+	var queue []string
+	for _, n := range g.Nodes {
+		byID[n.ID] = n
+		if inDegree[n.ID] == 0 {
+			queue = append(queue, n.ID)
+		}
+	}
+	for len(queue) > 0 {
+		pick := 0
+		for i, id := range queue {
+			if !terminal(byID[id].Type) {
+				pick = i
+				break
+			}
+		}
+		current := byID[queue[pick]]
+		queue = slices.Delete(queue, pick, pick+1)
+		if terminal(current.Type) {
+			return current, true
+		}
+		if current.Type == nodePlugin {
+			r.plugin(current, origin, source)
+		}
+		for _, id := range next[current.ID] {
+			inDegree[id]--
+			if inDegree[id] == 0 {
+				queue = append(queue, id)
+			}
+		}
+	}
+	// A pipeline without a model node, or with a cycle, fails at the gateway.
+	r.exact = false
+	return node{}, false
+}
+
+func terminal(nodeType string) bool { return nodeType == nodeModel || nodeType == nodeModelFallback }
+
+func (r *resolution) plugin(n node, origin domain.StepOrigin, source string) {
+	var data struct {
+		PluginName string          `json:"pluginName"`
+		Config     json.RawMessage `json:"config"`
+	}
+	if json.Unmarshal(n.Data, &data) != nil || data.PluginName == "" {
+		r.exact = false
+		return
+	}
+	config := []byte(data.Config)
+	if len(bytes.TrimSpace(config)) == 0 || bytes.Equal(config, []byte("null")) {
+		config = []byte("{}")
+	}
+	r.steps = append(r.steps, domain.PluginStep{Plugin: data.PluginName, Origin: origin, Source: source, Config: config})
+}

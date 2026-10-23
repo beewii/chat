@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -360,6 +361,40 @@ func TestModelChoicePreselectsTheListedDefault(t *testing.T) {
 	down := New(fakeCatalog{err: domain.ErrGatewayUnavailable}, &fakeCompleter{}, newFakeStore(), Options{})
 	if _, err := down.ModelChoice(context.Background(), "tenant", ""); !errors.Is(err, domain.ErrGatewayUnavailable) {
 		t.Fatalf("unavailable catalog error = %v", err)
+	}
+}
+
+// fakeProfiles pseudonymizes acme/large, and cannot read acme/small.
+type fakeProfiles struct{ tenants []string }
+
+func (p *fakeProfiles) ModelProfile(_ context.Context, tenantID, model string) (domain.ModelProfile, error) {
+	p.tenants = append(p.tenants, tenantID)
+	if model == "acme/small" {
+		return domain.ModelProfile{}, fmt.Errorf("%w: status 503: unknown", domain.ErrProfileUnavailable)
+	}
+	return domain.ModelProfile{Steps: []domain.PluginStep{{Plugin: domain.PluginPseudonymizer, Config: []byte("{}")}}, Exact: true}, nil
+}
+
+func TestModelChoiceReadsTheProfilesItCan(t *testing.T) {
+	if choice, err := newService(t, &fakeCompleter{}, newFakeStore(), nil).ModelChoice(context.Background(), "tenant", ""); err != nil || choice.Profiles != nil {
+		t.Fatalf("choice without profiles = %+v, %v, want nil profiles", choice, err)
+	}
+
+	var logs bytes.Buffer
+	profiles := &fakeProfiles{}
+	service := New(fakeCatalog{models: models}, &fakeCompleter{}, newFakeStore(), Options{Profiles: profiles, Logger: slog.New(slog.NewTextHandler(&logs, nil))})
+	choice, err := service.ModelChoice(context.Background(), "tenant", "")
+	if err != nil {
+		t.Fatalf("ModelChoice() error = %v", err)
+	}
+	if _, ok := choice.Profiles["acme/small"]; ok || len(choice.Profiles["acme/large"].StepsOf(domain.PluginPseudonymizer)) != 1 {
+		t.Errorf("profiles = %+v, want acme/large only", choice.Profiles)
+	}
+	if !slices.Equal(profiles.tenants, []string{"tenant", "tenant"}) {
+		t.Errorf("profiles read for tenants %v", profiles.tenants)
+	}
+	if !strings.Contains(logs.String(), "read chat model profiles") || strings.Count(logs.String(), "\n") != 1 {
+		t.Errorf("logs = %q, want one warning", logs.String())
 	}
 }
 

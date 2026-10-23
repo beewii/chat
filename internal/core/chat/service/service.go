@@ -59,6 +59,9 @@ type Options struct {
 	// Quotas reads the member's own budget. It needs delegated mode, where
 	// the gateway knows the member; nil reports no budget.
 	Quotas driven.QuotaReader
+	// Profiles reads what the gateway applies to each model; nil reads
+	// nothing.
+	Profiles driven.ModelProfiles
 }
 
 type Service struct {
@@ -176,7 +179,8 @@ func (s *Service) access(ctx context.Context, tenantID, gatewayToken string) (do
 
 // ModelChoice lists the models of the gateway of tenantID, reached with the
 // member's gatewayToken in delegated mode, and preselects the configured
-// default when it is available, otherwise the first listed model.
+// default when it is available, otherwise the first listed model. It adds
+// the profile of each model it can read.
 func (s *Service) ModelChoice(ctx context.Context, tenantID, gatewayToken string) (domain.ModelChoice, error) {
 	models, err := s.listModels(ctx, tenantID, gatewayToken)
 	if err != nil {
@@ -185,11 +189,36 @@ func (s *Service) ModelChoice(ctx context.Context, tenantID, gatewayToken string
 	if len(models) == 0 {
 		return domain.ModelChoice{}, domain.ErrNoModels
 	}
-	choice := domain.ModelChoice{Models: models, Selected: models[0].ID}
+	choice := domain.ModelChoice{Models: models, Selected: models[0].ID, Profiles: s.profiles(ctx, tenantID, models)}
 	if offers(models, s.options.DefaultModel) {
 		choice.Selected = s.options.DefaultModel
 	}
 	return choice, nil
+}
+
+// profiles reads the profile of each model, best effort: a model whose
+// profile cannot be read has none, and only the first failure is logged, so
+// an unreachable configuration never fails the model list.
+func (s *Service) profiles(ctx context.Context, tenantID string, models []domain.Model) map[string]domain.ModelProfile {
+	if s.options.Profiles == nil {
+		return nil
+	}
+	profiles := make(map[string]domain.ModelProfile, len(models))
+	var failure error
+	for _, model := range models {
+		profile, err := s.options.Profiles.ModelProfile(ctx, tenantID, model.ID)
+		if err != nil {
+			if failure == nil {
+				failure = err
+			}
+			continue
+		}
+		profiles[model.ID] = profile
+	}
+	if failure != nil {
+		s.options.Logger.WarnContext(ctx, "read chat model profiles", "error", failure)
+	}
+	return profiles
 }
 
 func (s *Service) listModels(ctx context.Context, tenantID, gatewayToken string) ([]domain.Model, error) {

@@ -73,6 +73,15 @@
 // redirects to the conversation at once; the composer form posts without
 // htmx.
 //
+// When the chat reads the models' profiles, the composer says whether the
+// gateway pseudonymizes the messages of the model they go to: by the
+// gateway, possibly (a rule may apply, unconfirmed), not at all, or unknown
+// when the configuration could not be read entirely. A new conversation
+// renders the notice of every offered model, only the selected one visible,
+// and chat.js follows the model select; the model list shows each model's
+// notice with its explanation. No route is added, and the page renders the
+// same without JavaScript.
+//
 // Every chat call carries the session's Identity.GatewayToken, empty outside
 // delegated mode. With Options.GatewayDelegated, a tenant without an active
 // binding and a refused member token have their own explanations, which ask

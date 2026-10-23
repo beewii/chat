@@ -1,0 +1,229 @@
+package xoloprovisioning
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/beewii/chat/internal/core/chat/domain"
+)
+
+const (
+	tenantID = "11111111-1111-4111-8111-111111111111"
+	orgID    = "22222222-2222-4222-8222-222222222222"
+	business = "/v1/xolo/tenants/" + tenantID + "/organizations/" + orgID
+)
+
+// gateway serves one organization "acme" whose middleware pseudonymizes every
+// model, its middlewares split over two pages.
+type gateway struct {
+	t        *testing.T
+	mu       sync.Mutex
+	requests []string
+	fail     bool
+}
+
+func (g *gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	g.mu.Lock()
+	g.requests = append(g.requests, r.URL.Path)
+	fail := g.fail
+	g.mu.Unlock()
+	if r.Method != http.MethodGet || r.Header.Get("X-Request-ID") == "" {
+		g.t.Errorf("request %s %s with X-Request-ID %q, want a GET with one", r.Method, r.URL, r.Header.Get("X-Request-ID"))
+	}
+	if fail {
+		w.WriteHeader(http.StatusTooManyRequests)
+		_, _ = w.Write([]byte(`{"error":{"code":"rate_limited","message":"quoted body"}}`))
+		return
+	}
+	query := r.URL.Query()
+	switch r.URL.Path {
+	case "/v1/xolo/tenants":
+		_, _ = w.Write([]byte(`{"items":[{"id":"` + tenantID + `","slug":"` + query.Get("slug") + `"}],"page":1,"limit":1,"total":1}`))
+	case "/v1/xolo/tenants/" + tenantID + "/organizations":
+		if query.Get("slug") != "acme" {
+			_, _ = w.Write([]byte(`{"items":[],"page":1,"limit":1,"total":0}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"items":[{"id":"` + orgID + `","slug":"acme"}],"page":1,"limit":1,"total":1}`))
+	case "/v1/tenants/" + tenantID + "/organizations/" + orgID + "/teams":
+		_, _ = w.Write([]byte(`{"items":[{"key":{"tenant_id":"` + tenantID + `","organization_id":"` + orgID + `","team_id":"team-1"},"representation":{"slug":"legal","name":"Legal","status":"active"},"etag":"W/\"1\""}],"next_cursor":null}`))
+	case business + "/team-settings":
+		_, _ = w.Write([]byte(`{"items":[{"key":{"tenant_id":"` + tenantID + `","organization_id":"` + orgID + `","team_id":"team-1"},"representation":{"description":"","share_quota_equally":false,"model_grants":[],"middleware_ids":["mw-team"],"member_roles":[]},"etag":"W/\"2\""}],"next_cursor":null}`))
+	case business + "/middlewares":
+		if query.Get("limit") != "100" {
+			g.t.Errorf("middlewares limit = %q, want 100", query.Get("limit"))
+		}
+		if query.Get("cursor") == "" {
+			_, _ = w.Write([]byte(`{"items":[{"key":{"tenant_id":"` + tenantID + `","organization_id":"` + orgID + `","resource_id":"mw-1"},"representation":{"name":"compliance","description":"","enabled":true,"priority":0,"applies_to_all":true,"targets":[],"graph":{"nodes":[{"id":"gen","type":"generator","position":{"x":0,"y":0},"data":{}},{"id":"model","type":"model","position":{"x":0,"y":0},"data":{"passthrough":true}},{"id":"pseudo","type":"plugin","position":{"x":0,"y":0},"data":{"config":{"skip_types":["MISC"]},"pluginName":"pseudonymizer"}}],"edges":[{"id":"e1","source":"gen","source_port":"request","target":"pseudo","target_port":"request"},{"id":"e2","source":"pseudo","source_port":"request","target":"model","target_port":"request"}]}},"etag":"W/\"3\""}],"next_cursor":"page-2"}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"items":[{"key":{"tenant_id":"` + tenantID + `","organization_id":"` + orgID + `","resource_id":"mw-team"},"representation":{"name":"team","description":"","enabled":true,"priority":0,"applies_to_all":true,"targets":[],"graph":{"nodes":[{"id":"gen","type":"generator","position":{"x":0,"y":0},"data":{}},{"id":"model","type":"model","position":{"x":0,"y":0},"data":{"passthrough":true}},{"id":"audit","type":"plugin","position":{"x":0,"y":0},"data":{"pluginName":"audit"}}],"edges":[{"id":"e1","source":"gen","source_port":"request","target":"audit","target_port":"request"},{"id":"e2","source":"audit","source_port":"request","target":"model","target_port":"request"}]}},"etag":"W/\"4\""}],"next_cursor":null}`))
+	case business + "/virtual-models":
+		_, _ = w.Write([]byte(`{"items":[],"next_cursor":null}`))
+	default:
+		g.t.Errorf("unexpected request %s", r.URL)
+		http.NotFound(w, r)
+	}
+}
+
+func (g *gateway) count() int {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return len(g.requests)
+}
+
+func newClient(t *testing.T, tenantSlug string) (*Client, *gateway, *time.Time) {
+	t.Helper()
+	g := &gateway{t: t}
+	server := httptest.NewServer(g)
+	t.Cleanup(server.Close)
+	now := time.Date(2026, 10, 23, 12, 0, 0, 0, time.UTC)
+	client := New(server.URL+"/", server.Client(), time.Minute, tenantSlug)
+	client.now = func() time.Time { return now }
+	return client, g, &now
+}
+
+func TestModelProfileReadsTheOrganizationOnce(t *testing.T) {
+	client, g, now := newClient(t, "")
+	ctx := context.Background()
+
+	profile, err := client.ModelProfile(ctx, tenantID, "acme/gpt")
+	if err != nil {
+		t.Fatalf("ModelProfile() error = %v", err)
+	}
+	steps := profile.StepsOf(domain.PluginPseudonymizer)
+	if len(steps) != 1 || steps[0].Source != "compliance" || steps[0].Origin != domain.OriginMiddleware || string(steps[0].Config) != `{"skip_types":["MISC"]}` {
+		t.Fatalf("pseudonymizer steps = %+v", steps)
+	}
+	if len(profile.Steps) != 1 || !profile.Exact {
+		t.Errorf("organization model profile = %+v, want the organization middleware alone, exactly", profile)
+	}
+	reads := g.count()
+	if reads != 6 {
+		t.Errorf("a snapshot sent %d requests, want 6 (organization, teams, team settings, two middleware pages, virtual models)", reads)
+	}
+
+	team, err := client.ModelProfile(ctx, tenantID, "acme/legal/gpt")
+	if err != nil || len(team.Steps) != 2 || team.Steps[1].Plugin != "audit" {
+		t.Errorf("team model profile = %+v, %v, want the team middleware after the organization's", team, err)
+	}
+	if g.count() != reads {
+		t.Errorf("a fresh snapshot was read again")
+	}
+
+	*now = now.Add(time.Minute)
+	if _, err := client.ModelProfile(ctx, tenantID, "acme/gpt"); err != nil || g.count() != 2*reads {
+		t.Errorf("after the time to live: error %v, %d requests, want a new read", err, g.count())
+	}
+}
+
+func TestModelProfileReadsTheConfiguredTenantOnce(t *testing.T) {
+	client, g, now := newClient(t, "default")
+	if _, err := client.ModelProfile(context.Background(), "chat-tenant", "acme/gpt"); err != nil {
+		t.Fatalf("ModelProfile() error = %v", err)
+	}
+	*now = now.Add(time.Minute)
+	if _, err := client.ModelProfile(context.Background(), "another-chat-tenant", "acme/gpt"); err != nil {
+		t.Fatalf("ModelProfile() error = %v", err)
+	}
+	tenantReads := 0
+	for _, path := range g.requests {
+		if path == "/v1/xolo/tenants" {
+			tenantReads++
+		}
+	}
+	if tenantReads != 1 {
+		t.Errorf("tenant read %d times, want once", tenantReads)
+	}
+}
+
+func TestModelProfileKeepsTheLastSnapshotWhenAReadFails(t *testing.T) {
+	client, g, now := newClient(t, "")
+	ctx := context.Background()
+	if _, err := client.ModelProfile(ctx, tenantID, "acme/gpt"); err != nil {
+		t.Fatalf("ModelProfile() error = %v", err)
+	}
+	g.fail = true
+	*now = now.Add(time.Minute)
+	if profile, err := client.ModelProfile(ctx, tenantID, "acme/gpt"); err != nil || len(profile.Steps) != 1 {
+		t.Fatalf("stale profile = %+v, %v, want the last snapshot", profile, err)
+	}
+	reads := g.count()
+	if _, err := client.ModelProfile(ctx, tenantID, "acme/gpt"); err != nil || g.count() != reads {
+		t.Errorf("a failed read was retried at once: %d requests after %d, error %v", g.count(), reads, err)
+	}
+}
+
+func TestModelProfileFailures(t *testing.T) {
+	client, g, now := newClient(t, "")
+	ctx := context.Background()
+
+	if _, err := client.ModelProfile(ctx, tenantID, "other/gpt"); !errors.Is(err, domain.ErrProfileUnavailable) {
+		t.Errorf("unknown organization error = %v, want ErrProfileUnavailable", err)
+	}
+
+	g.fail = true
+	_, err := client.ModelProfile(ctx, tenantID, "acme/gpt")
+	if !errors.Is(err, domain.ErrProfileUnavailable) || !strings.Contains(err.Error(), "status 429: rate_limited") || strings.Contains(err.Error(), "quoted") {
+		t.Errorf("refused read error = %v, want ErrProfileUnavailable with the status and code only", err)
+	}
+	reads := g.count()
+	g.fail = false
+	if _, err := client.ModelProfile(ctx, tenantID, "acme/gpt"); !errors.Is(err, domain.ErrProfileUnavailable) || g.count() != reads {
+		t.Errorf("a failure was not kept until its retry: error %v", err)
+	}
+	*now = now.Add(retryDelay)
+	if _, err := client.ModelProfile(ctx, tenantID, "acme/gpt"); err != nil {
+		t.Errorf("retry error = %v", err)
+	}
+}
+
+func TestModelProfileOutsideAnOrganizationReadsNothing(t *testing.T) {
+	client, g, _ := newClient(t, "")
+	for _, model := range []string{"gpt", "~/mine", "/gpt", "acme/"} {
+		profile, err := client.ModelProfile(context.Background(), tenantID, model)
+		if err != nil || profile.Exact || len(profile.Steps) != 0 {
+			t.Errorf("ModelProfile(%q) = %+v, %v, want an empty profile that is not exact", model, profile, err)
+		}
+	}
+	if g.count() != 0 {
+		t.Errorf("%d requests, want none", g.count())
+	}
+}
+
+func TestModelProfileRefusesAnOversizedPage(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/organizations") {
+			_, _ = w.Write([]byte(`{"items":[{"id":"` + orgID + `"}]}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"items":[],"next_cursor":null,"padding":"` + strings.Repeat("x", maxPage) + `"}`))
+	}))
+	defer server.Close()
+	_, err := New(server.URL, server.Client(), time.Minute, "").ModelProfile(context.Background(), tenantID, "acme/gpt")
+	if !errors.Is(err, domain.ErrProfileUnavailable) || !strings.Contains(err.Error(), "larger than") {
+		t.Errorf("oversized page error = %v", err)
+	}
+}
+
+func TestModelProfileSharesOneRead(t *testing.T) {
+	client, g, _ := newClient(t, "")
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			if _, err := client.ModelProfile(context.Background(), tenantID, "acme/gpt"); err != nil {
+				t.Errorf("ModelProfile() error = %v", err)
+			}
+		})
+	}
+	wg.Wait()
+	if g.count() != 6 {
+		t.Errorf("concurrent profiles sent %d requests, want one read of 6", g.count())
+	}
+}

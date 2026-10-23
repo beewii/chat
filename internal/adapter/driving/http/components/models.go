@@ -108,6 +108,47 @@ func groupDigits(n int64) string {
 	return grouped.String()
 }
 
+// PseudonymizationTone sorts what the gateway does with the personal values
+// a model receives.
+type PseudonymizationTone int
+
+const (
+	// PseudonymizationUnavailable means the gateway's configuration of the
+	// model could not be read, or not entirely.
+	PseudonymizationUnavailable PseudonymizationTone = iota
+	PseudonymizationActive
+	// PseudonymizationPossible means a pseudonymizing rule may apply, which
+	// the configuration read cannot confirm.
+	PseudonymizationPossible
+	PseudonymizationNone
+)
+
+// ModelPseudonymization says whether the gateway pseudonymizes the messages
+// sent to a model.
+type ModelPseudonymization struct {
+	Tone          PseudonymizationTone
+	Label, Detail string
+}
+
+// Pseudonymization describes the profile of model among profiles. ok is
+// false when the chat does not read the gateway's configuration at all.
+func Pseudonymization(profiles map[string]chatdomain.ModelProfile, model string) (ModelPseudonymization, bool) {
+	if profiles == nil {
+		return ModelPseudonymization{}, false
+	}
+	profile, read := profiles[model]
+	steps := len(profile.StepsOf(chatdomain.PluginPseudonymizer)) > 0
+	switch {
+	case read && steps && profile.Exact:
+		return ModelPseudonymization{PseudonymizationActive, "Pseudonymisation par la passerelle", "Les valeurs personnelles détectées sont remplacées avant d'être transmises au modèle."}, true
+	case read && steps:
+		return ModelPseudonymization{PseudonymizationPossible, "Pseudonymisation possible", "Une règle de la passerelle peut pseudonymiser vos messages pour ce modèle, sans que cela ait pu être vérifié."}, true
+	case read && profile.Exact:
+		return ModelPseudonymization{PseudonymizationNone, "Sans pseudonymisation", "La passerelle transmet vos messages au modèle tels que vous les écrivez."}, true
+	}
+	return ModelPseudonymization{PseudonymizationUnavailable, "Configuration de pseudonymisation indisponible", "La configuration de la passerelle pour ce modèle n'a pas pu être lue entièrement."}, true
+}
+
 // OfferedModels are the models a new conversation offers: each model once,
 // under its first name, and the selected one under whichever name it is.
 func OfferedModels(models []chatdomain.Model, selected string) []chatdomain.Model {

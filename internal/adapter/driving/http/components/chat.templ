@@ -196,6 +196,18 @@ templ ChatComposer(c Composer) {
 					}
 				</div>
 			</div>
+			if notices := c.pseudonymizations(); len(notices) > 0 {
+				// The notice of the selected model shows; chat.js follows the
+				// model select.
+				<div id="composer-pseudonymization" aria-live="polite" class="flex justify-center">
+					for _, notice := range notices {
+						<p data-model-pseudonymization={ notice.Model } hidden?={ !notice.Selected } class="m-0 inline-flex items-center gap-1.5 text-[12px] text-muted-foreground">
+							@pseudonymizationIcon(notice.Tone)
+							{ notice.Label }
+						</p>
+					}
+				</div>
+			}
 			<p id="composer-help" class="m-0 text-center text-[12px] text-pretty text-muted-foreground">
 				if c.Help != "" {
 					{ c.Help }
@@ -207,8 +219,23 @@ templ ChatComposer(c Composer) {
 	</form>
 }
 
-// ModelList describes the models the gateway offers, as it declares them.
-templ ModelList(models []chatdomain.Model) {
+// pseudonymizationIcon marks what the gateway does with personal values.
+templ pseudonymizationIcon(tone PseudonymizationTone) {
+	switch tone {
+		case PseudonymizationActive:
+			@icon.ShieldCheck(icon.Props{Size: 14, Class: "flex-none text-success", Attributes: templ.Attributes{"aria-hidden": "true"}})
+		case PseudonymizationPossible:
+			@icon.ShieldHalf(icon.Props{Size: 14, Class: "flex-none text-warning", Attributes: templ.Attributes{"aria-hidden": "true"}})
+		case PseudonymizationNone:
+			@icon.ShieldOff(icon.Props{Size: 14, Class: "flex-none", Attributes: templ.Attributes{"aria-hidden": "true"}})
+		default:
+			@icon.ShieldAlert(icon.Props{Size: 14, Class: "flex-none text-warning", Attributes: templ.Attributes{"aria-hidden": "true"}})
+	}
+}
+
+// ModelList describes the models the gateway offers, as it declares them, and
+// whether the gateway pseudonymizes the messages each one receives.
+templ ModelList(models []chatdomain.Model, profiles map[string]chatdomain.ModelProfile) {
 	<details class="rounded-[10px] border border-border bg-card">
 		<summary class={ "cursor-pointer rounded-[10px] px-4 py-3 text-[14px] font-semibold " + focusOutline }>Comparer les modèles disponibles</summary>
 		<ul aria-label="Modèles disponibles" class="m-0 grid list-none gap-4 border-t border-border px-4 py-3">
@@ -231,6 +258,16 @@ templ ModelList(models []chatdomain.Model) {
 						for _, row := range ModelDetailRows(model) {
 							<dt class="text-muted-foreground">{ row.Label }</dt>
 							<dd class="m-0">{ row.Value }</dd>
+						}
+						if pseudonymization, ok := Pseudonymization(profiles, model.ID); ok {
+							<dt class="text-muted-foreground">Pseudonymisation</dt>
+							<dd class="m-0 grid gap-0.5">
+								<span class="inline-flex items-center gap-1.5">
+									@pseudonymizationIcon(pseudonymization.Tone)
+									{ pseudonymization.Label }
+								</span>
+								<span class="text-pretty text-muted-foreground">{ pseudonymization.Detail }</span>
+							</dd>
 						}
 					</dl>
 				</li>
