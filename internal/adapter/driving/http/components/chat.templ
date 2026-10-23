@@ -32,7 +32,7 @@ templ ChatMessage(m chatdomain.Message, view MessageView) {
 	if m.Status == chatdomain.StatusReview {
 		@ReviewCard(m, view)
 	} else if m.Role == chatdomain.RoleUser {
-		<article id={ messageID(m) } aria-label="Votre message">
+		<article id={ messageID(m) } aria-label="Votre message" class="group/turn">
 			@message.Message(message.Props{Align: message.AlignEnd, Class: "gap-0 text-[14px]"}) {
 				@message.Content(message.ContentProps{Class: "items-end gap-1"}) {
 					@bubble.Bubble(bubble.Props{Variant: bubble.VariantSecondary, Align: bubble.AlignEnd, Class: "max-w-[min(85%,620px)]"}) {
@@ -57,19 +57,18 @@ templ ChatMessage(m chatdomain.Message, view MessageView) {
 							</div>
 						</details>
 					}
-					@message.Footer(message.FooterProps{Class: "px-0"}) {
+					@message.Footer(message.FooterProps{Class: messageActions(false) + " justify-end"}) {
 						@copyButton("Copier votre message")
 					}
 				}
 			}
 		</article>
 	} else {
-		<article id={ messageID(m) } aria-label={ "Réponse de " + view.ModelLabel } aria-busy={ strconv.FormatBool(m.Status == chatdomain.StatusPending) }>
+		<article id={ messageID(m) } class="group/turn" aria-label={ "Réponse de " + view.ModelLabel } aria-busy={ strconv.FormatBool(m.Status == chatdomain.StatusPending) }>
 			@message.Message(message.Props{Class: "text-[14px]"}) {
+				// The model is named once, in the header; the article keeps it
+				// in its label.
 				@message.Content(message.ContentProps{Class: "gap-2.5"}) {
-					@message.Header(message.HeaderProps{Class: "gap-2 px-0 text-[13px] font-semibold text-foreground"}) {
-						{ view.ModelLabel }
-					}
 					if m.Status == chatdomain.StatusPending {
 						@pendingReply(m, view)
 					} else {
@@ -87,15 +86,14 @@ templ ChatMessage(m chatdomain.Message, view MessageView) {
 							case chatdomain.StatusFailed:
 								@failedReply(failureNoticeOf(m.Failure))
 						}
-						@message.Footer(message.FooterProps{Class: "-ml-2 flex-wrap gap-0.5 px-0"}) {
+						@message.Footer(message.FooterProps{Class: messageActions(view.Latest)}) {
 							if m.Content != "" {
 								@copyButton("Copier la réponse")
 							}
 							if view.Latest && view.ReplyPath != "" {
 								<form method="post" action={ templ.SafeURL(view.ReplyPath + "/regenerate") } hx-boost="false" class="contents">
-									@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantGhost, Class: textActionButton}) {
+									@TooltipButton("Régénérer la réponse", button.Props{Type: button.TypeSubmit, Variant: button.VariantGhost, Class: messageAction}) {
 										@icon.RefreshCw(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
-										Régénérer
 									}
 								</form>
 							}
@@ -141,9 +139,8 @@ templ StreamLost(m chatdomain.Message, conversationPath string) {
 // copyButton copies the text of its message; chat.js shows it, since copying
 // needs JavaScript.
 templ copyButton(label string) {
-	@button.Button(button.Props{Variant: button.VariantGhost, Class: textActionButton, Attributes: templ.Attributes{"aria-label": label, "data-copy-message": true, "hidden": true}}) {
+	@TooltipButton(label, button.Props{Variant: button.VariantGhost, Class: messageAction, Attributes: templ.Attributes{"data-copy-message": true, "hidden": true}}) {
 		@icon.Copy(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
-		Copier
 	}
 }
 

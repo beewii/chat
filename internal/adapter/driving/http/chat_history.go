@@ -4,6 +4,7 @@ import (
 	"errors"
 	"mime"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 	"unicode"
@@ -71,8 +72,12 @@ func (h *handler) searchConversations(w http.ResponseWriter, r *http.Request) {
 			})
 		}
 	}
-	if isHTMX(r) && r.Header.Get("HX-Target") == searchResultsID {
+	switch target := r.Header.Get("HX-Target"); {
+	case isHTMX(r) && target == searchResultsID:
 		h.render(w, r, http.StatusOK, searchResults(state))
+		return
+	case isHTMX(r) && target == appcomponents.SearchDialogResultsID:
+		h.render(w, r, http.StatusOK, searchResultsBody(state))
 		return
 	}
 	h.renderPageOrFragment(w, r, http.StatusOK, searchPage(state), searchMain(state))
@@ -218,4 +223,34 @@ const searchResultsID = "search-results"
 
 func searchPath(organizationSlug string) string {
 	return chatPath(organizationSlug) + "/search"
+}
+
+// titlePart is a run of a result's title, a match of the words searched or
+// not.
+type titlePart struct {
+	text  string
+	match bool
+}
+
+// titleParts cuts a title around the matches of query, ignoring case, as the
+// search does.
+func titleParts(title, query string) []titlePart {
+	query = strings.TrimSpace(query)
+	if query == "" {
+		return []titlePart{{text: title}}
+	}
+	pattern := regexp.MustCompile("(?i)" + regexp.QuoteMeta(query))
+	var parts []titlePart
+	start := 0
+	for _, match := range pattern.FindAllStringIndex(title, -1) {
+		if match[0] > start {
+			parts = append(parts, titlePart{text: title[start:match[0]]})
+		}
+		parts = append(parts, titlePart{text: title[match[0]:match[1]], match: true})
+		start = match[1]
+	}
+	if start < len(title) {
+		parts = append(parts, titlePart{text: title[start:]})
+	}
+	return parts
 }

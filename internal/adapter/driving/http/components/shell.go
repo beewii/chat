@@ -33,6 +33,9 @@ type Shell struct {
 	ActiveConversation string
 	SearchHref         string
 	Collapsed          bool
+	// DeleteTarget opens the deletion dialog on its conversation, the page
+	// of .../delete; nil otherwise.
+	DeleteTarget *ConversationLink
 	// Console is the management console of the application switcher; its
 	// empty Href leaves the sidebar head static.
 	Console AppLink
@@ -89,4 +92,13 @@ func Initials(name string) string {
 		initials.WriteRune(unicode.ToUpper(first))
 	}
 	return initials.String()
+}
+
+// ofName writes "de <name>", elided before a vowel ("d'Atelier Nord").
+func ofName(name string) string {
+	first, _ := utf8.DecodeRuneInString(name)
+	if strings.ContainsRune("AEIOUYÀÂÄÉÈÊËÎÏÔÖÙÛÜaeiouyàâäéèêëîïôöùûü", first) {
+		return "d'" + name
+	}
+	return "de " + name
 }

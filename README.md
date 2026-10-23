@@ -298,12 +298,16 @@ one member of one organization and are kept across reloads.
 The sidebar lists the member's 50 most recent conversations, grouped as today,
 the previous seven days and older, by calendar day in the server's time zone
 (set `TZ`, for example `TZ=Europe/Paris`; the image holds the time zone
-database). The search page (`Ctrl K`) finds conversations by title, ignoring
-case, among all of the member's conversations, and lists the 50 most recent
-that match; it follows the typing with htmx. A conversation can be renamed, which
-keeps its place in the list, exported as Markdown, or deleted with its
-messages after a confirmation; with JavaScript, the deletion waits eight
-seconds and can be undone from a notification. The composer keeps an unsent
+database). The search (`Ctrl K`, a dialog on every chat page, the search page
+without JavaScript or from a link) finds conversations by title, ignoring
+case, among all of the member's conversations, highlights the words found and
+lists the 50 most recent that match; it follows the typing with htmx and Enter
+opens the first result. A conversation can be renamed in place, from the
+sidebar or the header (the rename page stays the fallback), which keeps its
+place in the list, exported as Markdown, or deleted with its messages after a
+confirmation dialog; with JavaScript, the deletion waits eight seconds and can
+be undone from a notification. A conversation that does not exist renders as
+an empty state inside the shell, with a 404. The composer keeps an unsent
 draft per account and conversation in the browser's `localStorage`, removed
 once the server accepts the message and at sign-out.
 

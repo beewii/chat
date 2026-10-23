@@ -379,6 +379,152 @@
     }
   });
 
+  // The search link and Ctrl K open the search dialog of the page; Enter in
+  // it opens the first result. The link stays for direct use.
+  document.addEventListener("click", function (event) {
+    var link = event.target instanceof Element && event.target.closest("[data-open-search]");
+    var trigger = document.querySelector("[data-search-dialog-trigger]");
+    if (!link || !trigger || event.ctrlKey || event.metaKey || event.shiftKey) {
+      return;
+    }
+    event.preventDefault();
+    trigger.click();
+    window.setTimeout(function () {
+      var field = document.getElementById("search-dialog-query");
+      if (field) {
+        field.focus();
+        field.select();
+      }
+    }, 50);
+  });
+
+  document.addEventListener("keydown", function (event) {
+    if (event.key !== "Enter" || event.target.id !== "search-dialog-query" || event.isComposing) {
+      return;
+    }
+    var first = document.querySelector("#search-dialog-results [data-search-result]");
+    if (first) {
+      event.preventDefault();
+      first.click();
+    }
+  });
+
+  // Supprimer, in a conversation menu, confirms in the dialog of the page,
+  // named after the conversation; its form is the deferred deletion below.
+  document.addEventListener("click", function (event) {
+    var item = event.target instanceof Element && event.target.closest("[data-delete-conversation]");
+    var trigger = document.querySelector("[data-delete-dialog-trigger]");
+    var dialog = document.getElementById("delete-dialog");
+    var form = dialog && dialog.querySelector("[data-delete-form]");
+    if (!item || !trigger || !form) {
+      return;
+    }
+    event.preventDefault();
+    form.setAttribute("action", item.getAttribute("data-delete-conversation") + "/delete");
+    dialog.querySelector("[data-delete-dialog-title]").textContent = "Supprimer « " + item.getAttribute("data-title") + " » ?";
+    trigger.click();
+  });
+
+  // Renommer turns the title, in the sidebar entry or the header, into a
+  // selected field: Enter or leaving it saves, Escape cancels, and the
+  // server's refusal shows under it. The rename page stays the fallback.
+  document.addEventListener("click", function (event) {
+    var item = event.target instanceof Element && event.target.closest("[data-rename-conversation]");
+    if (!item || !window.fetch || !window.DOMParser) {
+      return;
+    }
+    var id = item.getAttribute("data-rename-conversation");
+    var entry = item.closest("[data-conversation-item]");
+    var title = entry
+      ? entry.querySelector('[data-slot="sidebar-menu-button"] span')
+      : document.querySelector('[data-conversation-heading="' + id + '"]');
+    if (!title) {
+      return;
+    }
+    event.preventDefault();
+    window.setTimeout(function () {
+      renameInPlace(title, id, item.getAttribute("href").replace(/\/rename$/, ""));
+    }, 0);
+  });
+
+  function renameInPlace(title, id, conversation) {
+    var previous = title.textContent;
+    var field = document.createElement("input");
+    field.type = "text";
+    field.maxLength = 80;
+    field.value = previous;
+    field.setAttribute("aria-label", "Titre de la conversation");
+    field.className = "h-8 w-full min-w-0 rounded-md border border-ring bg-background px-2 text-[14px] outline-none ring-3 ring-ring-soft";
+    var error = document.createElement("p");
+    error.setAttribute("role", "alert");
+    error.className = "m-0 text-[12px] text-destructive-strong";
+    error.hidden = true;
+    title.hidden = true;
+    title.insertAdjacentElement("afterend", field);
+    field.insertAdjacentElement("afterend", error);
+    field.focus();
+    field.select();
+    var done = false;
+
+    function finish(text) {
+      done = true;
+      field.remove();
+      error.remove();
+      title.hidden = false;
+      document.querySelectorAll('[data-conversation-item="' + id + '"] [data-slot="sidebar-menu-button"] span, [data-conversation-heading="' + id + '"]').forEach(function (node) {
+        node.textContent = text;
+        node.closest("[title]") && node.closest("[title]").setAttribute("title", text);
+      });
+    }
+
+    function save() {
+      if (done) {
+        return;
+      }
+      if (field.value.trim() === previous.trim()) {
+        finish(previous);
+        return;
+      }
+      done = true;
+      var body = new URLSearchParams();
+      body.set("title", field.value);
+      fetch(conversation + "/title", { method: "POST", credentials: "same-origin", body: body }).then(function (response) {
+        return response.text().then(function (html) {
+          if (response.ok) {
+            var page = new DOMParser().parseFromString(html, "text/html");
+            var heading = page.querySelector('[data-conversation-heading="' + id + '"]');
+            finish(heading ? heading.textContent : field.value.trim());
+            return;
+          }
+          var message = new DOMParser().parseFromString(html, "text/html").getElementById("conversation-title-error");
+          if (!message) {
+            throw new Error(String(response.status));
+          }
+          done = false;
+          error.textContent = message.textContent;
+          error.hidden = false;
+          field.setAttribute("aria-invalid", "true");
+          field.focus();
+        });
+      }).catch(function () {
+        finish(previous);
+        toast("Le titre n'a pas pu être enregistré. Réessayez.");
+      });
+    }
+
+    field.addEventListener("keydown", function (event) {
+      if (event.key === "Enter" && !event.isComposing) {
+        event.preventDefault();
+        save();
+      } else if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        finish(previous);
+      }
+    });
+    field.addEventListener("blur", save);
+  }
+
   // A confirmed deletion hides the conversation behind an undo notice and is
   // posted when the notice closes, so it is never sent while Annuler is still
   // shown; leaving the page posts it at once.

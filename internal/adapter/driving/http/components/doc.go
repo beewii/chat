@@ -23,4 +23,7 @@
 // French way and dates in the server's time zone. pseudonymization.templ
 // holds ReviewCard, the review of a held message, and ReplacementValues, the
 // table of the values detected that a sent message unfolds.
+// conversation.templ holds the actions of a conversation (ConversationActions,
+// ConversationMenu), TooltipButton, and the search and deletion dialogs the
+// shell renders on every chat page.
 package components
