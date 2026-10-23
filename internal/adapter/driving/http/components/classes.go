@@ -28,8 +28,9 @@ const (
 	menuSeparator = "mx-0 my-1 h-px bg-border"
 )
 
-// organizationLinkClass styles the links of the sidebar.
-const organizationLinkClass = "h-auto min-h-[38px] gap-2 rounded-[8px] px-2.5 py-0 text-[14px] leading-[1.45] font-normal text-foreground hover:bg-sidebar-accent hover:text-foreground active:bg-pressed active:text-foreground data-active:bg-selected data-active:font-medium data-active:text-selected-foreground data-active:hover:bg-selected data-active:hover:text-selected-foreground ring-0 " + focusOutline
+// navItemClass styles the 34 px entries of the sidebar; the current one is on
+// the selected veil, in weight 500, never marked by color alone.
+const navItemClass = "h-auto min-h-[34px] gap-2 rounded-lg px-2.5 py-0 text-[14px] leading-[1.45] font-normal text-foreground hover:bg-sidebar-accent hover:text-foreground active:bg-pressed active:text-foreground data-active:bg-selected data-active:font-medium data-active:text-selected-foreground data-active:hover:bg-selected data-active:hover:text-selected-foreground ring-0 " + focusOutline
 
 // FocusOutline is the focus indicator of the design system, for the links the
 // pages style themselves.

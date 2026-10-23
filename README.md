@@ -254,10 +254,13 @@ configuration, never raw `Host`.
 ## Interface
 
 Pages are server-rendered in French, with the formal "vous". Signed-in tenant
-pages share one application shell: a sidebar with the organization switcher,
-the organization's pages the member may open and the account menu (theme,
-organization choice, tenant console, sign-out), which becomes a sheet below
-768 px. Sign-in, tenant choice and notices use a centered card; the platform
+pages share one application shell: a 260 px sidebar with the brand, the
+primary actions (new conversation, search with `Ctrl K`), the scrolling
+history, whose entries open a menu (rename, export, delete), the day's budget
+and the account menu (the organizations from two on, the management pages the
+roles permit, usage, theme, tenant console, sign-out). Collapsed, it is a
+52 px rail of icons with tooltips, kept by the `sidebar_state` cookie; below
+768 px it becomes a 300 px sheet. Sign-in, tenant choice and notices use a centered card; the platform
 console has its own header. Every shell names the configured brand and links
 to the source code, as the AGPL requires. Every action works without
 JavaScript: form choices are native selects, and the account menu falls back
@@ -269,7 +272,7 @@ shadcn-templ add <name>`). `make generate` runs `templ generate` and
 `shadcn-templ bundle`, which writes the component JS bundle to `assets/js/ui/`;
 the shared layout mounts it once with `@ui.Scripts()`. `assets/js/theme.js`
 applies the stored light or dark theme before the first paint and
-`assets/js/shell.js` runs the account menu and the organization switcher;
+`assets/js/shell.js` runs the account menu and its organization choice;
 `assets/js/chat.js` adds copy buttons, Enter to send and a transcript that
 follows a streamed reply. The htmx SSE extension is vendored with htmx.
 

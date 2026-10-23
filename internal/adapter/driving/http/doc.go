@@ -134,7 +134,8 @@
 // A reply action whose form cannot be read is refused before it runs.
 //
 // The sidebar groups the 50 most recent conversations by calendar day in the
-// server's time zone (components.GroupConversations). GET .../chat/search
+// server's time zone (components.GroupConversations); each entry's menu links
+// to the rename, export and delete routes below. GET .../chat/search
 // finds conversations by title: its field refreshes only the results region
 // (HX-Target search-results) as the member types, and the page works as a
 // plain GET form. Rename and delete are modes of the conversation page

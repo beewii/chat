@@ -228,6 +228,9 @@ func TestSidebarPreviewsTheDayBudget(t *testing.T) {
 		`aria-label="Budget du jour atteint : 1,00 € sur 1,00 €. Voir ma consommation"`, "Limite atteinte jusqu'au renouvellement", "fill-destructive")
 	refuteContains(t, body, `aria-current`, "style=")
 
+	// The rail shows the preview as an icon with the same label.
+	assertContains(t, body, "group-data-[collapsible=icon]:grid", `title="Budget du jour atteint : 1,00 € sur 1,00 €. Voir ma consommation"`)
+
 	current := pageRequest(t, f.handler, "/o/main/chat/usage/today?current", true).Body.String()
 	assertContains(t, current, `aria-current="page"`)
 }
