@@ -155,14 +155,24 @@ templ StatusChip(label string) {
 }
 
 // UsageToday previews the day's budget in the sidebar and opens the usage
-// page; current marks it while that page is shown.
+// page; current marks it while that page is shown. The rail shows it as an
+// icon with the same label.
 templ UsageToday(today UsagePeriod, href string, current bool) {
+	<a
+		href={ templ.SafeURL(href) }
+		aria-label={ todayLabel(today) }
+		title={ todayLabel(today) }
+		{ currentPage(current)... }
+		class={ "hidden size-9 place-items-center rounded-lg text-muted-foreground hover:bg-sidebar-accent hover:text-foreground aria-[current=page]:bg-selected aria-[current=page]:text-selected-foreground group-data-[collapsible=icon]:grid " + focusOutline, templ.KV("text-destructive", today.Exceeded) }
+	>
+		@icon.Gauge(icon.Props{Size: 16, Attributes: templ.Attributes{"aria-hidden": "true"}})
+	</a>
 	<a
 		href={ templ.SafeURL(href) }
 		aria-label={ todayLabel(today) }
 		{ currentPage(current)... }
 		data-usage-today
-		class={ "grid gap-1.5 rounded-lg border px-2.5 py-2 text-[12px] leading-4 no-underline text-foreground hover:bg-sidebar-accent hover:text-foreground aria-[current=page]:bg-selected " + focusOutline, templ.KV("border-border", !today.Exceeded), templ.KV("border-destructive-border", today.Exceeded) }
+		class={ "grid gap-1.5 rounded-lg border px-2.5 py-2 text-[12px] leading-4 no-underline group-data-[collapsible=icon]:hidden text-foreground hover:bg-sidebar-accent hover:text-foreground aria-[current=page]:bg-selected " + focusOutline, templ.KV("border-border", !today.Exceeded), templ.KV("border-destructive-border", today.Exceeded) }
 	>
 		<span class="flex items-center justify-between gap-2">
 			<span class="inline-flex items-center gap-1.5 text-muted-foreground">

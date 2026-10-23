@@ -8,7 +8,9 @@
 // ConsoleTabs, StatusBadge, ResourceList and its rows, FormCard and its
 // fields, TableCard, ErrorAlert, InfoNotice). A Shell value carries what the
 // sidebar shows; the HTTP adapter builds it from the request so templates
-// never decide what the viewer may do. Its Console AppLink, set from
+// never decide what the viewer may do. The sidebar collapses to an icon rail
+// (CollapsibleIcon); the organizations, from two on, and the management
+// pages live in the account menu. Its Console AppLink, set from
 // configuration, turns the sidebar head into the applications menu (the chat,
 // current, then a plain link to the console, repeated in the fallback
 // navigation); without it the head shows the brand alone. The product name is rendered by

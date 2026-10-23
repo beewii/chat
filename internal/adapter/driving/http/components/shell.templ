@@ -1,9 +1,11 @@
 package components
 
 import (
+	"github.com/beewii/chat/internal/adapter/driving/http/ui/avatar"
 	"github.com/beewii/chat/internal/adapter/driving/http/ui/button"
 	"github.com/beewii/chat/internal/adapter/driving/http/ui/dropdownmenu"
 	"github.com/beewii/chat/internal/adapter/driving/http/ui/icon"
+	"github.com/beewii/chat/internal/adapter/driving/http/ui/kbd"
 	"github.com/beewii/chat/internal/adapter/driving/http/ui/sidebar"
 	"github.com/beewii/chat/internal/adapter/driving/http/ui/toast"
 )
@@ -14,27 +16,29 @@ import (
 templ AppShell(shell Shell) {
 	// data-account scopes the drafts chat.js keeps in this browser.
 	@sidebar.Provider(sidebar.ProviderProps{DisableDefaultOpen: shell.Collapsed, Class: "h-svh min-h-0 overflow-hidden bg-background", Attributes: templ.Attributes{"data-account": shell.User.ID}}) {
+		// Collapsed, the sidebar is a 52 px rail of icons with tooltips; the
+		// sidebar_state cookie keeps the choice.
 		@sidebar.Sidebar(sidebar.Props{
 			ID:          SidebarID,
-			Collapsible: sidebar.CollapsibleOffcanvas,
-			Class:       "border-r border-border [--sidebar:var(--muted)] group-data-[side=left]:border-r",
+			Collapsible: sidebar.CollapsibleIcon,
+			Class:       "border-r border-sidebar-border group-data-[side=left]:border-r",
 			Attributes:  templ.Attributes{"role": "navigation", "aria-label": "Navigation et compte"},
 		}) {
 			@sidebarBrand(shell.Console)
 			if shell.OrganizationSlug != "" {
-				@organizationSwitcher(shell)
+				@primaryActions(shell)
 			}
-			@sidebar.Content(sidebar.ContentProps{Class: "gap-3.5 px-2.5 pt-1 pb-3 overflow-y-auto"}) {
+			@sidebar.Content(sidebar.ContentProps{Class: "gap-3.5 px-2.5 pt-1 pb-3 overflow-y-auto group-data-[collapsible=icon]:px-2"}) {
 				if shell.OrganizationSlug != "" {
-					@organizationLinks(shell)
+					@conversationHistory(shell)
 				}
 			}
 			if shell.User.UsageHref != "" {
 				@usageTodaySlot(shell.User)
 			}
-			@sidebar.Footer(sidebar.FooterProps{Class: "relative gap-0 border-t border-border px-2.5 pt-2 pb-2.5"}) {
+			@sidebar.Footer(sidebar.FooterProps{Class: "relative gap-0 border-t border-sidebar-border px-2.5 pt-2 pb-2.5 group-data-[collapsible=icon]:px-2"}) {
 				@accountMenu(shell)
-				@SourceNotice("px-2 pt-1.5")
+				@SourceNotice("px-2 pt-1.5 group-data-[collapsible=icon]:hidden")
 			}
 		}
 		@sidebar.Inset(sidebar.InsetProps{ID: "contenu", Class: "min-h-0 min-w-0 overflow-hidden bg-background"}) {
@@ -60,7 +64,7 @@ templ usageTodaySlot(user UserMenu) {
 	if user.UsageCurrent {
 		{{ path += "?current" }}
 	}
-	<div class="px-2.5 pb-2 empty:hidden" hx-get={ path } hx-trigger="load" hx-swap="innerHTML" data-usage-today-slot></div>
+	<div class="px-2.5 pb-2 empty:hidden group-data-[collapsible=icon]:px-2" hx-get={ path } hx-trigger="load" hx-swap="innerHTML" data-usage-today-slot></div>
 }
 
 // LiveRegions are the polite and assertive announcement regions and the
@@ -76,14 +80,19 @@ templ LiveRegions() {
 }
 
 templ sidebarBrand(console AppLink) {
-	<div class={ "flex items-center gap-2.5 pt-3 pr-2.5 pb-2", templ.KV("pl-4", console.Href == ""), templ.KV("relative pl-2", console.Href != "") }>
-		if console.Href != "" {
-			@applicationSwitcher(console)
-		} else {
-			@BrandName()
-		}
-		@button.Button(button.Props{Variant: button.VariantGhost, Class: iconButton + " max-md:hidden", Attributes: templ.Attributes{"aria-label": "Masquer la barre latérale", "title": "Masquer la barre latérale", "data-templ-sidebar-trigger": SidebarID}}) {
+	<div class={ "flex min-h-[52px] items-center gap-2.5 pt-2 pr-2.5 pb-1 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-2", templ.KV("pl-4", console.Href == ""), templ.KV("relative pl-2", console.Href != "") }>
+		<div class="flex min-w-0 flex-1 items-center gap-2.5 group-data-[collapsible=icon]:hidden">
+			if console.Href != "" {
+				@applicationSwitcher(console)
+			} else {
+				@BrandName()
+			}
+		</div>
+		@button.Button(button.Props{Variant: button.VariantGhost, Class: iconButton + " max-md:hidden group-data-[collapsible=icon]:hidden", Attributes: templ.Attributes{"aria-label": "Réduire la barre latérale", "title": "Réduire la barre latérale", "data-templ-sidebar-trigger": SidebarID}}) {
 			@icon.PanelLeftClose(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
+		}
+		@button.Button(button.Props{Variant: button.VariantGhost, Class: iconButton + " hidden md:group-data-[collapsible=icon]:inline-flex", Attributes: templ.Attributes{"aria-label": "Afficher la barre latérale", "title": "Afficher la barre latérale", "data-templ-sidebar-trigger": SidebarID}}) {
+			@icon.PanelLeftOpen(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
 		}
 		@button.Button(button.Props{Variant: button.VariantGhost, Class: iconButton + " md:hidden", Attributes: templ.Attributes{"aria-label": "Fermer la navigation", "title": "Fermer la navigation", "data-templ-sidebar-trigger": SidebarID}}) {
 			@icon.X(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
@@ -99,7 +108,6 @@ templ applicationSwitcher(console AppLink) {
 	@dropdownmenu.DropdownMenu(dropdownmenu.Props{ID: "application-menu"}) {
 		<button
 			{ dropdownmenu.Trigger(ctx)... }
-			type="button"
 			aria-label={ "Changer d'application. Application actuelle : " + brand.Name }
 			data-application-switcher
 			class={ "flex min-h-10 min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1 text-left hover:bg-sidebar-accent aria-expanded:bg-sidebar-accent max-md:min-h-11 " + focusOutline }
@@ -128,14 +136,19 @@ templ applicationSwitcher(console AppLink) {
 	}
 }
 
-// BrandName shows the configured brand: its logo, which is decorative since
-// the name follows it, the name and the optional tagline. The text takes the
-// remaining width and wraps anywhere, so a long configured name never pushes
-// the controls next to it out of view.
+// BrandName shows the configured brand: its logo, or a tinted application
+// tile until the brand provides one, both decorative since the name follows,
+// the name and the optional tagline. The text takes the remaining width and
+// wraps anywhere, so a long configured name never pushes the controls next to
+// it out of view.
 templ BrandName() {
 	{{ brand := BrandFrom(ctx) }}
 	if brand.LogoURL != "" {
-		<img src={ brand.LogoURL } alt="" aria-hidden="true" width="30" height="30" class="size-[30px] flex-none rounded-[8px] object-contain"/>
+		<img src={ brand.LogoURL } alt="" aria-hidden="true" width="28" height="28" class="size-7 flex-none rounded-lg object-contain"/>
+	} else {
+		<span aria-hidden="true" data-app-tile class="grid size-7 flex-none place-items-center rounded-lg bg-tint-blue-soft text-tint-blue-strong">
+			@icon.MessageSquare(icon.Props{Size: 16})
+		</span>
 	}
 	<span class="flex min-w-0 flex-1 flex-col leading-[1.1]">
 		<span class="font-brand text-[17px] font-bold tracking-[-0.02em] [overflow-wrap:anywhere]">{ brand.Name }</span>
@@ -166,74 +179,43 @@ templ SidebarOpenButton() {
 	}
 }
 
-templ organizationSwitcher(shell Shell) {
-	<div class="relative px-2.5 pb-2.5">
-		@dropdownmenu.DropdownMenu(dropdownmenu.Props{ID: "organization-menu"}) {
-			<button
-				{ dropdownmenu.Trigger(ctx)... }
-				data-organization-switcher
-				class={ "flex min-h-12 w-full cursor-pointer items-center gap-2.5 rounded-[8px] border border-border bg-card px-2.5 py-1.5 text-left hover:border-input " + focusOutline }
-			>
-				<span aria-hidden="true" class="grid size-[30px] flex-none place-items-center rounded-[7px] bg-tint-blue-soft text-[12px] font-bold text-tint-blue-strong">{ Initials(shell.OrganizationName) }</span>
-				<span class="flex min-w-0 flex-1 flex-col">
-					<span class="text-[11px] text-muted-foreground">Organisation</span>
-					<span class="truncate font-semibold">{ shell.OrganizationName }</span>
-				</span>
-				@icon.ChevronsUpDown(icon.Props{Class: "text-muted-foreground", Attributes: templ.Attributes{"aria-hidden": "true"}})
-			</button>
-			@dropdownmenu.Content(dropdownmenu.ContentProps{SideOffset: 6, Class: menuContent, Attributes: templ.Attributes{"aria-label": "Changer d'organisation"}}) {
-				@dropdownmenu.RadioGroup(dropdownmenu.RadioGroupProps{DefaultValue: shell.OrganizationSlug}) {
-					for _, organization := range shell.Organizations {
-						@dropdownmenu.RadioItem(dropdownmenu.RadioItemProps{
-							Value:      organization.Slug,
-							Class:      menuItem + " min-h-11 py-1 pr-2.5 pl-2.5 [&>[data-slot=dropdown-menu-radio-item-indicator]]:static [&>[data-slot=dropdown-menu-radio-item-indicator]]:order-last [&>[data-slot=dropdown-menu-radio-item-indicator]]:text-brand",
-							Attributes: templ.Attributes{"data-href": "/o/" + organization.Slug + "/"},
-						}) {
-							<span aria-hidden="true" class="grid size-[26px] flex-none place-items-center rounded-[6px] bg-tint-blue-soft text-[11px] font-bold text-tint-blue-strong">{ Initials(organization.Name) }</span>
-							<span class="flex min-w-0 flex-1 flex-col">
-								<span class="font-semibold" data-organization-name>{ organization.Name }</span>
-								<span class="text-[12px] text-muted-foreground">Rôle : { organization.Role }</span>
-							</span>
-						}
-					}
+// primaryActions start a conversation or search them all; they stay above
+// the scrolling history and become icons with tooltips in the rail.
+templ primaryActions(shell Shell) {
+	@sidebar.Menu(sidebar.MenuProps{Class: "gap-px px-2.5 pb-2 group-data-[collapsible=icon]:items-center group-data-[collapsible=icon]:px-2"}) {
+		if shell.ChatHref != "" {
+			@sidebar.MenuItem() {
+				@sidebar.MenuButton(sidebar.MenuButtonProps{Href: shell.ChatHref, Tooltip: "Nouvelle conversation", Class: navItemClass + " font-medium"}) {
+					@icon.SquarePen(icon.Props{Size: 16, Attributes: templ.Attributes{"aria-hidden": "true"}})
+					<span class="min-w-0 flex-1 truncate">Nouvelle conversation</span>
 				}
 			}
-		}
-	</div>
-}
-
-// organizationLinks are the pages of the current organization the member
-// may open, then the member's recent conversations.
-templ organizationLinks(shell Shell) {
-	@sidebar.Menu(sidebar.MenuProps{Class: "gap-px"}) {
-		if shell.ChatHref != "" {
-			@organizationLink(shell.ChatHref, "Nouvelle conversation", false)
 		}
 		if shell.SearchHref != "" {
 			@sidebar.MenuItem() {
 				@sidebar.MenuButton(sidebar.MenuButtonProps{
 					Href:       shell.SearchHref,
 					IsActive:   shell.SearchHref == shell.ActiveConversation,
-					Class:      organizationLinkClass,
+					Tooltip:    "Rechercher",
+					Class:      navItemClass,
 					Attributes: searchLinkAttributes(shell.SearchHref == shell.ActiveConversation),
 				}) {
+					@icon.Search(icon.Props{Size: 16, Attributes: templ.Attributes{"aria-hidden": "true"}})
 					<span class="min-w-0 flex-1 truncate">Rechercher</span>
-					<kbd aria-hidden="true" class="font-sans text-[11px] text-muted-foreground">Ctrl K</kbd>
+					@kbd.Kbd(kbd.Props{Class: "rounded-sm border border-border bg-raised max-md:hidden group-data-[collapsible=icon]:hidden", Attributes: templ.Attributes{"aria-hidden": "true"}}) {
+						Ctrl K
+					}
 				}
 			}
 		}
-		if shell.HomeHref != "" {
-			@organizationLink(shell.HomeHref, "Accueil", false)
-		}
-		if shell.User.MembersHref != "" {
-			@organizationLink(shell.User.MembersHref, "Membres", false)
-		}
-		if shell.User.TeamsHref != "" {
-			@organizationLink(shell.User.TeamsHref, "Équipes", false)
-		}
 	}
+}
+
+// conversationHistory groups the member's recent conversations; it is the
+// only part of the sidebar that scrolls, and the rail hides it.
+templ conversationHistory(shell Shell) {
 	if shell.SearchHref != "" {
-		<nav aria-label="Historique des conversations" class="grid gap-2">
+		<nav aria-label="Historique des conversations" class="grid gap-2 group-data-[collapsible=icon]:hidden">
 			for _, group := range shell.ConversationGroups {
 				@sidebar.Group(sidebar.GroupProps{Class: "p-0"}) {
 					@sidebar.GroupLabel(sidebar.GroupLabelProps{ID: "conversations-" + group.Key, Class: "h-7 px-2.5 text-[12px] font-semibold text-muted-foreground"}) {
@@ -253,51 +235,139 @@ templ organizationLinks(shell Shell) {
 	}
 }
 
-// conversationLink is one conversation of the sidebar; chat.js hides it
-// while its deletion can still be undone.
+// conversationLink is one conversation of the sidebar, its full title in a
+// tooltip, and its actions in a menu; chat.js hides it while its deletion
+// can still be undone. The actions show on hover, on focus, on the current
+// entry and always below md, where nothing hovers.
 templ conversationLink(conversation ConversationLink, current bool) {
 	@sidebar.MenuItem(sidebar.MenuItemProps{Attributes: templ.Attributes{"data-conversation-item": conversation.ID}}) {
 		@sidebar.MenuButton(sidebar.MenuButtonProps{
 			Href:       conversation.Href,
 			IsActive:   current,
-			Class:      organizationLinkClass,
-			Attributes: currentPage(current),
+			Class:      navItemClass + " max-md:min-h-11",
+			Attributes: mergeAttributes(currentPage(current), templ.Attributes{"title": conversation.Title}),
 		}) {
 			<span class="min-w-0 flex-1 truncate">{ conversation.Title }</span>
 		}
-	}
-}
-
-templ organizationLink(href, label string, current bool) {
-	@sidebar.MenuItem() {
-		@sidebar.MenuButton(sidebar.MenuButtonProps{
-			Href:       href,
-			IsActive:   current,
-			Class:      organizationLinkClass,
-			Attributes: currentPage(current),
-		}) {
-			<span class="min-w-0 flex-1 truncate">{ label }</span>
+		@dropdownmenu.DropdownMenu(dropdownmenu.Props{ID: "conversation-menu-" + conversation.ID}) {
+			@sidebar.MenuAction(sidebar.MenuActionProps{
+				Class:      "top-1/2! right-1 size-7 -translate-y-1/2 rounded-md opacity-0 group-hover/menu-item:opacity-100 group-focus-within/menu-item:opacity-100 aria-expanded:opacity-100 max-md:opacity-100 data-current:opacity-100 " + focusOutline,
+				Attributes: mergeAttributes(dropdownmenu.Trigger(ctx), templ.Attributes{"aria-label": "Actions sur « " + conversation.Title + " »", "data-current": current}),
+			}) {
+				@icon.Ellipsis(icon.Props{Size: 16, Attributes: templ.Attributes{"aria-hidden": "true"}})
+			}
+			@dropdownmenu.Content(dropdownmenu.ContentProps{SideOffset: 4, Class: menuContent + " min-w-[220px] rounded-xl border-0 bg-popover", Attributes: templ.Attributes{"aria-label": "Actions sur « " + conversation.Title + " »"}}) {
+				@conversationActions(conversation.Href)
+			}
 		}
 	}
 }
 
+// conversationActions rename, export or delete a conversation through the
+// routes that also serve browsers without JavaScript.
+templ conversationActions(href string) {
+	@dropdownmenu.Item(dropdownmenu.ItemProps{Href: href + "/rename", Class: menuItem}) {
+		@icon.Pencil(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
+		Renommer
+	}
+	@dropdownmenu.Item(dropdownmenu.ItemProps{Href: href + "/export", Class: menuItem, Attributes: templ.Attributes{"download": true, "hx-boost": "false"}}) {
+		@icon.Download(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
+		Exporter en Markdown
+	}
+	@dropdownmenu.Separator(dropdownmenu.SeparatorProps{Class: menuSeparator})
+	@dropdownmenu.Item(dropdownmenu.ItemProps{Href: href + "/delete", Variant: dropdownmenu.ItemVariantDestructive, Class: menuItem}) {
+		@icon.Trash2(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
+		Supprimer
+	}
+}
+
+// accountMenu gathers what leads away from the conversation: the
+// organizations, from two on, the management pages the roles permit, the
+// usage, the theme, the tenant console and signing out. It opens upward from
+// the account button, which names the member and the current organization,
+// and is a single avatar in the rail.
 templ accountMenu(shell Shell) {
 	@dropdownmenu.DropdownMenu(dropdownmenu.Props{ID: "account-menu"}) {
 		<button
 			{ dropdownmenu.Trigger(ctx)... }
-			class={ "flex min-h-12 w-full cursor-pointer items-center gap-2.5 rounded-[8px] px-2 py-1 text-left hover:bg-accent " + focusOutline }
+			aria-label={ "Compte de " + shell.User.Name }
+			class={ "flex min-h-12 w-full cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1 text-left hover:bg-sidebar-accent aria-expanded:bg-sidebar-accent group-data-[collapsible=icon]:size-9 group-data-[collapsible=icon]:min-h-9 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:p-0 " + focusOutline }
 		>
-			<span aria-hidden="true" class="grid size-8 flex-none place-items-center rounded-full bg-tint-slate-soft text-[12px] font-bold text-tint-slate-strong">{ Initials(shell.User.Name) }</span>
-			<span class="flex min-w-0 flex-1 flex-col">
-				<span class="truncate font-semibold">{ shell.User.Name }</span>
-				<span class="text-[12px] text-muted-foreground">Compte</span>
+			@avatar.Avatar(avatar.Props{Class: "after:border-0", Attributes: templ.Attributes{"aria-hidden": "true"}}) {
+				@avatar.Fallback(avatar.FallbackProps{Class: "bg-tint-slate-soft text-[12px] font-semibold text-tint-slate-strong"}) {
+					{ Initials(shell.User.Name) }
+				}
+			}
+			<span class="flex min-w-0 flex-1 flex-col group-data-[collapsible=icon]:hidden">
+				<span class="truncate font-medium">{ shell.User.Name }</span>
+				if shell.OrganizationName != "" {
+					<span class="truncate text-[12px] text-muted-foreground">{ shell.OrganizationName }</span>
+				}
 			</span>
-			@icon.Ellipsis(icon.Props{Class: "text-muted-foreground", Attributes: templ.Attributes{"aria-hidden": "true"}})
+			@icon.ChevronsUpDown(icon.Props{Size: 16, Class: "text-muted-foreground group-data-[collapsible=icon]:hidden", Attributes: templ.Attributes{"aria-hidden": "true"}})
 		</button>
-		@dropdownmenu.Content(dropdownmenu.ContentProps{Side: dropdownmenu.SideTop, SideOffset: 4, Class: menuContent, Attributes: templ.Attributes{"aria-label": "Compte"}}) {
-			<div class="mb-1 border-b border-border px-2.5 pt-2 pb-2.5">
-				<div class="font-semibold">{ shell.User.Email }</div>
+		@dropdownmenu.Content(dropdownmenu.ContentProps{Side: dropdownmenu.SideTop, SideOffset: 4, Class: menuContent + " min-w-[240px] rounded-xl border-0 bg-popover", Attributes: templ.Attributes{"aria-label": "Compte"}}) {
+			<div class="grid px-2.5 pt-2 pb-2">
+				<span class="truncate font-medium">{ shell.User.Name }</span>
+				<span class="truncate text-[12px] text-muted-foreground">{ shell.User.Email }</span>
 			</div>
+			if len(shell.Organizations) > 1 {
+				@dropdownmenu.Separator(dropdownmenu.SeparatorProps{Class: menuSeparator})
+				@dropdownmenu.Label(dropdownmenu.LabelProps{Class: "px-2.5 pt-2 pb-1 text-[12px] leading-4"}) {
+					Organisation
+				}
+				@dropdownmenu.RadioGroup(dropdownmenu.RadioGroupProps{DefaultValue: shell.OrganizationSlug}) {
+					for _, organization := range shell.Organizations {
+						@dropdownmenu.RadioItem(dropdownmenu.RadioItemProps{
+							Value:      organization.Slug,
+							Class:      menuItem + " min-h-11 py-1 pr-2.5 pl-2.5 [&>[data-slot=dropdown-menu-radio-item-indicator]]:static [&>[data-slot=dropdown-menu-radio-item-indicator]]:order-last [&>[data-slot=dropdown-menu-radio-item-indicator]]:text-brand",
+							Attributes: templ.Attributes{"data-href": "/o/" + organization.Slug + "/"},
+						}) {
+							<span aria-hidden="true" class="grid size-[26px] flex-none place-items-center rounded-md bg-tint-blue-soft text-[11px] font-semibold text-tint-blue-strong">{ Initials(organization.Name) }</span>
+							<span class="flex min-w-0 flex-1 flex-col">
+								<span class="truncate" data-organization-name>{ organization.Name }</span>
+								<span class="text-[12px] text-muted-foreground">Rôle : { organization.Role }</span>
+							</span>
+						}
+					}
+				}
+			}
+			if shell.HomeHref != "" || shell.User.MembersHref != "" || shell.User.TeamsHref != "" {
+				@dropdownmenu.Separator(dropdownmenu.SeparatorProps{Class: menuSeparator})
+				if shell.HomeHref != "" {
+					@dropdownmenu.Item(dropdownmenu.ItemProps{Href: shell.HomeHref, Class: menuItem}) {
+						@icon.House(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
+						Accueil
+					}
+				}
+				if shell.User.MembersHref != "" {
+					@dropdownmenu.Item(dropdownmenu.ItemProps{Href: shell.User.MembersHref, Class: menuItem}) {
+						@icon.Users(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
+						Membres
+					}
+				}
+				if shell.User.TeamsHref != "" {
+					@dropdownmenu.Item(dropdownmenu.ItemProps{Href: shell.User.TeamsHref, Class: menuItem}) {
+						@icon.UsersRound(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
+						Équipes
+					}
+				}
+			}
+			@dropdownmenu.Separator(dropdownmenu.SeparatorProps{Class: menuSeparator})
+			// Outside an organization, such as in the tenant console, the
+			// organizations page is the way back to one.
+			if shell.OrganizationSlug == "" {
+				@dropdownmenu.Item(dropdownmenu.ItemProps{Href: "/organizations", Class: menuItem}) {
+					@icon.ArrowLeftRight(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
+					Changer d'organisation
+				}
+			}
+			if shell.User.UsageHref != "" {
+				@dropdownmenu.Item(dropdownmenu.ItemProps{Href: shell.User.UsageHref, Class: menuItem}) {
+					@icon.Gauge(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
+					Consommation
+				}
+			}
 			@dropdownmenu.Item(dropdownmenu.ItemProps{Class: menuItem, Attributes: templ.Attributes{"data-toggle-theme": true}}) {
 				<span class="contents dark:hidden">
 					@icon.Moon(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
@@ -307,17 +377,6 @@ templ accountMenu(shell Shell) {
 					@icon.Sun(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
 					Passer en thème clair
 				</span>
-			}
-			@dropdownmenu.Separator(dropdownmenu.SeparatorProps{Class: menuSeparator})
-			if shell.User.UsageHref != "" {
-				@dropdownmenu.Item(dropdownmenu.ItemProps{Href: shell.User.UsageHref, Class: menuItem}) {
-					@icon.Gauge(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
-					Consommation
-				}
-			}
-			@dropdownmenu.Item(dropdownmenu.ItemProps{Href: "/organizations", Class: menuItem}) {
-				@icon.ArrowLeftRight(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
-				Changer d'organisation
 			}
 			if shell.User.TenantConsole {
 				@dropdownmenu.Item(dropdownmenu.ItemProps{Href: "/admin", Class: menuItem}) {
@@ -367,7 +426,9 @@ templ accountFallback(shell Shell) {
 		if shell.User.UsageHref != "" {
 			<li><a href={ templ.SafeURL(shell.User.UsageHref) }>Consommation</a></li>
 		}
-		<li><a href="/organizations">Changer d'organisation</a></li>
+		if shell.OrganizationSlug == "" || len(shell.Organizations) > 1 {
+			<li><a href="/organizations">Changer d'organisation</a></li>
+		}
 		if shell.User.TenantConsole {
 			<li><a href="/admin">Console du tenant</a></li>
 		}

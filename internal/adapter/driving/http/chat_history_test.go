@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -105,6 +106,34 @@ func TestSearchFindsConversationsByTitle(t *testing.T) {
 	f.store.mu.Unlock()
 	refuteContains(t, pageRequest(t, f.handler, "/o/main/chat/search?q=budget", false).Body.String(), budget)
 }
+
+func TestSidebarEntriesOfferTheirActions(t *testing.T) {
+	f := newChatFixture(t)
+	path := f.start(t, "Bonjour")
+	full, fragment := pageBodies(t, f.handler, path)
+	for _, body := range []string{full, fragment} {
+		assertContains(t, body,
+			`aria-label="Actions sur « Bonjour »"`, `aria-haspopup="menu"`, "max-md:opacity-100",
+			`href="`+path+`/rename"`, "Renommer", `href="`+path+`/export"`, "Exporter en Markdown", `href="`+path+`/delete"`, "Supprimer",
+			`title="Bonjour"`, "max-md:min-h-11",
+			// The primary actions stay above the history and become icons
+			// with tooltips in the rail.
+			"Nouvelle conversation", `data-slot="kbd"`, "Ctrl K", `data-slot="tooltip-content"`,
+		)
+		if !currentAction.MatchString(body) {
+			t.Error("the current entry does not keep its actions in view")
+		}
+	}
+	// Elsewhere the entry is not current.
+	other, _ := pageBodies(t, f.handler, "/o/main/chat")
+	assertContains(t, other, `aria-label="Actions sur « Bonjour »"`)
+	if currentAction.MatchString(other) {
+		t.Error("an entry is current on the new conversation page")
+	}
+}
+
+// currentAction matches the data-current attribute, not the class variant.
+var currentAction = regexp.MustCompile(`\sdata-current[\s>]`)
 
 func TestRenameConversation(t *testing.T) {
 	f := newChatFixture(t)

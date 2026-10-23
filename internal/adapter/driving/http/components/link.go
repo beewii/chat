@@ -33,3 +33,12 @@ func searchLinkAttributes(current bool) templ.Attributes {
 	maps.Copy(attributes, currentPage(current))
 	return attributes
 }
+
+// mergeAttributes joins attribute sets, the later ones winning.
+func mergeAttributes(sets ...templ.Attributes) templ.Attributes {
+	merged := templ.Attributes{}
+	for _, set := range sets {
+		maps.Copy(merged, set)
+	}
+	return merged
+}
