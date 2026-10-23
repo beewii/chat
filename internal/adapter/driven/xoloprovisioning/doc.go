@@ -9,7 +9,11 @@
 // the whole gateway instance, so the client only sends GET requests, each
 // with a random X-Request-ID. Bodies are bounded, and errors keep the status
 // and the error code of the API's envelope, never a body or a credential.
-// Every failure is domain.ErrProfileUnavailable.
+// Every failure is domain.ErrProfileUnavailable. The API's representations
+// are complete: a page without its items, a representation without one of
+// the keys the resolution reads, or a graph without its nodes or edges is
+// malformed, so the read fails rather than take a missing value for an empty
+// one, which could hide what the gateway applies.
 //
 // The API is that of the one Xolo instance serving the chat's requests: in
 // delegated mode, every tenant's binding reaches it through the tenant's own
@@ -18,12 +22,13 @@
 // A model ID is "<org>/<name>" or "<org>/<team>/<name>", as GET /models lists
 // it. The tenant is the chat's own tenant ID in delegated mode, since the
 // control plane provisions the chat and the gateway under the same IDs, or
-// the configured tenant slug, read once, when the chat reaches one gateway
-// with its own token. The organization comes from the model ID's first
-// segment (GET /v1/xolo/tenants/{tid}/organizations?slug=), then one
-// snapshot reads its teams, team settings, middlewares and virtual models,
-// every page of each, within fifteen seconds. Snapshots are kept per tenant
-// and organization for the configured time to live, at most 1024 of them; a
+// the configured tenant slug, looked up once for all the reads, when the
+// chat reaches one gateway with its own token. The organization comes from
+// the model ID's first segment (GET
+// /v1/xolo/tenants/{tid}/organizations?slug=), then one snapshot reads its
+// teams, team settings, middlewares and virtual models, every page of each,
+// within fifteen seconds. Snapshots are kept per tenant and organization for
+// the configured time to live, at most 1024 of them; a
 // new organization is refused while 1024 others are being read. A
 // read runs in a goroutine of its own, detached from the request that
 // started it, and one at a time per organization: a caller waits for it only

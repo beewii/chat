@@ -100,7 +100,7 @@ func TestPseudonymizationNoticesTellModelsOfTheSameNameApart(t *testing.T) {
 		Profiles: map[string]chatdomain.ModelProfile{"acme/default": {Exact: true}, "acme/team/default": pseudonymizing, "acme/small": {Exact: true}},
 	}
 	var texts []string
-	for _, notice := range composer.pseudonymizations() {
+	for _, notice := range composer.pseudonymizations(OfferedLabels(composer.Models)) {
 		texts = append(texts, notice.Text)
 	}
 	want := []string{

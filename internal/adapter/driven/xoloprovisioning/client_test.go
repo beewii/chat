@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -27,12 +28,14 @@ type gateway struct {
 	mu       sync.Mutex
 	requests []string
 	fail     bool
+	// incomplete answers the team settings without their items.
+	incomplete bool
 }
 
 func (g *gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	g.mu.Lock()
 	g.requests = append(g.requests, r.URL.Path)
-	fail := g.fail
+	fail, incomplete := g.fail, g.incomplete
 	g.mu.Unlock()
 	if r.Method != http.MethodGet || r.Header.Get("X-Request-ID") == "" {
 		g.t.Errorf("request %s %s with X-Request-ID %q, want a GET with one", r.Method, r.URL, r.Header.Get("X-Request-ID"))
@@ -55,6 +58,10 @@ func (g *gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "/v1/tenants/" + tenantID + "/organizations/" + orgID + "/teams":
 		_, _ = w.Write([]byte(`{"items":[{"key":{"tenant_id":"` + tenantID + `","organization_id":"` + orgID + `","team_id":"team-1"},"representation":{"slug":"legal","name":"Legal","status":"active"},"etag":"W/\"1\""}],"next_cursor":null}`))
 	case business + "/team-settings":
+		if incomplete {
+			_, _ = w.Write([]byte(`{}`))
+			return
+		}
 		_, _ = w.Write([]byte(`{"items":[{"key":{"tenant_id":"` + tenantID + `","organization_id":"` + orgID + `","team_id":"team-1"},"representation":{"description":"","share_quota_equally":false,"model_grants":[],"middleware_ids":["mw-team"],"member_roles":[]},"etag":"W/\"2\""}],"next_cursor":null}`))
 	case business + "/middlewares":
 		if query.Get("limit") != "100" {
@@ -399,5 +406,123 @@ func TestModelProfileOfAnUnprovisionedTenant(t *testing.T) {
 	}
 	if client.tenantID != "" {
 		t.Errorf("tenant ID %q kept from a failed lookup", client.tenantID)
+	}
+}
+
+func TestModelProfileRefusesIncompleteCollections(t *testing.T) {
+	// A missing key would read as an empty value: team settings without
+	// their middlewares would run a team's middleware for the organization.
+	for name, body := range map[string]string{
+		"no items":            `{"next_cursor":null}`,
+		"null items":          `{"items":null,"next_cursor":null}`,
+		"no middleware IDs":   `{"items":[{"key":{"team_id":"team-1"},"representation":{"description":""}}],"next_cursor":null}`,
+		"null middleware IDs": `{"items":[{"key":{"team_id":"team-1"},"representation":{"middleware_ids":null}}],"next_cursor":null}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			server := serveCollections(t, func(w http.ResponseWriter, r *http.Request) {
+				if strings.HasSuffix(r.URL.Path, "/team-settings") {
+					_, _ = w.Write([]byte(body))
+					return
+				}
+				_, _ = w.Write([]byte(`{"items":[],"next_cursor":null}`))
+			})
+			_, err := New(server.URL, server.Client(), time.Minute, "").ModelProfile(context.Background(), tenantID, "acme/gpt")
+			if !errors.Is(err, errMalformed) || !strings.Contains(err.Error(), "read team-settings: ") {
+				t.Errorf("error = %v, want malformed team settings", err)
+			}
+		})
+	}
+	for name, representation := range map[string]string{
+		"middleware without graph":       `{"name":"m","description":"","enabled":true,"priority":0,"applies_to_all":true,"targets":[]}`,
+		"middleware without targets":     `{"name":"m","description":"","enabled":true,"priority":0,"applies_to_all":true,"graph":{"nodes":[],"edges":[]}}`,
+		"middleware with a null enable":  `{"name":"m","description":"","enabled":null,"priority":0,"applies_to_all":true,"targets":[],"graph":{"nodes":[],"edges":[]}}`,
+		"middleware graph without nodes": `{"name":"m","description":"","enabled":true,"priority":0,"applies_to_all":true,"targets":[],"graph":{"edges":[]}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			server := serveCollections(t, func(w http.ResponseWriter, r *http.Request) {
+				if strings.HasSuffix(r.URL.Path, "/middlewares") {
+					_, _ = w.Write([]byte(`{"items":[{"key":{"resource_id":"mw-1"},"representation":` + representation + `}],"next_cursor":null}`))
+					return
+				}
+				_, _ = w.Write([]byte(`{"items":[],"next_cursor":null}`))
+			})
+			_, err := New(server.URL, server.Client(), time.Minute, "").ModelProfile(context.Background(), tenantID, "acme/gpt")
+			if !errors.Is(err, errMalformed) || !strings.Contains(err.Error(), "read middlewares: ") {
+				t.Errorf("error = %v, want a malformed middleware", err)
+			}
+		})
+	}
+}
+
+func TestModelProfileKeepsTheLastSnapshotOverAnIncompleteRead(t *testing.T) {
+	client, g, now := newClient(t, "")
+	ctx := context.Background()
+	if _, err := client.ModelProfile(ctx, tenantID, "acme/legal/gpt"); err != nil {
+		t.Fatalf("ModelProfile() error = %v", err)
+	}
+	g.mu.Lock()
+	g.incomplete = true
+	g.mu.Unlock()
+	*now = now.Add(time.Minute)
+	_, _ = client.ModelProfile(ctx, tenantID, "acme/gpt")
+	client.loads.Wait()
+	// The team middleware stays the team's: the incomplete read replaced
+	// nothing.
+	profile, err := client.ModelProfile(ctx, tenantID, "acme/gpt")
+	if err != nil || len(profile.Steps) != 1 || profile.Steps[0].Source != "compliance" || !profile.Exact {
+		t.Errorf("organization profile after an incomplete read = %+v, %v, want the organization middleware alone, exactly", profile, err)
+	}
+}
+
+func TestModelProfileLooksTheConfiguredTenantUpOnceForConcurrentReads(t *testing.T) {
+	client, g, _ := newClient(t, "default")
+	var wg sync.WaitGroup
+	for _, org := range []string{"acme", "beta", "gamma"} {
+		wg.Go(func() { _, _ = client.ModelProfile(context.Background(), "chat-tenant", org+"/gpt") })
+	}
+	wg.Wait()
+	client.loads.Wait()
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if lookups := slices.Index(g.requests, "/v1/xolo/tenants"); lookups < 0 || slices.Contains(g.requests[lookups+1:], "/v1/xolo/tenants") {
+		t.Errorf("requests %v, want one tenant lookup", g.requests)
+	}
+}
+
+func TestModelProfileKeepsTheChatTenantsApart(t *testing.T) {
+	// In delegated mode each chat tenant reads its own gateway tenant: one
+	// tenant's snapshot never serves another.
+	var mu sync.Mutex
+	var paths []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		paths = append(paths, r.URL.Path)
+		mu.Unlock()
+		if tenant, found := strings.CutPrefix(r.URL.Path, "/v1/xolo/tenants/"); found && strings.HasSuffix(tenant, "/organizations") {
+			_, _ = w.Write([]byte(`{"items":[{"id":"org-of-` + strings.TrimSuffix(tenant, "/organizations") + `"}]}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"items":[],"next_cursor":null}`))
+	}))
+	defer server.Close()
+	client := New(server.URL, server.Client(), time.Minute, "")
+	for _, tenant := range []string{"tenant-a", "tenant-b", "tenant-a"} {
+		if _, err := client.ModelProfile(context.Background(), tenant, "acme/gpt"); err != nil {
+			t.Fatalf("ModelProfile(%s) error = %v", tenant, err)
+		}
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	for _, tenant := range []string{"tenant-a", "tenant-b"} {
+		want := []string{
+			"/v1/xolo/tenants/" + tenant + "/organizations",
+			"/v1/tenants/" + tenant + "/organizations/org-of-" + tenant + "/teams",
+			"/v1/xolo/tenants/" + tenant + "/organizations/org-of-" + tenant + "/middlewares",
+		}
+		for _, path := range want {
+			if count := len(slices.DeleteFunc(slices.Clone(paths), func(p string) bool { return p != path })); count != 1 {
+				t.Errorf("%s read %d times, want once", path, count)
+			}
+		}
 	}
 }

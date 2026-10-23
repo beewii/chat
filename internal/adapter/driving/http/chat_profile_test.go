@@ -36,7 +36,7 @@ func TestNewChatTellsWhetherTheGatewayPseudonymizesEachModel(t *testing.T) {
 			"Pseudonymisation configurée par la passerelle", "Configuration de pseudonymisation indisponible",
 			"<dt class=\"text-muted-foreground\">Pseudonymisation</dt>",
 			"La passerelle est configurée pour remplacer les valeurs personnelles qu&#39;elle détecte avant de les transmettre au modèle. Si ce traitement échoue, elle transmet le message tel quel.",
-			"La configuration de la passerelle pour ce modèle n&#39;a pas pu être lue entièrement.",
+			"La configuration de la passerelle pour ce modèle n&#39;a pas pu être lue ou vérifiée entièrement.",
 		)
 	}
 	if logs := f.logs.String(); !strings.Contains(logs, "read chat model profiles") || strings.Contains(logs, "compliance") {

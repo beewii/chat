@@ -114,7 +114,8 @@ type PseudonymizationTone int
 
 const (
 	// PseudonymizationUnavailable means the gateway's configuration of the
-	// model could not be read, or not entirely.
+	// model could not be read or confirmed entirely, such as a personal
+	// model's, which the provisioning API does not serve.
 	PseudonymizationUnavailable PseudonymizationTone = iota
 	PseudonymizationActive
 	// PseudonymizationPossible means a pseudonymizing rule may apply, which
@@ -148,7 +149,7 @@ func Pseudonymization(profiles map[string]chatdomain.ModelProfile, model string)
 	case read && profile.Exact:
 		return ModelPseudonymization{PseudonymizationNone, "Sans pseudonymisation", "La passerelle transmet vos messages au modèle tels que vous les écrivez."}, true
 	}
-	return ModelPseudonymization{PseudonymizationUnavailable, "Configuration de pseudonymisation indisponible", "La configuration de la passerelle pour ce modèle n'a pas pu être lue entièrement."}, true
+	return ModelPseudonymization{PseudonymizationUnavailable, "Configuration de pseudonymisation indisponible", "La configuration de la passerelle pour ce modèle n'a pas pu être lue ou vérifiée entièrement."}, true
 }
 
 // OfferedModels are the models a new conversation offers: each model once,
@@ -174,18 +175,28 @@ func ModelLabel(id string, models []chatdomain.Model) string {
 	return id[strings.LastIndex(id, "/")+1:]
 }
 
-// OfferedLabel names a model among the offered ones: its label, or its ID
+// OfferedLabels names each offered model by its ID: its label, or its ID
 // when another offered model has the same label, as a team and its
 // organization may offer models of the same name, to which the gateway
-// applies different middlewares.
-func OfferedLabel(id string, offered []chatdomain.Model) string {
-	label := ModelLabel(id, offered)
+// applies different middlewares. A page computes it once for all the places
+// that name a model.
+func OfferedLabels(offered []chatdomain.Model) map[string]string {
+	labels := make(map[string]string, len(offered))
+	uses := make(map[string]int, len(offered))
 	for _, model := range offered {
-		if model.ID != id && ModelLabel(model.ID, offered) == label {
-			return id
+		label := model.Name
+		if label == "" {
+			label = model.ID[strings.LastIndex(model.ID, "/")+1:]
+		}
+		labels[model.ID] = label
+		uses[label]++
+	}
+	for id, label := range labels {
+		if uses[label] > 1 {
+			labels[id] = id
 		}
 	}
-	return label
+	return labels
 }
 
 // FirstName is the first word of a display name, used to greet the member.

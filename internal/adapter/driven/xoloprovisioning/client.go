@@ -45,9 +45,14 @@ type Client struct {
 	tenantSlug string
 	now        func() time.Time
 
-	mu       sync.Mutex
+	// tenantMu guards tenantID and is held while the tenant is looked up, so
+	// concurrent reads look it up once; reads run detached, bounded by
+	// readTimeout.
+	tenantMu sync.Mutex
 	tenantID string
-	entries  map[entryKey]*entry
+
+	mu      sync.Mutex
+	entries map[entryKey]*entry
 	// loads counts the reads running on their own, which tests await.
 	loads sync.WaitGroup
 }
@@ -202,9 +207,31 @@ type item struct {
 	Representation json.RawMessage `json:"representation"`
 }
 
+// page is a page of a collection of the common contract. Items is a pointer
+// so that a body without it reads as malformed, never as an empty
+// collection.
 type page struct {
-	Items      []item  `json:"items"`
+	Items      *[]item `json:"items"`
 	NextCursor *string `json:"next_cursor"`
+}
+
+// decode reads a representation into v once it holds every one of keys, none
+// null. The API's representations are complete: a missing key would read as
+// an empty value and hide what the gateway applies.
+func decode(representation json.RawMessage, v any, keys ...string) error {
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(representation, &fields) != nil {
+		return errMalformed
+	}
+	for _, key := range keys {
+		if value, ok := fields[key]; !ok || string(value) == "null" {
+			return errMalformed
+		}
+	}
+	if json.Unmarshal(representation, v) != nil {
+		return errMalformed
+	}
+	return nil
 }
 
 func (c *Client) read(ctx context.Context, key entryKey) (*snapshot, error) {
@@ -229,7 +256,10 @@ func (c *Client) read(ctx context.Context, key entryKey) (*snapshot, error) {
 		var team struct {
 			Slug string `json:"slug"`
 		}
-		if err := json.Unmarshal(i.Representation, &team); err != nil || team.Slug == "" || i.Key.TeamID == "" {
+		if err := decode(i.Representation, &team, "slug"); err != nil {
+			return err
+		}
+		if team.Slug == "" || i.Key.TeamID == "" {
 			return errMalformed
 		}
 		s.teams[team.Slug] = i.Key.TeamID
@@ -244,7 +274,10 @@ func (c *Client) read(ctx context.Context, key entryKey) (*snapshot, error) {
 			if team == "" {
 				team = i.Key.ResourceID
 			}
-			if err := json.Unmarshal(i.Representation, &settings); err != nil || team == "" {
+			if err := decode(i.Representation, &settings, "middleware_ids"); err != nil {
+				return err
+			}
+			if team == "" {
 				return errMalformed
 			}
 			s.teamMiddlewares[team] = settings.MiddlewareIDs
@@ -254,7 +287,10 @@ func (c *Client) read(ctx context.Context, key entryKey) (*snapshot, error) {
 	if err == nil {
 		err = c.list(ctx, business+"/middlewares", func(i item) error {
 			var mw middleware
-			if err := json.Unmarshal(i.Representation, &mw); err != nil || i.Key.ResourceID == "" {
+			if err := decode(i.Representation, &mw, "name", "enabled", "priority", "applies_to_all", "targets", "graph"); err != nil {
+				return err
+			}
+			if i.Key.ResourceID == "" {
 				return errMalformed
 			}
 			mw.ID = i.Key.ResourceID
@@ -265,7 +301,10 @@ func (c *Client) read(ctx context.Context, key entryKey) (*snapshot, error) {
 	if err == nil {
 		err = c.list(ctx, business+"/virtual-models", func(i item) error {
 			var vm virtualModel
-			if err := json.Unmarshal(i.Representation, &vm); err != nil || i.Key.ResourceID == "" {
+			if err := decode(i.Representation, &vm, "name", "graph"); err != nil {
+				return err
+			}
+			if i.Key.ResourceID == "" {
 				return errMalformed
 			}
 			vm.ID = i.Key.ResourceID
@@ -285,11 +324,10 @@ func (c *Client) tenant(ctx context.Context, tenantID string) (string, error) {
 	if c.tenantSlug == "" {
 		return tenantID, nil
 	}
-	c.mu.Lock()
-	known := c.tenantID
-	c.mu.Unlock()
-	if known != "" {
-		return known, nil
+	c.tenantMu.Lock()
+	defer c.tenantMu.Unlock()
+	if c.tenantID != "" {
+		return c.tenantID, nil
 	}
 	var tenants collection[identified]
 	if err := c.get(ctx, "/v1/xolo/tenants?slug="+url.QueryEscape(c.tenantSlug), &tenants); err != nil {
@@ -298,10 +336,8 @@ func (c *Client) tenant(ctx context.Context, tenantID string) (string, error) {
 	if len(tenants.Items) != 1 || tenants.Items[0].ID == "" {
 		return "", fmt.Errorf("%w: tenant not provisioned at the gateway", domain.ErrProfileUnavailable)
 	}
-	c.mu.Lock()
 	c.tenantID = tenants.Items[0].ID
-	c.mu.Unlock()
-	return tenants.Items[0].ID, nil
+	return c.tenantID, nil
 }
 
 var errMalformed = fmt.Errorf("%w: malformed configuration", domain.ErrProfileUnavailable)
@@ -327,7 +363,10 @@ func (c *Client) pages(ctx context.Context, path string, visit func(item) error)
 		if err := c.get(ctx, path+"?"+query.Encode(), &p); err != nil {
 			return err
 		}
-		for _, i := range p.Items {
+		if p.Items == nil {
+			return errMalformed
+		}
+		for _, i := range *p.Items {
 			if err := visit(i); err != nil {
 				return err
 			}

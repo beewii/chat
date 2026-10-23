@@ -69,15 +69,18 @@ type Composer struct {
 
 // pseudonymizations are the notices of the models the composer may send to,
 // each with whether it is the one selected. A notice names its model as the
-// model select does (OfferedLabel), so the one shown stays true without
-// JavaScript once the member picks another.
-func (c Composer) pseudonymizations() []pseudonymizationNotice {
+// model select does (labels, from OfferedLabels), so the one shown stays true
+// without JavaScript once the member picks another.
+func (c Composer) pseudonymizations(labels map[string]string) []pseudonymizationNotice {
+	if c.Profiles == nil {
+		return nil
+	}
 	type named struct{ id, name string }
 	models := []named{{c.Model, c.ModelLabel}}
 	if len(c.Models) > 0 {
 		models = models[:0]
 		for _, model := range c.Models {
-			models = append(models, named{model.ID, OfferedLabel(model.ID, c.Models)})
+			models = append(models, named{model.ID, labels[model.ID]})
 		}
 	}
 	var notices []pseudonymizationNotice

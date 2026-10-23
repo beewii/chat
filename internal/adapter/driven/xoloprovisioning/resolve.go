@@ -29,6 +29,24 @@ type graph struct {
 	Edges []edge `json:"edges"`
 }
 
+// UnmarshalJSON refuses a graph without its nodes or edges, which the API
+// always writes (an unconfigured pipeline has none): a missing key would read
+// as an unconfigured pipeline.
+func (g *graph) UnmarshalJSON(data []byte) error {
+	var fields struct {
+		Nodes *[]node `json:"nodes"`
+		Edges *[]edge `json:"edges"`
+	}
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return err
+	}
+	if fields.Nodes == nil || fields.Edges == nil {
+		return errMalformed
+	}
+	g.Nodes, g.Edges = *fields.Nodes, *fields.Edges
+	return nil
+}
+
 type node struct {
 	ID   string          `json:"id"`
 	Type string          `json:"type"`
