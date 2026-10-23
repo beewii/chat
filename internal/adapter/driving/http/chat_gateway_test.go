@@ -182,6 +182,8 @@ func TestChatUsageShowsTheMemberBudget(t *testing.T) {
 			"Aujourd&#39;hui", "1,00 €", "sur 1,00 €", "Limite atteinte : les nouvelles demandes sont refusées jusqu'au renouvellement.",
 			"1,50 €", "sur 5,00 €", "Reste 3,50 €", `aria-valuemax="5000000"`, `aria-valuenow="1500000"`,
 			"dépensés, sans limite personnelle", "Renouvelé le 1er janvier "+strconv.Itoa(time.Now().Year()+1),
+			`<span class="text-[13px] text-destructive-strong">Limite atteinte`,
+			"data-active:bg-selected data-active:font-medium", "bg-tint-slate-soft",
 		)
 	}
 	if seen := f.gateway.credentials(); len(seen) != 2 || seen[0] != "Bearer "+memberToken {

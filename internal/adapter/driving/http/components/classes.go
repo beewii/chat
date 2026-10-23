@@ -29,7 +29,7 @@ const (
 )
 
 // organizationLinkClass styles the links of the sidebar.
-const organizationLinkClass = "h-auto min-h-[38px] gap-2 rounded-[8px] px-2.5 py-0 text-[14px] leading-[1.45] font-normal text-foreground hover:bg-accent hover:text-foreground active:bg-accent active:text-foreground data-active:bg-accent data-active:font-semibold ring-0 " + focusOutline
+const organizationLinkClass = "h-auto min-h-[38px] gap-2 rounded-[8px] px-2.5 py-0 text-[14px] leading-[1.45] font-normal text-foreground hover:bg-sidebar-accent hover:text-foreground active:bg-pressed active:text-foreground data-active:bg-selected data-active:font-medium data-active:text-selected-foreground data-active:hover:bg-selected data-active:hover:text-selected-foreground ring-0 " + focusOutline
 
 // FocusOutline is the focus indicator of the design system, for the links the
 // pages style themselves.

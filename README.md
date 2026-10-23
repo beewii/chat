@@ -273,10 +273,13 @@ applies the stored light or dark theme before the first paint and
 follows a streamed reply. The htmx SSE extension is vendored with htmx.
 
 The theme has three layers: `assets/css/theme/palette.css` holds raw values
-(Tailwind blue and zinc by default), `assets/css/theme/tokens.css` maps them to
-semantic roles for light and dark, and `assets/css/globals.css` holds the
-application rules. Geist and Geist Mono (SIL Open Font License) are vendored
-under `assets/vendor/fonts`, since the CSP allows same-origin fonts only. Edit
+(the palette of the design system v2 by default), `assets/css/theme/tokens.css`
+maps them to semantic roles for light and dark (`primary` is the ink action,
+`brand` the blue of links, focus, selection and sending, with translucent
+`*-soft` and `*-border` veils and `*-strong` text per status), and
+`assets/css/globals.css` holds the application rules. Schibsted Grotesk and
+Geist Mono (SIL Open Font License) are vendored under `assets/vendor/fonts`,
+since the CSP allows same-origin fonts only. Edit
 `.templ` and the CSS sources, then use repository generation targets; do not
 edit generated templ, the bundle or compiled CSS.
 

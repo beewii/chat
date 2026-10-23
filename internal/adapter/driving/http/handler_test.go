@@ -308,12 +308,21 @@ func TestGlobalHealthAndAssetsIgnoreHostRouting(t *testing.T) {
 func TestAssetsServeSelfHostedFonts(t *testing.T) {
 	auth, tenancy := defaultFakes()
 	handler := newTestHandler(auth, tenancy, false)
-	rec := request(t, handler, http.MethodGet, "http://unknown.localhost/assets/vendor/fonts/geist-latin-wght-normal.woff2", nil)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("font status=%d", rec.Code)
-	}
-	if got := rec.Header().Get("Content-Type"); got != "font/woff2" {
-		t.Fatalf("font Content-Type=%q", got)
+	for _, font := range []string{
+		"schibsted-grotesk-latin-wght-normal.woff2",
+		"schibsted-grotesk-latin-ext-wght-normal.woff2",
+		"schibsted-grotesk-latin-wght-italic.woff2",
+		"schibsted-grotesk-latin-ext-wght-italic.woff2",
+		"geist-mono-latin-wght-normal.woff2",
+		"geist-mono-latin-ext-wght-normal.woff2",
+	} {
+		rec := request(t, handler, http.MethodGet, "http://unknown.localhost/assets/vendor/fonts/"+font, nil)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s status=%d", font, rec.Code)
+		}
+		if got := rec.Header().Get("Content-Type"); got != "font/woff2" {
+			t.Fatalf("%s Content-Type=%q", font, got)
+		}
 	}
 }
 
