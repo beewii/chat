@@ -139,10 +139,14 @@ it is not an authenticity signature. See [adoption](provisioning-adoption.md).
       rate limit tell it apart, keep the key with the other server secrets,
       rotate it with the CA's process, and remove the URI from
       `XOLO_PROVISIONNING_API_AUTHORIZED_URIS` once the chat no longer reads
-      model profiles. The reads carry no personal data: pipeline
-      configurations, team slugs and IDs; plugin secrets are never returned.
-      A pseudonymization block list may still name sensitive values: it stays
-      in the chat's memory, never in logs or pages.
+      model profiles. The reads carry pipeline configurations, team slugs
+      and IDs, and model names; plugin secrets are never returned. A
+      pseudonymization block list may still name sensitive values: it stays
+      in the chat's memory, never in logs or pages. In `delegated` mode the
+      chat also reads the personal models of each member who lists one,
+      keyed by tenant and member, and uses them for that member alone: a
+      member's personal pipelines, which may hold personal terms, never serve
+      another member.
 
 ## Chat conversations
 
@@ -157,6 +161,17 @@ it is not an authenticity signature. See [adoption](provisioning-adoption.md).
       goes with its message when it is deleted or purged. Xolo receives the
       text without the file name: names may themselves be personal data, so
       they are shown to the member only.
+- [ ] The pseudonymization preview runs in the chat process, with go-anon
+      models baked into the image: the message and its documents never leave
+      the chat for it. A held message keeps its pseudonymized texts until it is
+      sent or withdrawn, and its replacements, which hold the original values
+      detected (never a secret's), stay with the sent message as personal data
+      deleted with it. The preview never changes what Xolo receives: the
+      texts as typed and read, which Xolo pseudonymizes itself. Its notice
+      says the preview applies the gateway's configuration but may differ
+      from it, since the gateway passes a message through as typed when its
+      pseudonymizer fails. Logs carry the error of a failed preview, never the
+      text.
 - [ ] An office document is written, for the time of its reading only, to a
       temporary file with mode 0600, removed before the reading returns. An
       archive over 10,000 entries or 64 MiB once expanded is refused before it

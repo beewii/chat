@@ -628,6 +628,49 @@ func TestModelProfilesSettings(t *testing.T) {
 	}
 }
 
+func TestPseudonymizationSettings(t *testing.T) {
+	clearAuthEnvironment(t)
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.PseudonymizationEnabled || cfg.PseudonymizationModelsDir != ".models" || !slices.Equal(cfg.PseudonymizationLanguages, []string{"fr"}) || cfg.PseudonymizationPreview() {
+		t.Fatalf("pseudonymization defaults = %+v, want enabled, without a preview while model profiles are off", cfg)
+	}
+	t.Setenv(Prefix+"XOLO_API_TOKEN", "token")
+	t.Setenv(Prefix+"XOLO_BASE_URL", "http://localhost:3002/api/v1")
+	t.Setenv(Prefix+"XOLO_PROVISIONING_URL", "https://localhost:3003")
+	t.Setenv(Prefix+"XOLO_PROVISIONING_CERT_FILE", "/secrets/chat.crt")
+	t.Setenv(Prefix+"XOLO_PROVISIONING_KEY_FILE", "/secrets/chat.key")
+	t.Setenv(Prefix+"XOLO_PROVISIONING_CA_FILE", "/secrets/xolo-ca.crt")
+	t.Setenv(Prefix+"PSEUDONYMIZATION_LANGUAGES", "fr,en,es")
+	t.Setenv(Prefix+"PSEUDONYMIZATION_MODELS_DIR", "/usr/share/chat/models")
+	if cfg, err := Load(); err != nil || !cfg.PseudonymizationPreview() || len(cfg.PseudonymizationLanguages) != 3 {
+		t.Fatalf("pseudonymization settings = %+v, %v", cfg, err)
+	}
+	t.Setenv(Prefix+"PSEUDONYMIZATION_ENABLED", "false")
+	if cfg, err := Load(); err != nil || cfg.PseudonymizationPreview() {
+		t.Fatalf("disabled pseudonymization = %+v, %v, want no preview", cfg, err)
+	}
+
+	for name, values := range map[string]map[string]string{
+		"enabled not a boolean": {"PSEUDONYMIZATION_ENABLED": "sometimes"},
+		"directory spaces":      {"PSEUDONYMIZATION_MODELS_DIR": " .models"},
+		"unknown language":      {"PSEUDONYMIZATION_LANGUAGES": "fr,de"},
+		"repeated language":     {"PSEUDONYMIZATION_LANGUAGES": "fr,fr"},
+		"empty language":        {"PSEUDONYMIZATION_LANGUAGES": "fr,"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			for key, value := range values {
+				t.Setenv(Prefix+key, value)
+			}
+			if _, err := Load(); err == nil {
+				t.Fatal("invalid pseudonymization setting accepted")
+			}
+		})
+	}
+}
+
 func TestGatewayDelegatedMode(t *testing.T) {
 	clearAuthEnvironment(t)
 	t.Setenv(Prefix+"DEPLOYMENT_MODE", "managed")

@@ -119,8 +119,10 @@ type pseudonymizationNotice struct {
 // MessageView is how a message renders in its conversation.
 type MessageView struct {
 	ModelLabel string
-	// ReplyPath is the path of the reply's routes.
-	ReplyPath string
+	// ReplyPath is the path of the reply's routes; MessagePath that of a
+	// held message's.
+	ReplyPath   string
+	MessagePath string
 	// Latest marks the last message, whose reply can be regenerated.
 	Latest bool
 }

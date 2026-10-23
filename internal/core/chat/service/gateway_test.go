@@ -92,7 +92,7 @@ func TestDelegatedModeReachesTheBoundEndpointWithTheMemberToken(t *testing.T) {
 	service := delegatedService(t, gateways, catalog, completer, nil, &logs)
 	want := domain.GatewayAccess{BaseURL: activeGateway.Endpoint, Token: "member-token for xolo"}
 
-	if _, err := service.ModelChoice(context.Background(), "tenant", "member-token"); err != nil {
+	if _, err := service.ModelChoice(context.Background(), owner, "member-token"); err != nil {
 		t.Fatal(err)
 	}
 	if catalog.access != want {
@@ -131,7 +131,7 @@ func TestDelegatedModeFailures(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			service := delegatedService(t, &fakeGateways{gateway: tt.gateway, err: tt.err}, &recordingCatalog{}, &fakeCompleter{}, nil, &bytes.Buffer{})
-			_, err := service.ModelChoice(context.Background(), "tenant", tt.token)
+			_, err := service.ModelChoice(context.Background(), owner, tt.token)
 			if (tt.want == nil && err == nil) || (tt.want != nil && !errors.Is(err, tt.want)) {
 				t.Fatalf("ModelChoice() error = %v, want %v", err, tt.want)
 			}

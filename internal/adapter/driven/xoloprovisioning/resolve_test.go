@@ -56,6 +56,11 @@ func TestProfileResolvesTheGatewayChain(t *testing.T) {
 			"inner":  {ID: "vm-inner", Name: "inner", Graph: pipeline(`{"proxyName":"acme/gpt"}`, "pseudonymizer")},
 			"loop":   {ID: "vm-loop", Name: "loop", Graph: pipeline(`{"proxyName":"loop"}`, "looped")},
 		},
+		llmModels: map[string]llmModel{
+			"gpt":     {ID: "llm-1", Kind: completion},
+			"mistral": {ID: "llm-2", Kind: completion},
+			"judge":   {ID: "llm-3", Kind: "decision"},
+		},
 	}
 	organization := []string{"a:guard", "b:pseudonymizer", "late:audit"}
 	tests := []struct {
@@ -63,12 +68,16 @@ func TestProfileResolvesTheGatewayChain(t *testing.T) {
 		want        []string
 		exact       bool
 	}{
-		{"an LLM model gets the organization middlewares and those targeting LLM models", "gpt", append(slices.Clone(organization), "llm:llm"), false},
+		{"an LLM model gets the organization middlewares and those targeting it", "gpt", append(slices.Clone(organization), "llm:llm"), true},
+		{"an LLM model no middleware targets gets the organization middlewares", "mistral", organization, true},
+		{"a model of another kind gets no middleware", "judge", nil, true},
+		{"a model the snapshot does not know is not exact", "gone", nil, false},
 		{"a virtual model adds its targeted middlewares, then its pipeline and the one it names", "router", append(slices.Clone(organization), "router:routed", "router:outer", "inner:pseudonymizer"), true},
 		{"a team model adds the team middlewares after the organization's", "legal/router", append(slices.Clone(organization), "router:routed", "legal:legal", "router:outer", "inner:pseudonymizer"), true},
-		{"a segment that names no team belongs to the model name", "unknown/router", append(slices.Clone(organization), "llm:llm"), false},
+		{"a segment that names no team belongs to the model name", "unknown/router", nil, false},
 		{"a cycle of virtual models is not exact", "loop", append(slices.Clone(organization), "loop:looped"), false},
-		{"an LLM model of a team gets the team middlewares, those targeting LLM models included", "sales/gpt", append(slices.Clone(organization), "llm:llm", "sales:sales", "sales-llm:sales-llm"), false},
+		{"an LLM model of a team gets the team middlewares, those targeting it included", "sales/gpt", append(slices.Clone(organization), "llm:llm", "sales:sales", "sales-llm:sales-llm"), true},
+		{"another LLM model of a team gets no middleware targeting the first", "sales/mistral", append(slices.Clone(organization), "sales:sales"), true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -147,6 +156,7 @@ func TestProfileIgnoresTheLLMMiddlewaresOfOtherTeams(t *testing.T) {
 			{ID: "mw-all", Name: "compliance", Enabled: true, AppliesToAll: true, Graph: pipeline(passthrough, domain.PluginPseudonymizer)},
 			{ID: "mw-sales-llm", Name: "sales-llm", Enabled: true, Targets: []target{{Kind: "llm", ID: "llm-1"}}, Graph: pipeline(passthrough, "sales-llm")},
 		},
+		llmModels: map[string]llmModel{"gpt": {ID: "llm-1", Kind: completion}},
 	}
 	for _, model := range []string{"gpt", "legal/gpt"} {
 		profile := s.profile(model)
@@ -223,11 +233,56 @@ func TestProfileReadsNoModelDataInAMiddleware(t *testing.T) {
 			{ID: "mw-unknown", Name: "c", Enabled: true, Targets: []target{{Kind: "team", ID: "vm"}}, Graph: pipeline(passthrough, "unknown")},
 		},
 		virtualModels: map[string]virtualModel{"vm": {ID: "vm", Name: "vm", Graph: pipeline(`{"proxyName":"acme/gpt"}`)}},
+		llmModels:     map[string]llmModel{"gpt": {ID: "llm-1", Kind: completion}},
 	}
 	for _, model := range []string{"vm", "gpt"} {
 		profile := s.profile(model)
 		if got := plugins(profile); !slices.Equal(got, []string{"a:audit", "b:pseudonymizer"}) || !profile.Exact {
 			t.Errorf("profile(%q) = %v, exact %v, want both middlewares exactly, without the unknown kind", model, got, profile.Exact)
+		}
+	}
+}
+
+func TestPersonalProfileFollowsTheMembersModels(t *testing.T) {
+	// No middleware wraps a personal model. Its pipeline names the member's
+	// personal models, and organization models it can tell apart only when
+	// their organization has no virtual model of that name.
+	acme := &snapshot{slug: "acme", virtualModels: map[string]virtualModel{"router": {ID: "vm-router", Name: "router"}}}
+	organization := func(slug string) *snapshot {
+		if slug == "acme" {
+			return acme
+		}
+		return nil
+	}
+	s := &snapshot{slug: personalOrg, personal: true, virtualModels: map[string]virtualModel{
+		"mine":      {ID: "p-mine", Name: "mine", Graph: pipeline(`{"proxyName":"~/inner"}`, "outer")},
+		"inner":     {ID: "p-inner", Name: "inner", Graph: pipeline(`{"proxyName":"acme/gpt"}`, domain.PluginPseudonymizer)},
+		"routed":    {ID: "p-routed", Name: "routed", Graph: pipeline(`{"proxyName":"acme/router"}`, domain.PluginPseudonymizer)},
+		"elsewhere": {ID: "p-elsewhere", Name: "elsewhere", Graph: pipeline(`{"proxyName":"other/gpt"}`)},
+		"bare":      {ID: "p-bare", Name: "bare", Graph: pipeline(`{"proxyName":"gpt"}`)},
+		"missing":   {ID: "p-missing", Name: "missing", Graph: pipeline(`{"proxyName":"~/gone"}`)},
+	}}
+	tests := []struct {
+		model string
+		want  []string
+		exact bool
+	}{
+		{"mine", []string{"mine:outer", "inner:pseudonymizer"}, true},
+		{"routed", []string{"routed:pseudonymizer"}, false},
+		{"elsewhere", nil, false},
+		{"bare", nil, false},
+		{"missing", nil, false},
+		{"gone", nil, false},
+	}
+	for _, tt := range tests {
+		profile := s.personalProfile(tt.model, organization)
+		if got := plugins(profile); !slices.Equal(got, tt.want) || profile.Exact != tt.exact {
+			t.Errorf("personalProfile(%q) = %v, exact %v, want %v, exact %v", tt.model, got, profile.Exact, tt.want, tt.exact)
+		}
+		for _, step := range profile.Steps {
+			if step.Origin != domain.OriginPersonalModel {
+				t.Errorf("personalProfile(%q) step %+v, want a personal model's", tt.model, step)
+			}
 		}
 	}
 }

@@ -18,6 +18,7 @@ import (
 	githubadapter "github.com/beewii/chat/internal/adapter/driven/github"
 	"github.com/beewii/chat/internal/adapter/driven/oidc"
 	"github.com/beewii/chat/internal/adapter/driven/persistence"
+	"github.com/beewii/chat/internal/adapter/driven/pseudonymizer"
 	"github.com/beewii/chat/internal/adapter/driven/xolo"
 	"github.com/beewii/chat/internal/adapter/driven/xoloprovisioning"
 	httpadapter "github.com/beewii/chat/internal/adapter/driving/http"
@@ -122,6 +123,13 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger, build Bu
 				tenantSlug = ""
 			}
 			chatOptions.Profiles = xoloprovisioning.New(cfg.XoloProvisioningURL, client, cfg.XoloProfileTTL, tenantSlug)
+		}
+		if cfg.PseudonymizationPreview() {
+			engine, err := pseudonymizer.Open(ctx, cfg.PseudonymizationModelsDir, cfg.PseudonymizationLanguages)
+			if err != nil {
+				return err
+			}
+			chatOptions.Pseudonymizer = engine
 		}
 		chat := chatservice.New(gateway, gateway, persistence.NewChatStore(publicPool), chatOptions)
 		// Replies generate in the background; once the servers stopped, the

@@ -113,6 +113,8 @@ templ conversationMain(state conversationState) {
 		<div class="min-h-0 flex-1 overflow-y-auto">
 			@appcomponents.Thread(state.Messages, label, func(id int64) string {
 				return replyPath(state.Organization.Slug, state.Conversation.ID, id)
+			}, func(id int64) string {
+				return messagePath(state.Organization.Slug, state.Conversation.ID, id)
 			})
 		</div>
 		@appcomponents.ChatComposer(state.composer())

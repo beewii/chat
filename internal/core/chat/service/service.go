@@ -67,6 +67,11 @@ type Options struct {
 	// Profiles reads what the gateway applies to each model; nil reads
 	// nothing.
 	Profiles driven.ModelProfiles
+	// Pseudonymizer previews what the gateway's pseudonymizer replaces in a
+	// message before it is sent, with the configuration of the message's
+	// model, which Profiles reads; nil, or no Profiles, sends every message
+	// at once.
+	Pseudonymizer driven.Pseudonymizer
 }
 
 type Service struct {
@@ -182,19 +187,19 @@ func (s *Service) access(ctx context.Context, tenantID, gatewayToken string) (do
 	return domain.GatewayAccess{BaseURL: gateway.Endpoint, Token: token}, nil
 }
 
-// ModelChoice lists the models of the gateway of tenantID, reached with the
-// member's gatewayToken in delegated mode, and preselects the configured
-// default when it is available, otherwise the first listed model. It adds
-// the profile of each model it can read.
-func (s *Service) ModelChoice(ctx context.Context, tenantID, gatewayToken string) (domain.ModelChoice, error) {
-	models, err := s.listModels(ctx, tenantID, gatewayToken)
+// ModelChoice lists the models of the gateway of the owner's tenant, reached
+// with the member's gatewayToken in delegated mode, and preselects the
+// configured default when it is available, otherwise the first listed model.
+// It adds the profile of each model it can read for the owner.
+func (s *Service) ModelChoice(ctx context.Context, owner domain.Owner, gatewayToken string) (domain.ModelChoice, error) {
+	models, err := s.listModels(ctx, owner.TenantID, gatewayToken)
 	if err != nil {
 		return domain.ModelChoice{}, fmt.Errorf("list chat models: %w", err)
 	}
 	if len(models) == 0 {
 		return domain.ModelChoice{}, domain.ErrNoModels
 	}
-	choice := domain.ModelChoice{Models: models, Selected: models[0].ID, Profiles: s.profiles(ctx, tenantID, models)}
+	choice := domain.ModelChoice{Models: models, Selected: models[0].ID, Profiles: s.profiles(ctx, owner, models)}
 	if offers(models, s.options.DefaultModel) {
 		choice.Selected = s.options.DefaultModel
 	}
@@ -216,7 +221,7 @@ func (s *Service) Models(ctx context.Context, tenantID, gatewayToken string) ([]
 // profile cannot be read within profileBudget has none, and only the first
 // failure is logged, so an unreachable configuration never fails or holds up
 // the model list.
-func (s *Service) profiles(ctx context.Context, tenantID string, models []domain.Model) map[string]domain.ModelProfile {
+func (s *Service) profiles(ctx context.Context, owner domain.Owner, models []domain.Model) map[string]domain.ModelProfile {
 	if s.options.Profiles == nil {
 		return nil
 	}
@@ -225,12 +230,17 @@ func (s *Service) profiles(ctx context.Context, tenantID string, models []domain
 	profiles := make(map[string]domain.ModelProfile, len(models))
 	var failure error
 	for _, model := range models {
-		profile, err := s.options.Profiles.ModelProfile(ctx, tenantID, model.ID)
+		profile, err := s.options.Profiles.ModelProfile(ctx, owner, model.ID)
 		if err != nil {
 			if failure == nil {
 				failure = err
 			}
 			continue
+		}
+		// The gateway passes a request through as typed when it cannot use a
+		// pseudonymizer's configuration.
+		if len(s.usable(profile.StepsOf(domain.PluginPseudonymizer))) < len(profile.StepsOf(domain.PluginPseudonymizer)) {
+			profile.Exact = false
 		}
 		profiles[model.ID] = profile
 	}
@@ -334,7 +344,8 @@ func (s *Service) Conversation(ctx context.Context, owner domain.Owner, conversa
 
 // StartConversation stores the first message, with a model the gateway
 // offers, and a pending reply, which it returns while the reply generates
-// with the member's gatewayToken.
+// with the member's gatewayToken. A message whose preview replaces a value is
+// held for review instead, and returned with StatusReview.
 func (s *Service) StartConversation(ctx context.Context, owner domain.Owner, gatewayToken, model, content string, uploads []domain.Upload) (domain.Conversation, domain.Message, error) {
 	content, err := domain.NormalizeMessage(content, s.options.MaxMessageBytes)
 	if err != nil {
@@ -351,16 +362,24 @@ func (s *Service) StartConversation(ctx context.Context, owner domain.Owner, gat
 	if !offers(models, model) {
 		return domain.Conversation{}, domain.Message{}, domain.ErrUnknownModel
 	}
-	if err := s.reserve(owner); err != nil {
-		return domain.Conversation{}, domain.Message{}, err
+	message := s.prepare(ctx, owner, model, nil, content, documents)
+	if !message.Held {
+		if err := s.reserve(owner); err != nil {
+			return domain.Conversation{}, domain.Message{}, err
+		}
 	}
-	conversation, reply, err := s.store.CreateConversation(ctx, owner, domain.NewConversation{Title: domain.TitleFrom(content), Model: model}, content, documents)
+	conversation, stored, err := s.store.CreateConversation(ctx, owner, domain.NewConversation{Title: domain.TitleFrom(content), Model: model}, message)
 	if err != nil {
-		s.release(owner)
+		if !message.Held {
+			s.release(owner)
+		}
 		return domain.Conversation{}, domain.Message{}, fmt.Errorf("create conversation: %w", err)
 	}
-	s.start(owner, gatewayToken, conversation.ID, reply.ID, true)
-	return conversation, reply, nil
+	if message.Held {
+		return conversation, stored, nil
+	}
+	s.start(owner, gatewayToken, conversation.ID, stored.ID, true)
+	return conversation, stored, nil
 }
 
 // extract reads the text of each upload before anything is stored, so a
@@ -395,8 +414,10 @@ func (s *Service) extract(ctx context.Context, uploads []domain.Upload) ([]domai
 }
 
 // SendMessage stores a member message and a pending reply, which it returns
-// while the reply generates with the member's gatewayToken. It is refused
-// while the previous reply is pending.
+// while the reply generates with the member's gatewayToken. A message whose
+// preview replaces a value is held for review instead and returned with
+// StatusReview, as StartConversation does. It is refused while the previous
+// reply is pending or a message is held.
 func (s *Service) SendMessage(ctx context.Context, owner domain.Owner, gatewayToken, conversationID, content string, uploads []domain.Upload) (domain.Message, error) {
 	content, err := domain.NormalizeMessage(content, s.options.MaxMessageBytes)
 	if err != nil {
@@ -406,16 +427,142 @@ func (s *Service) SendMessage(ctx context.Context, owner domain.Owner, gatewayTo
 	if err != nil {
 		return domain.Message{}, err
 	}
+	message := domain.MemberMessage{Content: content, Documents: documents}
+	if s.previews() {
+		// The preview needs the conversation's model and the history the
+		// gateway detects the language on.
+		conversation, history, err := s.store.Conversation(ctx, owner, conversationID)
+		if err != nil {
+			return domain.Message{}, fmt.Errorf("read conversation: %w", err)
+		}
+		message = s.prepare(ctx, owner, conversation.Model, history, content, documents)
+	}
+	if !message.Held {
+		if err := s.reserve(owner); err != nil {
+			return domain.Message{}, err
+		}
+	}
+	stored, err := s.store.SubmitMessage(ctx, owner, conversationID, message)
+	if err != nil {
+		if !message.Held {
+			s.release(owner)
+		}
+		return domain.Message{}, fmt.Errorf("submit message: %w", err)
+	}
+	if message.Held {
+		return stored, nil
+	}
+	s.start(owner, gatewayToken, conversationID, stored.ID, true)
+	return stored, nil
+}
+
+// previews reports whether messages are previewed before they are sent.
+func (s *Service) previews() bool {
+	return s.options.Pseudonymizer != nil && s.options.Profiles != nil
+}
+
+// usable keeps the pseudonymizer steps whose configuration the gateway can
+// use.
+func (s *Service) usable(steps []domain.PluginStep) []domain.PluginStep {
+	if s.options.Pseudonymizer == nil {
+		return steps
+	}
+	return slices.DeleteFunc(slices.Clone(steps), func(step domain.PluginStep) bool {
+		return s.options.Pseudonymizer.Check(step.Config) != nil
+	})
+}
+
+// prepare previews the pseudonymization the gateway applies to the message
+// for model, with the configuration of its pseudonymizer steps: the content,
+// then each document, on one session, so a value keeps its pseudonym across
+// them. The texts stay as typed and read; the message is held with its
+// previews only when they replace a value. A model without a usable
+// pseudonymizer step, an unreadable profile or an engine error sends the
+// message without a preview, and only the error is logged.
+func (s *Service) prepare(ctx context.Context, owner domain.Owner, model string, history []domain.Message, content string, documents []domain.Document) domain.MemberMessage {
+	message := domain.MemberMessage{Content: content, Documents: documents}
+	if !s.previews() {
+		return message
+	}
+	profileCtx, cancel := context.WithTimeout(ctx, profileBudget)
+	profile, err := s.options.Profiles.ModelProfile(profileCtx, owner, model)
+	cancel()
+	if err != nil {
+		s.options.Logger.WarnContext(ctx, "chat model profile unavailable; sending without preview", "model", model, "error", err)
+		return message
+	}
+	steps := s.usable(profile.StepsOf(domain.PluginPseudonymizer))
+	if len(steps) == 0 {
+		return message
+	}
+	turns := domain.History(append(slices.Clone(history), domain.Message{Role: domain.RoleUser, Status: domain.StatusComplete, Content: content, Documents: documents}))
+	sample := domain.DetectionSample(turns)
+
+	result, err := s.options.Pseudonymizer.Pseudonymize(ctx, steps, sample, nil, content)
+	if err != nil {
+		s.options.Logger.WarnContext(ctx, "chat message pseudonymization preview failed; sending without preview", "model", model, "error", err)
+		return message
+	}
+	previewed := domain.MemberMessage{Content: content, Replacements: result.Replacements, Documents: make([]domain.Document, len(documents))}
+	if result.Text != content {
+		previewed.Preview = result.Text
+	}
+	session := result.Session
+	for i, document := range documents {
+		result, err := s.options.Pseudonymizer.Pseudonymize(ctx, steps, sample, session, document.Text)
+		if err != nil {
+			s.options.Logger.WarnContext(ctx, "chat document pseudonymization preview failed; sending without preview", "model", model, "error", err)
+			return message
+		}
+		if result.Text != document.Text {
+			document.Preview = result.Text
+		}
+		session = result.Session
+		previewed.Documents[i] = document
+		previewed.Replacements = mergeReplacements(previewed.Replacements, result.Replacements)
+	}
+	if len(previewed.Replacements) == 0 {
+		return message
+	}
+	previewed.Held = true
+	return previewed
+}
+
+// mergeReplacements appends the replacements whose pseudonym is new, keeping
+// the order of first appearance.
+func mergeReplacements(replacements, more []domain.Replacement) []domain.Replacement {
+	for _, replacement := range more {
+		if !slices.ContainsFunc(replacements, func(known domain.Replacement) bool { return known.Replacement == replacement.Replacement }) {
+			replacements = append(replacements, replacement)
+		}
+	}
+	return replacements
+}
+
+// ConfirmMessage sends a held message as typed and returns its pending
+// reply, which generates with the member's gatewayToken. It fails with
+// domain.ErrNoReview when the message is no longer held.
+func (s *Service) ConfirmMessage(ctx context.Context, owner domain.Owner, gatewayToken, conversationID string, messageID int64) (domain.Message, error) {
 	if err := s.reserve(owner); err != nil {
 		return domain.Message{}, err
 	}
-	reply, err := s.store.SubmitMessage(ctx, owner, conversationID, content, documents)
+	reply, err := s.store.ConfirmMessage(ctx, owner, conversationID, messageID)
 	if err != nil {
 		s.release(owner)
-		return domain.Message{}, fmt.Errorf("submit message: %w", err)
+		return domain.Message{}, fmt.Errorf("confirm message: %w", err)
 	}
 	s.start(owner, gatewayToken, conversationID, reply.ID, true)
 	return reply, nil
+}
+
+// WithdrawMessage gives a held message back to edit, without sending it. It
+// fails with domain.ErrNoReview when the message is no longer held.
+func (s *Service) WithdrawMessage(ctx context.Context, owner domain.Owner, conversationID string, messageID int64) (domain.Draft, error) {
+	draft, err := s.store.WithdrawMessage(ctx, owner, conversationID, messageID)
+	if err != nil {
+		return domain.Draft{}, fmt.Errorf("withdraw message: %w", err)
+	}
+	return draft, nil
 }
 
 // RegenerateReply replaces the latest finished reply with a new one, which

@@ -140,6 +140,13 @@ type Config struct {
 	// together; MaxDocumentTextBytes bounds the text read from one of them.
 	MaxAttachmentBytes   int64 `env:"MAX_ATTACHMENT_BYTES" envDefault:"10485760"`
 	MaxDocumentTextBytes int   `env:"MAX_DOCUMENT_TEXT_BYTES" envDefault:"131072"`
+	// PseudonymizationEnabled previews what the gateway's pseudonymizer
+	// replaces in a message before it is sent, with the go-anon models of
+	// PseudonymizationLanguages kept in PseudonymizationModelsDir. It needs
+	// the model profiles, which carry the pseudonymizer's configuration.
+	PseudonymizationEnabled   bool     `env:"PSEUDONYMIZATION_ENABLED" envDefault:"true"`
+	PseudonymizationModelsDir string   `env:"PSEUDONYMIZATION_MODELS_DIR" envDefault:".models"`
+	PseudonymizationLanguages []string `env:"PSEUDONYMIZATION_LANGUAGES" envDefault:"fr"`
 }
 
 const (
@@ -161,6 +168,13 @@ func (c Config) GatewayDelegated() bool { return c.XoloAuth == XoloAuthDelegated
 // ModelProfilesEnabled reports whether the chat reads what the gateway
 // applies to each model from Xolo's provisioning API.
 func (c Config) ModelProfilesEnabled() bool { return c.XoloProvisioningURL != "" }
+
+// PseudonymizationPreview reports whether messages are previewed before they
+// are sent: enabled, and with the model profiles that carry the gateway's
+// configuration.
+func (c Config) PseudonymizationPreview() bool {
+	return c.PseudonymizationEnabled && c.ModelProfilesEnabled()
+}
 
 // AuthRedirectURL is derived from BaseURL rather than configured, so the
 // redirect URI registered at the provider can never drift from the public URL
@@ -521,6 +535,7 @@ func (c Config) validateChat() []error {
 		errs = append(errs, errors.New("chat gateway response header timeout must be between one second and five minutes"))
 	}
 	errs = append(errs, c.validateModelProfiles()...)
+	errs = append(errs, c.validatePseudonymization()...)
 	if c.MaxMessageBytes < 1024 || c.MaxMessageBytes > 65536 {
 		errs = append(errs, errors.New("max message bytes must be between 1024 and 65536"))
 	}
@@ -568,6 +583,31 @@ func (c Config) validateModelProfiles() []error {
 }
 
 var xoloTenantPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
+
+// pseudonymizationLanguages are the languages go-anon publishes models for.
+var pseudonymizationLanguages = []string{"fr", "en", "es"}
+
+// validatePseudonymization checks the models directory, a path, and the
+// languages, one to three distinct ones among those go-anon publishes.
+func (c Config) validatePseudonymization() []error {
+	var errs []error
+	dir := c.PseudonymizationModelsDir
+	if strings.TrimSpace(dir) == "" || strings.TrimSpace(dir) != dir || strings.ContainsAny(dir, "\r\n\x00") {
+		errs = append(errs, errors.New("pseudonymization models directory must be a valid path"))
+	}
+	seen := map[string]bool{}
+	for _, language := range c.PseudonymizationLanguages {
+		if !slices.Contains(pseudonymizationLanguages, language) || seen[language] {
+			errs = append(errs, errors.New("pseudonymization languages must be distinct among fr, en and es"))
+			break
+		}
+		seen[language] = true
+	}
+	if len(c.PseudonymizationLanguages) == 0 {
+		errs = append(errs, errors.New("pseudonymization languages must name at least one of fr, en and es"))
+	}
+	return errs
+}
 
 // xoloServicePattern matches an App Covenant application ID.
 var xoloServicePattern = regexp.MustCompile(`^[a-z][a-z0-9]{0,15}$`)

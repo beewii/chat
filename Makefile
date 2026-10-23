@@ -18,12 +18,13 @@ LDFLAGS := -s -w \
 	-X main.commit=$(COMMIT) \
 	-X main.date=$(BUILD_DATE)
 
-.PHONY: setup tools dev up down roles run-with-env generate assets fmt vet lint architecture vuln test test-integration test-contract build build-server docker-build verify
+.PHONY: setup tools models dev up down roles run-with-env generate assets fmt vet lint architecture vuln test test-integration test-contract build build-server docker-build verify
 
 setup: .env
 	$(GO) mod download
 	$(MAKE) tools
 	npm ci
+	$(MAKE) models
 
 tools: $(GO_TOOLS)
 
@@ -49,6 +50,12 @@ $(GOVULNCHECK): go.mod go.sum Makefile
 
 .env:
 	cp .env.dist .env
+
+# Downloads and verifies the go-anon pseudonymization models of
+# CHAT_PSEUDONYMIZATION_LANGUAGES into CHAT_PSEUDONYMIZATION_MODELS_DIR; files
+# already present are kept.
+models: .env
+	$(MAKE) run-with-env CMD="go run ./cmd/chat pseudonymization fetch"
 
 dev: $(MODD)
 	$(MAKE) assets

@@ -80,26 +80,41 @@ type virtualModel struct {
 	Graph graph  `json:"graph"`
 }
 
-// snapshot is the configuration of one organization of the gateway, read at
-// once so that every model of the organization resolves from the same state.
+// llmModel is an enabled model of a provider of the organization.
+type llmModel struct {
+	ID   string
+	Kind string
+}
+
+// completion is the kind of model middlewares serve, the only one so far.
+const completion = "completion"
+
+// snapshot is the configuration of one organization of the gateway, or the
+// personal models of one member, read at once so that every model resolves
+// from the same state.
 type snapshot struct {
 	slug string
+	// personal marks the personal models of a member, whose slug is "~".
+	personal bool
 	// teams maps a team slug to its ID; teamMiddlewares a team ID to the
 	// middlewares attached to it.
 	teams           map[string]string
 	teamMiddlewares map[string][]string
 	middlewares     []middleware
-	virtualModels   map[string]virtualModel
+	// virtualModels and llmModels are keyed by name: the name of a virtual
+	// or personal model, the proxy name of an enabled LLM model.
+	virtualModels map[string]virtualModel
+	llmModels     map[string]llmModel
 }
 
 // profile resolves what the gateway applies to the model named rest in the
 // organization, after its "<org>/" prefix, the way
-// xolo/internal/adapter/proxy/plugin_hook_adapter.go does: the middlewares of
-// the organization, then those of the request's team, each by priority then
-// name, then the pipeline of the virtual model and of the virtual models it
-// names. A model that is no virtual model is an LLM model, whose ID the
-// provisioning API does not expose: a middleware targeting LLM models may
-// then apply or not, and the profile is not exact.
+// xolo/internal/adapter/proxy/plugin_hook_adapter.go does: the virtual model
+// of that name, otherwise the enabled LLM model of that proxy name; the
+// middlewares wrapping it, the organization's then those of the request's
+// team, each by priority then name; then the pipeline of the virtual model
+// and of the virtual models it names. A name the snapshot does not know, read
+// before the model existed, gives an inexact profile.
 func (s *snapshot) profile(rest string) domain.ModelProfile {
 	team, local := "", rest
 	if segment, name, found := strings.Cut(rest, "/"); found && segment != "" && name != "" {
@@ -107,9 +122,17 @@ func (s *snapshot) profile(rest string) domain.ModelProfile {
 			team, local = id, name
 		}
 	}
-	vm, virtual := s.virtualModels[local]
-	r := resolution{snapshot: s, exact: true}
-	for _, mw := range s.applicable(vm, virtual, team, &r.exact) {
+	ref, vm, known := s.target(local)
+	switch {
+	case !known:
+		return domain.ModelProfile{}
+	case ref.Kind == "":
+		// Middlewares serve completion models only, "applies to all"
+		// included, and an LLM model has no pipeline.
+		return domain.ModelProfile{Exact: true}
+	}
+	r := resolution{snapshot: s, exact: true, origin: domain.OriginVirtualModel}
+	for _, mw := range s.applicable(ref, team) {
 		// In a middleware, every model node wraps the requested model,
 		// whatever its data (ForcePassthrough in
 		// xolo/internal/adapter/proxy/plugin_hook_adapter.go), so its data is
@@ -119,31 +142,52 @@ func (s *snapshot) profile(rest string) domain.ModelProfile {
 			return domain.ModelProfile{Steps: r.steps, Exact: r.exact}
 		}
 	}
-	if virtual {
+	if ref.Kind == "virtual" {
 		r.virtual(vm, map[string]bool{}, 0)
 	}
 	return domain.ModelProfile{Steps: r.steps, Exact: r.exact}
 }
 
-// applicable returns the middlewares that wrap the model, in the order they
-// run. One that targets LLM models may wrap an LLM model of unknown ID, and
-// makes the profile inexact once it is known to run for the request's team.
-func (s *snapshot) applicable(vm virtualModel, virtual bool, team string, exact *bool) []middleware {
+// personalProfile resolves what the gateway applies to the member's personal
+// model name: no middleware wraps a personal model, so its own pipeline runs,
+// then the personal models it names. organization reads the snapshot of an
+// organization of the member's tenant, nil when it cannot.
+func (s *snapshot) personalProfile(name string, organization func(slug string) *snapshot) domain.ModelProfile {
+	vm, ok := s.virtualModels[name]
+	if !ok {
+		return domain.ModelProfile{}
+	}
+	r := resolution{snapshot: s, organization: organization, exact: true, origin: domain.OriginPersonalModel}
+	r.virtual(vm, map[string]bool{}, 0)
+	return domain.ModelProfile{Steps: r.steps, Exact: r.exact}
+}
+
+// target is the reference a middleware targets to wrap the model of local
+// name: a virtual model, or an enabled LLM model of the completion kind. An
+// LLM model of another kind is known but no middleware wraps it, and an
+// empty reference says so.
+func (s *snapshot) target(local string) (ref target, vm virtualModel, known bool) {
+	if vm, ok := s.virtualModels[local]; ok {
+		return target{Kind: "virtual", ID: vm.ID}, vm, true
+	}
+	llm, ok := s.llmModels[local]
+	switch {
+	case !ok:
+		return target{}, virtualModel{}, false
+	case llm.Kind != completion:
+		return target{}, virtualModel{}, true
+	}
+	return target{Kind: "llm", ID: llm.ID}, virtualModel{}, true
+}
+
+// applicable returns the middlewares that wrap the model ref designates, in
+// the order they run.
+func (s *snapshot) applicable(ref target, team string) []middleware {
 	var matching []middleware
-	uncertain := map[string]bool{}
 	for _, mw := range s.middlewares {
-		if !mw.Enabled || len(mw.Graph.Nodes) == 0 {
-			continue
-		}
-		switch {
-		case mw.AppliesToAll:
-		case virtual && slices.Contains(mw.Targets, target{Kind: "virtual", ID: vm.ID}):
-		case !virtual && slices.ContainsFunc(mw.Targets, func(t target) bool { return t.Kind == "llm" }):
-			uncertain[mw.ID] = true
-		default:
-			// The gateway matches a target by kind and ID: an LLM target never
-			// wraps a virtual model, nor does a kind it does not know, which
-			// its provisioning API refuses anyway.
+		// The gateway matches a target by kind and ID, so a kind it does not
+		// know, which its provisioning API refuses anyway, matches nothing.
+		if !mw.Enabled || len(mw.Graph.Nodes) == 0 || (!mw.AppliesToAll && !slices.Contains(mw.Targets, ref)) {
 			continue
 		}
 		matching = append(matching, mw)
@@ -167,11 +211,6 @@ func (s *snapshot) applicable(vm virtualModel, virtual bool, team string, exact 
 			organization = append(organization, mw)
 		case ofTeam[mw.ID]:
 			teamLevel = append(teamLevel, mw)
-		default:
-			continue
-		}
-		if uncertain[mw.ID] {
-			*exact = false
 		}
 	}
 	return append(organization, teamLevel...)
@@ -179,8 +218,14 @@ func (s *snapshot) applicable(vm virtualModel, virtual bool, team string, exact 
 
 type resolution struct {
 	snapshot *snapshot
-	steps    []domain.PluginStep
-	exact    bool
+	// organization reads an organization of the tenant, which a personal
+	// model's pipeline may name a model of; nil for an organization's.
+	organization func(slug string) *snapshot
+	// origin is that of the steps of the virtual or personal models the
+	// resolution follows.
+	origin domain.StepOrigin
+	steps  []domain.PluginStep
+	exact  bool
 }
 
 // virtual adds the steps of a virtual model's pipeline, then follows the
@@ -194,7 +239,7 @@ func (r *resolution) virtual(vm virtualModel, visited map[string]bool, depth int
 		return
 	}
 	visited[vm.ID] = true
-	terminal, ok := r.walk(vm.Graph, domain.OriginVirtualModel, vm.Name)
+	terminal, ok := r.walk(vm.Graph, r.origin, vm.Name)
 	if !ok || terminal.Type == nodeModelFallback {
 		return
 	}
@@ -215,7 +260,7 @@ func (r *resolution) virtual(vm virtualModel, visited map[string]bool, depth int
 		r.exact = false
 		return
 	}
-	next, virtual, known := r.snapshot.named(data.ProxyName)
+	next, virtual, known := r.named(data.ProxyName)
 	switch {
 	case !known:
 		r.exact = false
@@ -225,25 +270,41 @@ func (r *resolution) virtual(vm virtualModel, visited map[string]bool, depth int
 }
 
 // named resolves a model name a pipeline holds: a virtual model of the
-// organization, another model, or a name it cannot tell, such as a personal
-// model. The gateway refuses a pipeline naming a model qualified with a team
-// (ErrTeamQualifiedReference in xolo/internal/http/handler/api/teams.go and
-// the provisioning API), and a model node recurses only into the virtual
-// models of the request's organization (resolveByName in
-// xolo/internal/pipeline/model_executor.go): a name of another organization
-// is a plain model, whose pipeline never runs.
-func (s *snapshot) named(name string) (vm virtualModel, virtual, known bool) {
+// snapshot, another model, or a name it cannot tell. The gateway refuses a
+// pipeline naming a model qualified with a team (ErrTeamQualifiedReference in
+// xolo/internal/http/handler/api/teams.go and the provisioning API), and a
+// model node recurses only into the virtual models of the request's
+// organization (resolveByName in xolo/internal/pipeline/model_executor.go): a
+// name of another organization is a plain model, whose pipeline never runs.
+//
+// A personal model's pipeline resolves its personal names among the member's
+// models, and an organization's model in the organization of the request's
+// token, which the chat cannot tell: a name no virtual model of its
+// organization holds is a plain model whatever that organization, any other
+// is unknown. An organization's pipeline resolves a personal name among the
+// requesting member's models, which it does not read.
+func (r *resolution) named(name string) (vm virtualModel, virtual, known bool) {
+	s := r.snapshot
 	org, local, qualified := strings.Cut(name, "/")
 	switch {
-	case !qualified:
-		local = name
-	case org == personalOrg:
+	case qualified && org == s.slug:
+		vm, virtual = s.virtualModels[local]
+		// A personal name the member has no model of fails at the gateway.
+		return vm, virtual, virtual || !s.personal
+	case org == personalOrg, s.personal && !qualified:
 		return virtualModel{}, false, false
-	case org != s.slug:
-		return virtualModel{}, false, true
+	case s.personal:
+		if o := r.organization(org); o != nil {
+			if _, virtual := o.virtualModels[local]; !virtual {
+				return virtualModel{}, false, true
+			}
+		}
+		return virtualModel{}, false, false
+	case !qualified:
+		vm, virtual = s.virtualModels[name]
+		return vm, virtual, true
 	}
-	vm, virtual = s.virtualModels[local]
-	return vm, virtual, true
+	return virtualModel{}, false, true
 }
 
 // walk adds the plugin steps the engine runs before the first node resolving

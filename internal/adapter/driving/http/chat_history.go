@@ -150,6 +150,8 @@ func (h *handler) exportConversation(w http.ResponseWriter, r *http.Request) {
 	parts := []string{"# " + conversation.Title}
 	for _, message := range messages {
 		switch {
+		case message.Status == chatdomain.StatusReview:
+			// Not sent: it waits for the member's review.
 		case message.Role == chatdomain.RoleUser:
 			part := "**Vous :**\n\n" + message.Content
 			if len(message.Documents) > 0 {

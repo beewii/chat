@@ -1,0 +1,169 @@
+package httpadapter
+
+import (
+	"context"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"testing"
+
+	chatdomain "github.com/beewii/chat/internal/core/chat/domain"
+)
+
+// reviewPseudonymizer replaces "Jean" with a pseudonym.
+type reviewPseudonymizer struct{}
+
+const pseudonymOfJean = "⟦PERSON_1_a1b2c3⟧"
+
+func (reviewPseudonymizer) Pseudonymize(_ context.Context, _ []chatdomain.PluginStep, _ string, session []byte, text string) (chatdomain.Pseudonymized, error) {
+	result := chatdomain.Pseudonymized{Text: strings.ReplaceAll(text, "Jean", pseudonymOfJean), Session: session}
+	if result.Text != text {
+		result.Replacements = []chatdomain.Replacement{{Kind: chatdomain.ReplacementPerson, Original: "Jean", Replacement: pseudonymOfJean}}
+	}
+	return result, nil
+}
+
+func (reviewPseudonymizer) Check([]byte) error { return nil }
+
+func (x *fakeXolo) completions() int {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	return len(x.requests)
+}
+
+// newReviewFixture pseudonymizes the messages to acme/small.
+func newReviewFixture(t *testing.T) chatFixture {
+	t.Helper()
+	return newChatFixtureWithPreview(t, fakeProfiles{"acme/small": pseudonymizing, "acme/large": {Exact: true}}, reviewPseudonymizer{})
+}
+
+// hold starts a conversation whose first message is held and returns its
+// path.
+func (f chatFixture) hold(t *testing.T, message string) string {
+	t.Helper()
+	rec := f.post(t, "/o/main/chat", url.Values{"model": {"acme/small"}, "message": {message}})
+	return sentLocation(t, rec)
+}
+
+func (f chatFixture) heldMessage(t *testing.T, path string) chatdomain.Message {
+	t.Helper()
+	f.store.mu.Lock()
+	defer f.store.mu.Unlock()
+	for _, stored := range f.store.conversations {
+		if strings.HasSuffix(path, stored.conversation.ID) {
+			last := stored.messages[len(stored.messages)-1]
+			if last.Status != chatdomain.StatusReview {
+				t.Fatalf("last message of %s = %+v, want a held one", path, last)
+			}
+			return last
+		}
+	}
+	t.Fatalf("no conversation at %s", path)
+	return chatdomain.Message{}
+}
+
+func TestAHeldMessageIsReviewedBeforeItIsSent(t *testing.T) {
+	f := newReviewFixture(t)
+	path := f.hold(t, "Bonjour, je suis Jean")
+	held := f.heldMessage(t, path)
+	actions := path + "/messages/" + strconv.FormatInt(held.ID, 10)
+
+	full, fragment := pageBodies(t, f.handler, path)
+	for _, body := range []string{full, fragment} {
+		assertContains(t, body,
+			"Vérifiez votre message avant l'envoi",
+			"La passerelle est configurée pour remplacer 1 valeur personnelle de ce message",
+			"Tel que vous l'avez écrit", "Version pseudonymisée",
+			`<mark class="rounded-[4px] bg-warning-soft px-0.5 text-foreground" title="Personne">Jean</mark>`,
+			`title="Personne">`+pseudonymOfJean+`</mark>`,
+			`action="`+actions+`/confirm"`, `action="`+actions+`/edit"`,
+			"Votre message attend votre vérification : envoyez-le ou modifiez-le pour écrire.",
+		)
+		refuteContains(t, body, "Génération en cours", `sse-connect=`)
+	}
+	if !strings.Contains(full, "disabled") {
+		t.Error("the composer is not disabled while a message is held")
+	}
+	if f.xolo.completions() != 0 {
+		t.Fatal("a held message reached the gateway")
+	}
+
+	rec := f.post(t, path+"/messages", url.Values{"message": {"Autre chose"}})
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "Un message attend votre vérification.") || !strings.Contains(rec.Body.String(), ">Autre chose</textarea>") {
+		t.Errorf("send while held status=%d", rec.Code)
+	}
+
+	rec = f.post(t, actions+"/confirm", nil)
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != path {
+		t.Fatalf("confirm status=%d location=%q", rec.Code, rec.Header().Get("Location"))
+	}
+	f.settle(t, path)
+	if !strings.Contains(f.xolo.lastRequest(), "Bonjour, je suis Jean") || strings.Contains(f.xolo.lastRequest(), pseudonymOfJean) {
+		t.Errorf("the gateway received %q, want the message as typed", f.xolo.lastRequest())
+	}
+	body := pageRequest(t, f.handler, path, false).Body.String()
+	assertContains(t, body, "1 valeur détectée par l&#39;aperçu de pseudonymisation", "Bonjour, que puis-je faire ?")
+	refuteContains(t, body, "Vérifiez votre message avant", "attend votre vérification")
+
+	if rec := f.post(t, actions+"/confirm", nil); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != path {
+		t.Errorf("second confirm status=%d location=%q, want back to the conversation", rec.Code, rec.Header().Get("Location"))
+	}
+}
+
+func TestAHeldFirstMessageIsGivenBackWithItsModel(t *testing.T) {
+	f := newReviewFixture(t)
+	path := f.hold(t, "Je suis Jean")
+	held := f.heldMessage(t, path)
+
+	rec := f.post(t, path+"/messages/"+strconv.FormatInt(held.ID, 10)+"/edit", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("edit status=%d", rec.Code)
+	}
+	assertContains(t, rec.Body.String(), "Nouvelle conversation", ">Je suis Jean</textarea>", `value="acme/small" selected>Small</option>`)
+	if rec := pageRequest(t, f.handler, path, false); rec.Code != http.StatusNotFound {
+		t.Errorf("withdrawn conversation status=%d, want it gone", rec.Code)
+	}
+	if f.xolo.completions() != 0 {
+		t.Error("a withdrawn message reached the gateway")
+	}
+}
+
+func TestAHeldMessageIsGivenBackInItsConversation(t *testing.T) {
+	f := newReviewFixture(t)
+	path := f.start(t, "Bonjour")
+	rec := f.post(t, path+"/messages", url.Values{"message": {"Et Jean ?"}})
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("send status=%d", rec.Code)
+	}
+	held := f.heldMessage(t, path)
+
+	exported := pageRequest(t, f.handler, path+"/export", false).Body.String()
+	if strings.Contains(exported, "Et Jean ?") {
+		t.Error("the export holds the message waiting for its review")
+	}
+
+	rec = f.post(t, path+"/messages/"+strconv.FormatInt(held.ID, 10)+"/edit", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("edit status=%d", rec.Code)
+	}
+	body := rec.Body.String()
+	assertContains(t, body, ">Et Jean ?</textarea>", "Bonjour, que puis-je faire ?")
+	refuteContains(t, body, "Vérifiez votre message avant", "attend votre vérification")
+	if rec := f.post(t, path+"/messages/"+strconv.FormatInt(held.ID, 10)+"/edit", nil); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != path {
+		t.Errorf("second edit status=%d, want back to the conversation", rec.Code)
+	}
+}
+
+func TestReviewActionsRefuseAnUnknownMessage(t *testing.T) {
+	f := newReviewFixture(t)
+	path := f.hold(t, "Je suis Jean")
+	for _, action := range []string{"/messages/abc/confirm", "/messages/0/edit"} {
+		if rec := f.post(t, path+action, nil); rec.Code != http.StatusNotFound {
+			t.Errorf("%s status=%d, want not found", action, rec.Code)
+		}
+	}
+	if rec := f.post(t, "/o/main/chat/00000000-0000-0000-0000-000000000099/messages/1/confirm", nil); rec.Code != http.StatusNotFound {
+		t.Errorf("confirm in another conversation status=%d, want not found", rec.Code)
+	}
+}

@@ -15,7 +15,7 @@ import (
 // others.
 type fakeProfiles map[string]chatdomain.ModelProfile
 
-func (p fakeProfiles) ModelProfile(_ context.Context, _, model string) (chatdomain.ModelProfile, error) {
+func (p fakeProfiles) ModelProfile(_ context.Context, _ chatdomain.Owner, model string) (chatdomain.ModelProfile, error) {
 	profile, ok := p[model]
 	if !ok {
 		return chatdomain.ModelProfile{}, fmt.Errorf("%w: status 503: unknown", chatdomain.ErrProfileUnavailable)
@@ -80,7 +80,7 @@ func TestConversationOfAModelGoneTellsNoPseudonymization(t *testing.T) {
 // countedProfiles counts the profiles read.
 type countedProfiles struct{ reads atomic.Int32 }
 
-func (p *countedProfiles) ModelProfile(context.Context, string, string) (chatdomain.ModelProfile, error) {
+func (p *countedProfiles) ModelProfile(context.Context, chatdomain.Owner, string) (chatdomain.ModelProfile, error) {
 	p.reads.Add(1)
 	return pseudonymizing, nil
 }

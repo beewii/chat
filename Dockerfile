@@ -29,9 +29,28 @@ RUN CGO_ENABLED=0 GOOS=linux go build \
     -o /out/chat \
     ./cmd/chat
 
+# The pseudonymization preview models of PSEUDONYMIZATION_LANGUAGES are
+# fetched into a BuildKit cache (signed manifest, SHA-256 per file), so a
+# rebuild downloads only what changed. The copy is made readable by the
+# nonroot runtime user. go-anon is GPL-3.0: its license ships with the image.
+ARG PSEUDONYMIZATION_LANGUAGES=fr
+RUN --mount=type=cache,target=/var/cache/chat-models \
+    CHAT_PSEUDONYMIZATION_MODELS_DIR=/var/cache/chat-models CHAT_PSEUDONYMIZATION_LANGUAGES=${PSEUDONYMIZATION_LANGUAGES} \
+    /out/chat pseudonymization fetch \
+    && mkdir -p /out/models /out/licenses \
+    && cp -a /var/cache/chat-models/. /out/models/ \
+    && rm -f /out/models/.lock-* \
+    && chmod -R a+rX /out/models \
+    && cp "$(go list -m -f '{{.Dir}}' github.com/bornholm/go-anon)/LICENSE.md" /out/licenses/go-anon-LICENSE.md
+
 FROM gcr.io/distroless/static-debian13:nonroot@sha256:e2e927ec666bae08560abb3c55d0659eceabb657f56b6782ab500a9fc7f555e3
 
+COPY --from=build /out/licenses /usr/share/doc/chat/
+COPY --from=build /out/models /usr/share/chat/models
 COPY --from=build /out/chat /chat
+ARG PSEUDONYMIZATION_LANGUAGES=fr
+ENV CHAT_PSEUDONYMIZATION_MODELS_DIR=/usr/share/chat/models \
+    CHAT_PSEUDONYMIZATION_LANGUAGES=${PSEUDONYMIZATION_LANGUAGES}
 EXPOSE 8080 8443
 USER nonroot:nonroot
 ENTRYPOINT ["/chat"]

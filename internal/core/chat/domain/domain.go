@@ -40,6 +40,11 @@ var (
 	// ErrNotLatestReply refuses to regenerate a reply that is not the last
 	// message of its conversation.
 	ErrNotLatestReply = errors.New("only the latest reply can be regenerated")
+	// ErrReviewPending refuses a new message while one is held for review.
+	ErrReviewPending = errors.New("a message is held for review")
+	// ErrNoReview refuses to send or withdraw a message that is no longer
+	// held for review.
+	ErrNoReview = errors.New("the message is not held for review")
 )
 
 // MaxReplyBytes bounds a stored assistant reply.
@@ -109,6 +114,10 @@ const (
 type MessageStatus string
 
 const (
+	// StatusReview marks a member message held until the member reviews the
+	// preview of its pseudonymization: sent, it becomes complete; withdrawn,
+	// it is deleted and given back as a draft.
+	StatusReview MessageStatus = "review"
 	// StatusPending marks an assistant turn stored before the gateway is
 	// called; one generation claims it and finishes it.
 	StatusPending  MessageStatus = "pending"
@@ -154,6 +163,34 @@ type Message struct {
 	CreatedAt time.Time
 	// Documents are attached to a member message, in their order.
 	Documents []Document
+	// Preview is the pseudonymized text of a held member message, empty when
+	// it equals Content or once the message is sent. Replacements are the
+	// values the preview detected in the message and its documents; they
+	// stay once it is sent.
+	Preview      string
+	Replacements []Replacement
+}
+
+// MemberMessage is a member message ready to store. A Held message waits for
+// the member to review its Preview and those of its Documents. Replacements
+// cover the message and its Documents.
+type MemberMessage struct {
+	Content      string
+	Preview      string
+	Replacements []Replacement
+	Documents    []Document
+	Held         bool
+}
+
+// Draft is a held message given back to the member to edit. Model is its
+// conversation's model; ConversationDeleted reports that the message was the
+// conversation's only one, so the conversation went with it. Documents names
+// the documents it carried, which are not kept and must be attached again.
+type Draft struct {
+	Content             string
+	Model               string
+	ConversationDeleted bool
+	Documents           []string
 }
 
 // Reply is the final state of a pending assistant turn.
@@ -212,8 +249,10 @@ func TitleFrom(content string) string {
 }
 
 // History returns the turns sent to the gateway: complete messages and the
-// non-empty part of stopped replies. Pending and failed replies are left out.
-// A member message is followed by its documents, numbered from 1.
+// non-empty part of stopped replies. Held messages, pending and failed
+// replies are left out. A member message is followed by its documents,
+// numbered from 1. The gateway receives the texts as typed and read, never a
+// preview: pseudonymizing them is its job.
 func History(messages []Message) []Turn {
 	turns := make([]Turn, 0, len(messages))
 	for _, message := range messages {

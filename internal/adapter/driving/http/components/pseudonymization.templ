@@ -1,0 +1,91 @@
+package components
+
+import (
+	"github.com/beewii/chat/internal/adapter/driving/http/ui/button"
+	"github.com/beewii/chat/internal/adapter/driving/http/ui/icon"
+
+	chatdomain "github.com/beewii/chat/internal/core/chat/domain"
+)
+
+// ReviewCard holds a member message whose preview replaces values: the
+// message as written beside its pseudonymized version, then each document,
+// the values detected, and the two actions. It is plain HTML and two forms,
+// so it works without JavaScript.
+templ ReviewCard(m chatdomain.Message, view MessageView) {
+	{{ pseudonyms := chatdomain.NewPseudonyms(m.Replacements) }}
+	<article id={ messageID(m) } aria-labelledby={ messageID(m) + "-title" }>
+		<section class="grid gap-4 rounded-[14px] border border-warning bg-warning-soft p-[clamp(14px,2vw,20px)] text-[14px]">
+			<header class="grid gap-1.5">
+				<h2 id={ messageID(m) + "-title" } class="m-0 flex items-center gap-2 text-[15px] font-semibold">
+					@icon.ShieldAlert(icon.Props{Size: 18, Class: "flex-none text-warning", Attributes: templ.Attributes{"aria-hidden": "true"}})
+					Vérifiez votre message avant l'envoi
+				</h2>
+				<p class="m-0 text-pretty">{ reviewSummary(len(m.Replacements)) }</p>
+				<p class="m-0 text-[13px] text-pretty text-muted-foreground">Le modèle reçoit ce que la passerelle lui transmet : cet aperçu applique sa configuration, mais son traitement peut différer, et si elle échoue, elle transmet le message tel quel.</p>
+			</header>
+			@reviewComparison("Message", m.Content, previewOf(m.Content, m.Preview), pseudonyms)
+			for _, document := range m.Documents {
+				<details class="rounded-[10px] border border-border bg-card">
+					<summary class={ "cursor-pointer rounded-[10px] px-3 py-2 font-semibold " + focusOutline }>{ "Document « " + document.Name + " »" }</summary>
+					<div class="border-t border-border p-3">
+						@reviewComparison("Document « "+document.Name+" »", document.Text, previewOf(document.Text, document.Preview), pseudonyms)
+					</div>
+				</details>
+			}
+			<div class="grid gap-1.5">
+				<h3 class="m-0 text-[14px] font-semibold">Valeurs détectées</h3>
+				<ul class="m-0 grid list-none gap-1 p-0">
+					for _, replacement := range m.Replacements {
+						<li class="flex flex-wrap items-baseline gap-x-2">
+							<span class="text-muted-foreground">{ ReplacementKindLabel(replacement.Kind) }</span>
+							<span class="font-medium [overflow-wrap:anywhere]">{ replacementOriginal(replacement) }</span>
+							<span class="text-muted-foreground">devient</span>
+							<code class="[overflow-wrap:anywhere]">{ replacement.Replacement }</code>
+						</li>
+					}
+				</ul>
+			</div>
+			<div class="flex flex-wrap gap-2">
+				<form method="post" action={ templ.SafeURL(view.MessagePath + "/confirm") } hx-boost="false">
+					@button.Button(button.Props{Type: button.TypeSubmit}) {
+						@icon.ArrowUp(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
+						Envoyer le message
+					}
+				</form>
+				<form method="post" action={ templ.SafeURL(view.MessagePath + "/edit") } hx-boost="false">
+					@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline}) {
+						@icon.Pencil(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
+						Modifier le message
+					}
+				</form>
+			</div>
+		</section>
+	</article>
+}
+
+// reviewComparison shows a text as written beside its pseudonymized version,
+// the detected values and their pseudonyms marked.
+templ reviewComparison(title, original, preview string, pseudonyms *chatdomain.Pseudonyms) {
+	<div role="group" aria-label={ title } class="grid gap-3 md:grid-cols-2">
+		<div class="grid content-start gap-1.5">
+			<h3 class="m-0 text-[13px] font-semibold text-muted-foreground">Tel que vous l'avez écrit</h3>
+			@reviewText(markedText(original, pseudonyms.Originals(original)))
+		</div>
+		<div class="grid content-start gap-1.5">
+			<h3 class="m-0 text-[13px] font-semibold text-muted-foreground">Version pseudonymisée</h3>
+			@reviewText(markedText(preview, pseudonyms.Spans(preview)))
+		</div>
+	</div>
+}
+
+templ reviewText(segments []segment) {
+	<div class="max-h-[320px] overflow-y-auto rounded-[10px] border border-border bg-card px-3 py-2.5 text-[14px] leading-[1.55] whitespace-pre-wrap [overflow-wrap:anywhere]" tabindex="0">
+		for _, part := range segments {
+			if part.Mark {
+				<mark class="rounded-[4px] bg-warning-soft px-0.5 text-foreground" title={ ReplacementKindLabel(part.Kind) }>{ part.Text }</mark>
+			} else {
+				{ part.Text }
+			}
+		}
+	</div>
+}

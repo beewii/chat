@@ -118,17 +118,16 @@ func (s *fakeStore) add(stored *storedConversation, role domain.Role, status dom
 	return message
 }
 
-func (s *fakeStore) CreateConversation(_ context.Context, owner domain.Owner, conversation domain.NewConversation, content string, documents []domain.Document) (domain.Conversation, domain.Message, error) {
+func (s *fakeStore) CreateConversation(_ context.Context, owner domain.Owner, conversation domain.NewConversation, first domain.MemberMessage) (domain.Conversation, domain.Message, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	id := fmt.Sprintf("conversation-%d", len(s.conversations)+1)
 	stored := &storedConversation{conversation: domain.Conversation{ID: id, Title: conversation.Title, Model: conversation.Model}, owner: owner, claimed: map[int64]string{}}
 	s.conversations[id] = stored
-	s.addMember(stored, content, documents)
-	return stored.conversation, s.add(stored, domain.RoleAssistant, domain.StatusPending, ""), nil
+	return stored.conversation, s.addTurn(stored, first), nil
 }
 
-func (s *fakeStore) SubmitMessage(_ context.Context, owner domain.Owner, conversationID, content string, documents []domain.Document) (domain.Message, error) {
+func (s *fakeStore) SubmitMessage(_ context.Context, owner domain.Owner, conversationID string, message domain.MemberMessage) (domain.Message, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	stored, err := s.owned(owner, conversationID)
@@ -136,17 +135,76 @@ func (s *fakeStore) SubmitMessage(_ context.Context, owner domain.Owner, convers
 		return domain.Message{}, err
 	}
 	for _, message := range stored.messages {
-		if message.Status == domain.StatusPending {
+		switch message.Status {
+		case domain.StatusPending:
 			return domain.Message{}, domain.ErrReplyInProgress
+		case domain.StatusReview:
+			return domain.Message{}, domain.ErrReviewPending
 		}
 	}
-	s.addMember(stored, content, documents)
+	return s.addTurn(stored, message), nil
+}
+
+// addTurn stores a member message and its pending reply, which it returns,
+// or the held message alone.
+func (s *fakeStore) addTurn(stored *storedConversation, message domain.MemberMessage) domain.Message {
+	status := domain.StatusComplete
+	if message.Held {
+		status = domain.StatusReview
+	}
+	member := s.add(stored, domain.RoleUser, status, message.Content)
+	last := &stored.messages[len(stored.messages)-1]
+	last.Documents, last.Preview, last.Replacements = message.Documents, message.Preview, message.Replacements
+	if message.Held {
+		member.Documents, member.Preview, member.Replacements = last.Documents, last.Preview, last.Replacements
+		return member
+	}
+	return s.add(stored, domain.RoleAssistant, domain.StatusPending, "")
+}
+
+func (s *fakeStore) ConfirmMessage(_ context.Context, owner domain.Owner, conversationID string, messageID int64) (domain.Message, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	stored, err := s.owned(owner, conversationID)
+	if err != nil {
+		return domain.Message{}, err
+	}
+	i := slices.IndexFunc(stored.messages, func(message domain.Message) bool {
+		return message.ID == messageID && message.Status == domain.StatusReview
+	})
+	if i < 0 {
+		return domain.Message{}, domain.ErrNoReview
+	}
+	stored.messages[i].Status, stored.messages[i].Preview = domain.StatusComplete, ""
+	for j := range stored.messages[i].Documents {
+		stored.messages[i].Documents[j].Preview = ""
+	}
 	return s.add(stored, domain.RoleAssistant, domain.StatusPending, ""), nil
 }
 
-func (s *fakeStore) addMember(stored *storedConversation, content string, documents []domain.Document) {
-	s.add(stored, domain.RoleUser, domain.StatusComplete, content)
-	stored.messages[len(stored.messages)-1].Documents = documents
+func (s *fakeStore) WithdrawMessage(_ context.Context, owner domain.Owner, conversationID string, messageID int64) (domain.Draft, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	stored, err := s.owned(owner, conversationID)
+	if err != nil {
+		return domain.Draft{}, err
+	}
+	i := slices.IndexFunc(stored.messages, func(message domain.Message) bool {
+		return message.ID == messageID && message.Status == domain.StatusReview
+	})
+	if i < 0 {
+		return domain.Draft{}, domain.ErrNoReview
+	}
+	draft := domain.Draft{Content: stored.messages[i].Content, Model: stored.conversation.Model}
+	for _, document := range stored.messages[i].Documents {
+		draft.Documents = append(draft.Documents, document.Name)
+	}
+	stored.messages = slices.Delete(stored.messages, i, i+1)
+	if len(stored.messages) == 0 {
+		delete(s.conversations, conversationID)
+		draft.ConversationDeleted = true
+	}
+	return draft, nil
 }
 
 func (s *fakeStore) ClaimReply(ctx context.Context, owner domain.Owner, conversationID string, replyID int64, _ time.Duration) (domain.Conversation, []domain.Message, string, error) {
@@ -343,32 +401,32 @@ func followHeld(t *testing.T, service *Service, conversationID string, replyID i
 }
 
 func TestModelChoicePreselectsTheListedDefault(t *testing.T) {
-	choice, err := newService(t, &fakeCompleter{}, newFakeStore(), nil).ModelChoice(context.Background(), "tenant", "")
+	choice, err := newService(t, &fakeCompleter{}, newFakeStore(), nil).ModelChoice(context.Background(), owner, "")
 	if err != nil || choice.Selected != "acme/large" || len(choice.Models) != 2 {
 		t.Fatalf("choice = %+v, err = %v", choice, err)
 	}
 
 	unlisted := New(fakeCatalog{models: models}, &fakeCompleter{}, newFakeStore(), Options{DefaultModel: "acme/gone"})
-	if choice, err := unlisted.ModelChoice(context.Background(), "tenant", ""); err != nil || choice.Selected != "acme/small" {
+	if choice, err := unlisted.ModelChoice(context.Background(), owner, ""); err != nil || choice.Selected != "acme/small" {
 		t.Fatalf("unlisted default choice = %+v, err = %v", choice, err)
 	}
 
 	empty := New(fakeCatalog{}, &fakeCompleter{}, newFakeStore(), Options{})
-	if _, err := empty.ModelChoice(context.Background(), "tenant", ""); !errors.Is(err, domain.ErrNoModels) {
+	if _, err := empty.ModelChoice(context.Background(), owner, ""); !errors.Is(err, domain.ErrNoModels) {
 		t.Fatalf("empty catalog error = %v", err)
 	}
 
 	down := New(fakeCatalog{err: domain.ErrGatewayUnavailable}, &fakeCompleter{}, newFakeStore(), Options{})
-	if _, err := down.ModelChoice(context.Background(), "tenant", ""); !errors.Is(err, domain.ErrGatewayUnavailable) {
+	if _, err := down.ModelChoice(context.Background(), owner, ""); !errors.Is(err, domain.ErrGatewayUnavailable) {
 		t.Fatalf("unavailable catalog error = %v", err)
 	}
 }
 
 // fakeProfiles pseudonymizes acme/large, and cannot read acme/small.
-type fakeProfiles struct{ tenants []string }
+type fakeProfiles struct{ owners []domain.Owner }
 
-func (p *fakeProfiles) ModelProfile(_ context.Context, tenantID, model string) (domain.ModelProfile, error) {
-	p.tenants = append(p.tenants, tenantID)
+func (p *fakeProfiles) ModelProfile(_ context.Context, owner domain.Owner, model string) (domain.ModelProfile, error) {
+	p.owners = append(p.owners, owner)
 	if model == "acme/small" {
 		return domain.ModelProfile{}, fmt.Errorf("%w: status 503: unknown", domain.ErrProfileUnavailable)
 	}
@@ -376,22 +434,22 @@ func (p *fakeProfiles) ModelProfile(_ context.Context, tenantID, model string) (
 }
 
 func TestModelChoiceReadsTheProfilesItCan(t *testing.T) {
-	if choice, err := newService(t, &fakeCompleter{}, newFakeStore(), nil).ModelChoice(context.Background(), "tenant", ""); err != nil || choice.Profiles != nil {
+	if choice, err := newService(t, &fakeCompleter{}, newFakeStore(), nil).ModelChoice(context.Background(), owner, ""); err != nil || choice.Profiles != nil {
 		t.Fatalf("choice without profiles = %+v, %v, want nil profiles", choice, err)
 	}
 
 	var logs bytes.Buffer
 	profiles := &fakeProfiles{}
 	service := New(fakeCatalog{models: models}, &fakeCompleter{}, newFakeStore(), Options{Profiles: profiles, Logger: slog.New(slog.NewTextHandler(&logs, nil))})
-	choice, err := service.ModelChoice(context.Background(), "tenant", "")
+	choice, err := service.ModelChoice(context.Background(), owner, "")
 	if err != nil {
 		t.Fatalf("ModelChoice() error = %v", err)
 	}
 	if _, ok := choice.Profiles["acme/small"]; ok || len(choice.Profiles["acme/large"].StepsOf(domain.PluginPseudonymizer)) != 1 {
 		t.Errorf("profiles = %+v, want acme/large only", choice.Profiles)
 	}
-	if !slices.Equal(profiles.tenants, []string{"tenant", "tenant"}) {
-		t.Errorf("profiles read for tenants %v", profiles.tenants)
+	if !slices.Equal(profiles.owners, []domain.Owner{owner, owner}) {
+		t.Errorf("profiles read for owners %v, want the member's", profiles.owners)
 	}
 	if !strings.Contains(logs.String(), "read chat model profiles") || strings.Count(logs.String(), "\n") != 1 {
 		t.Errorf("logs = %q, want one warning", logs.String())
@@ -513,7 +571,7 @@ func TestStopKeepsThePartialReply(t *testing.T) {
 	// A pending reply nobody generates is stopped in the store, unclaimed or
 	// claimed by an instance that vanished.
 	for _, claim := range []string{"", "vanished"} {
-		pending, err := store.SubmitMessage(context.Background(), owner, conversation.ID, "Orphelin", nil)
+		pending, err := store.SubmitMessage(context.Background(), owner, conversation.ID, domain.MemberMessage{Content: "Orphelin"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -741,7 +799,7 @@ func TestStoppedWaitForAnotherInstanceIsNoFinalState(t *testing.T) {
 	service := newService(t, &fakeCompleter{deltas: []string{"Bonjour"}}, store, &logs)
 	conversation, reply, _ := service.StartConversation(context.Background(), owner, "", "acme/small", "Salut", nil)
 	follow(t, service, conversation.ID, reply.ID)
-	pending, err := store.SubmitMessage(context.Background(), owner, conversation.ID, "Encore", nil)
+	pending, err := store.SubmitMessage(context.Background(), owner, conversation.ID, domain.MemberMessage{Content: "Encore"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -898,7 +956,7 @@ func TestAMemberGeneratesABoundedNumberOfReplies(t *testing.T) {
 	}
 
 	// A pending reply whose generation vanished waits for a free place.
-	pending, err := store.SubmitMessage(context.Background(), owner, first.ID, "En attente", nil)
+	pending, err := store.SubmitMessage(context.Background(), owner, first.ID, domain.MemberMessage{Content: "En attente"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -961,7 +1019,7 @@ func TestStopReachesAGenerationThatClaimedTheReplyMeanwhile(t *testing.T) {
 	service := newService(t, completer, store, nil)
 	conversation, reply, _ := service.StartConversation(context.Background(), owner, "", "acme/small", "Salut", nil)
 	follow(t, service, conversation.ID, reply.ID)
-	pending, err := store.SubmitMessage(context.Background(), owner, conversation.ID, "Encore", nil)
+	pending, err := store.SubmitMessage(context.Background(), owner, conversation.ID, domain.MemberMessage{Content: "Encore"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1095,7 +1153,7 @@ func TestDeleteConversationStopsAReplyStartedMeanwhile(t *testing.T) {
 	service := newService(t, completer, store, nil)
 	conversation, reply, _ := service.StartConversation(context.Background(), owner, "", "acme/small", "Salut", nil)
 	follow(t, service, conversation.ID, reply.ID)
-	pending, err := store.SubmitMessage(context.Background(), owner, conversation.ID, "Encore", nil)
+	pending, err := store.SubmitMessage(context.Background(), owner, conversation.ID, domain.MemberMessage{Content: "Encore"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1222,7 +1280,7 @@ type stalledProfiles struct {
 	deadlines []time.Time
 }
 
-func (p *stalledProfiles) ModelProfile(ctx context.Context, _, _ string) (domain.ModelProfile, error) {
+func (p *stalledProfiles) ModelProfile(ctx context.Context, _ domain.Owner, _ string) (domain.ModelProfile, error) {
 	deadline, _ := ctx.Deadline()
 	p.mu.Lock()
 	p.deadlines = append(p.deadlines, deadline)
@@ -1238,7 +1296,7 @@ func TestModelChoiceBoundsTheProfileReads(t *testing.T) {
 	started := time.Now()
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
-	choice, err := service.ModelChoice(ctx, "tenant", "")
+	choice, err := service.ModelChoice(ctx, owner, "")
 	if err != nil || len(choice.Models) != 2 || choice.Profiles == nil || len(choice.Profiles) != 0 {
 		t.Fatalf("choice = %+v, %v, want the models without profiles", choice, err)
 	}
@@ -1251,7 +1309,7 @@ func TestModelChoiceBoundsTheProfileReads(t *testing.T) {
 	profiles.deadlines = nil
 	unbounded, stop := context.WithCancel(context.Background())
 	go func() { time.Sleep(20 * time.Millisecond); stop() }()
-	_, _ = service.ModelChoice(unbounded, "tenant", "")
+	_, _ = service.ModelChoice(unbounded, owner, "")
 	latest := time.Now().Add(profileBudget)
 	if len(profiles.deadlines) == 0 {
 		t.Fatal("no profile read")
@@ -1267,8 +1325,8 @@ func TestModelsReadsNoProfile(t *testing.T) {
 	profiles := &fakeProfiles{}
 	service := New(fakeCatalog{models: models}, &fakeCompleter{}, newFakeStore(), Options{Profiles: profiles})
 	listed, err := service.Models(context.Background(), "tenant", "")
-	if err != nil || len(listed) != 2 || len(profiles.tenants) != 0 {
-		t.Fatalf("Models() = %+v, %v, %d profile reads, want the models without profiles", listed, err, len(profiles.tenants))
+	if err != nil || len(listed) != 2 || len(profiles.owners) != 0 {
+		t.Fatalf("Models() = %+v, %v, %d profile reads, want the models without profiles", listed, err, len(profiles.owners))
 	}
 	down := New(fakeCatalog{err: domain.ErrGatewayUnavailable}, &fakeCompleter{}, newFakeStore(), Options{})
 	if _, err := down.Models(context.Background(), "tenant", ""); !errors.Is(err, domain.ErrGatewayUnavailable) {

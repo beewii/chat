@@ -16,11 +16,11 @@ import (
 )
 
 // Thread is the transcript of a conversation, oldest message first. Only
-// the latest reply can be regenerated.
-templ Thread(messages []chatdomain.Message, modelLabel string, replyPath func(int64) string) {
+// the latest reply can be regenerated; a held message is reviewed in place.
+templ Thread(messages []chatdomain.Message, modelLabel string, replyPath, messagePath func(int64) string) {
 	<div role="log" aria-label="Fil de la conversation" class="mx-auto grid w-full max-w-[820px] gap-7 px-[clamp(16px,4vw,40px)] pt-7 pb-10" data-thread>
 		for i, m := range messages {
-			@ChatMessage(m, MessageView{ModelLabel: modelLabel, ReplyPath: replyPath(m.ID), Latest: i == len(messages)-1})
+			@ChatMessage(m, MessageView{ModelLabel: modelLabel, ReplyPath: replyPath(m.ID), MessagePath: messagePath(m.ID), Latest: i == len(messages)-1})
 		}
 	</div>
 }
@@ -29,7 +29,9 @@ templ Thread(messages []chatdomain.Message, modelLabel string, replyPath func(in
 // reply as sanitized Markdown with its state and actions. A pending reply
 // follows its stream with JavaScript; without it, the page refreshes.
 templ ChatMessage(m chatdomain.Message, view MessageView) {
-	if m.Role == chatdomain.RoleUser {
+	if m.Status == chatdomain.StatusReview {
+		@ReviewCard(m, view)
+	} else if m.Role == chatdomain.RoleUser {
 		<article id={ messageID(m) } aria-label="Votre message">
 			@message.Message(message.Props{Align: message.AlignEnd, Class: "gap-0 text-[14px]"}) {
 				@message.Content(message.ContentProps{Class: "items-end gap-1"}) {
@@ -40,6 +42,12 @@ templ ChatMessage(m chatdomain.Message, view MessageView) {
 					}
 					if len(m.Documents) > 0 {
 						@DocumentChips(m.Documents)
+					}
+					if len(m.Replacements) > 0 {
+						<p class="m-0 flex items-center gap-1.5 text-[12px] text-muted-foreground">
+							@icon.ShieldCheck(icon.Props{Size: 14, Class: "flex-none", Attributes: templ.Attributes{"aria-hidden": "true"}})
+							{ DetectedCount(len(m.Replacements)) }
+						</p>
 					}
 					@message.Footer(message.FooterProps{Class: "px-0"}) {
 						@copyButton("Copier votre message")
