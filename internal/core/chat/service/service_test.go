@@ -1215,3 +1215,50 @@ func TestDocumentRefusalsStoreNothing(t *testing.T) {
 		t.Fatalf("without an extractor error = %v", err)
 	}
 }
+
+// stalledProfiles never answers before its caller gives up.
+type stalledProfiles struct {
+	mu        sync.Mutex
+	deadlines []time.Time
+}
+
+func (p *stalledProfiles) ModelProfile(ctx context.Context, _, _ string) (domain.ModelProfile, error) {
+	deadline, _ := ctx.Deadline()
+	p.mu.Lock()
+	p.deadlines = append(p.deadlines, deadline)
+	p.mu.Unlock()
+	<-ctx.Done()
+	return domain.ModelProfile{}, fmt.Errorf("%w: %w", domain.ErrProfileUnavailable, ctx.Err())
+}
+
+func TestModelChoiceBoundsTheProfileReads(t *testing.T) {
+	profiles := &stalledProfiles{}
+	service := New(fakeCatalog{models: models}, &fakeCompleter{}, newFakeStore(), Options{Profiles: profiles, Logger: slog.New(slog.DiscardHandler)})
+
+	started := time.Now()
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	choice, err := service.ModelChoice(ctx, "tenant", "")
+	if err != nil || len(choice.Models) != 2 || choice.Profiles == nil || len(choice.Profiles) != 0 {
+		t.Fatalf("choice = %+v, %v, want the models without profiles", choice, err)
+	}
+	if elapsed := time.Since(started); elapsed > time.Second {
+		t.Errorf("stalled profiles held the model list %v", elapsed)
+	}
+
+	// Without a shorter deadline of its own, a request waits profileBudget
+	// at most for all of its profiles together.
+	profiles.deadlines = nil
+	unbounded, stop := context.WithCancel(context.Background())
+	go func() { time.Sleep(20 * time.Millisecond); stop() }()
+	_, _ = service.ModelChoice(unbounded, "tenant", "")
+	latest := time.Now().Add(profileBudget)
+	if len(profiles.deadlines) == 0 {
+		t.Fatal("no profile read")
+	}
+	for _, deadline := range profiles.deadlines {
+		if deadline.IsZero() || deadline.After(latest) {
+			t.Errorf("profile read deadline %v, want one at most %v after the request", deadline, profileBudget)
+		}
+	}
+}

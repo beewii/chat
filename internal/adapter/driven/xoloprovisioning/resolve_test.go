@@ -38,7 +38,7 @@ func TestProfileResolvesTheGatewayChain(t *testing.T) {
 	s := &snapshot{
 		slug:            "acme",
 		teams:           map[string]string{"legal": "team-legal", "sales": "team-sales"},
-		teamMiddlewares: map[string][]string{"team-legal": {"mw-legal"}, "team-sales": {"mw-sales"}},
+		teamMiddlewares: map[string][]string{"team-legal": {"mw-legal"}, "team-sales": {"mw-sales", "mw-sales-llm"}},
 		middlewares: []middleware{
 			{ID: "mw-late", Name: "late", Enabled: true, Priority: 20, AppliesToAll: true, Graph: pipeline(passthrough, "audit")},
 			{ID: "mw-b", Name: "b", Enabled: true, Priority: 10, AppliesToAll: true, Graph: pipeline(passthrough, "pseudonymizer")},
@@ -49,6 +49,7 @@ func TestProfileResolvesTheGatewayChain(t *testing.T) {
 			{ID: "mw-sales", Name: "sales", Enabled: true, Priority: 0, AppliesToAll: true, Graph: pipeline(passthrough, "sales")},
 			{ID: "mw-router", Name: "router", Enabled: true, Priority: 30, Targets: []target{{Kind: "virtual", ID: "vm-router"}}, Graph: pipeline(passthrough, "routed")},
 			{ID: "mw-llm", Name: "llm", Enabled: true, Priority: 40, Targets: []target{{Kind: "llm", ID: "llm-1"}}, Graph: pipeline(passthrough, "llm")},
+			{ID: "mw-sales-llm", Name: "sales-llm", Enabled: true, Priority: 50, Targets: []target{{Kind: "llm", ID: "llm-1"}}, Graph: pipeline(passthrough, "sales-llm")},
 		},
 		virtualModels: map[string]virtualModel{
 			"router": {ID: "vm-router", Name: "router", Graph: pipeline(`{"proxyName":"acme/inner"}`, "outer")},
@@ -67,6 +68,7 @@ func TestProfileResolvesTheGatewayChain(t *testing.T) {
 		{"a team model adds the team middlewares after the organization's", "legal/router", append(slices.Clone(organization), "router:routed", "legal:legal", "router:outer", "inner:pseudonymizer"), true},
 		{"a segment that names no team belongs to the model name", "unknown/router", append(slices.Clone(organization), "llm:llm"), false},
 		{"a cycle of virtual models is not exact", "loop", append(slices.Clone(organization), "loop:looped"), false},
+		{"an LLM model of a team gets the team middlewares, those targeting LLM models included", "sales/gpt", append(slices.Clone(organization), "llm:llm", "sales:sales", "sales-llm:sales-llm"), false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -135,6 +137,24 @@ func TestProfileIsNotExactWhenTheModelIsChosenAtRunTime(t *testing.T) {
 	for model, exact := range map[string]bool{"dynamic": false, "fallback": false, "personal": false, "broken": false, "foreign": true} {
 		if profile := s.profile(model); profile.Exact != exact || len(profile.Steps) != 0 {
 			t.Errorf("profile(%q) = %+v, want no step and exact %v", model, profile, exact)
+		}
+	}
+}
+
+func TestProfileIgnoresTheLLMMiddlewaresOfOtherTeams(t *testing.T) {
+	s := &snapshot{
+		slug:            "acme",
+		teams:           map[string]string{"legal": "team-legal", "sales": "team-sales"},
+		teamMiddlewares: map[string][]string{"team-sales": {"mw-sales-llm"}},
+		middlewares: []middleware{
+			{ID: "mw-all", Name: "compliance", Enabled: true, AppliesToAll: true, Graph: pipeline(passthrough, domain.PluginPseudonymizer)},
+			{ID: "mw-sales-llm", Name: "sales-llm", Enabled: true, Targets: []target{{Kind: "llm", ID: "llm-1"}}, Graph: pipeline(passthrough, "sales-llm")},
+		},
+	}
+	for _, model := range []string{"gpt", "legal/gpt"} {
+		profile := s.profile(model)
+		if got := plugins(profile); !slices.Equal(got, []string{"compliance:pseudonymizer"}) || !profile.Exact {
+			t.Errorf("profile(%q) = %v, exact %v, want the organization middleware alone, exactly", model, got, profile.Exact)
 		}
 	}
 }

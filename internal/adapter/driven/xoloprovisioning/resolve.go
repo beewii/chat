@@ -101,9 +101,11 @@ func (s *snapshot) profile(rest string) domain.ModelProfile {
 }
 
 // applicable returns the middlewares that wrap the model, in the order they
-// run.
+// run. One that targets LLM models may wrap an LLM model of unknown ID, and
+// makes the profile inexact once it is known to run for the request's team.
 func (s *snapshot) applicable(vm virtualModel, virtual bool, team string, exact *bool) []middleware {
 	var matching []middleware
+	uncertain := map[string]bool{}
 	for _, mw := range s.middlewares {
 		if !mw.Enabled || len(mw.Graph.Nodes) == 0 {
 			continue
@@ -112,7 +114,7 @@ func (s *snapshot) applicable(vm virtualModel, virtual bool, team string, exact 
 		case mw.AppliesToAll:
 		case virtual && slices.Contains(mw.Targets, target{Kind: "virtual", ID: vm.ID}):
 		case !virtual && slices.ContainsFunc(mw.Targets, func(t target) bool { return t.Kind == "llm" }):
-			*exact = false
+			uncertain[mw.ID] = true
 		default:
 			continue
 		}
@@ -137,6 +139,11 @@ func (s *snapshot) applicable(vm virtualModel, virtual bool, team string, exact 
 			organization = append(organization, mw)
 		case ofTeam[mw.ID]:
 			teamLevel = append(teamLevel, mw)
+		default:
+			continue
+		}
+		if uncertain[mw.ID] {
+			*exact = false
 		}
 	}
 	return append(organization, teamLevel...)

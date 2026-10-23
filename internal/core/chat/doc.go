@@ -37,8 +37,9 @@
 // whether the configuration read resolved every rule (Exact). Consumers pick
 // the steps of the plugin they understand (StepsOf), such as
 // PluginPseudonymizer, and interpret its configuration in their own adapter.
-// A profile that cannot be read (domain.ErrProfileUnavailable) is left out and
-// logged without content; it never fails the model list.
+// A profile that cannot be read (domain.ErrProfileUnavailable), or not within
+// three seconds for the whole list, is left out and logged without content;
+// it never fails or holds up the model list.
 //
 // Conversations are private to one member of one organization (Owner). The
 // gateway is stateless: every turn sends the full history of complete messages

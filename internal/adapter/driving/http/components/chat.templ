@@ -198,12 +198,12 @@ templ ChatComposer(c Composer) {
 			</div>
 			if notices := c.pseudonymizations(); len(notices) > 0 {
 				// The notice of the selected model shows; chat.js follows the
-				// model select.
+				// model select. Each notice names its model.
 				<div id="composer-pseudonymization" aria-live="polite" class="flex justify-center">
 					for _, notice := range notices {
 						<p data-model-pseudonymization={ notice.Model } hidden?={ !notice.Selected } class="m-0 inline-flex items-center gap-1.5 text-[12px] text-muted-foreground">
 							@pseudonymizationIcon(notice.Tone)
-							{ notice.Label }
+							{ notice.Text }
 						</p>
 					}
 				</div>

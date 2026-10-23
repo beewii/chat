@@ -37,6 +37,11 @@ const (
 	maxFollowsPerOwner = 4 * MaxConcurrentReplies
 )
 
+// profileBudget bounds the profile reads of one model list: the chat pages
+// list models before they render, within the public server's write deadline.
+// The model list itself is bounded by the gateway adapter.
+const profileBudget = 3 * time.Second
+
 // errReplyTooLarge stops a reply at the stored size limit: the gateway
 // answered, and the reply is kept as partial.
 var errReplyTooLarge = fmt.Errorf("reply exceeds %d bytes", domain.MaxReplyBytes)
@@ -197,12 +202,15 @@ func (s *Service) ModelChoice(ctx context.Context, tenantID, gatewayToken string
 }
 
 // profiles reads the profile of each model, best effort: a model whose
-// profile cannot be read has none, and only the first failure is logged, so
-// an unreachable configuration never fails the model list.
+// profile cannot be read within profileBudget has none, and only the first
+// failure is logged, so an unreachable configuration never fails or holds up
+// the model list.
 func (s *Service) profiles(ctx context.Context, tenantID string, models []domain.Model) map[string]domain.ModelProfile {
 	if s.options.Profiles == nil {
 		return nil
 	}
+	ctx, cancel := context.WithTimeout(ctx, profileBudget)
+	defer cancel()
 	profiles := make(map[string]domain.ModelProfile, len(models))
 	var failure error
 	for _, model := range models {

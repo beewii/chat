@@ -18,12 +18,15 @@
 // with its own token. The organization comes from the model ID's first
 // segment (GET /v1/xolo/tenants/{tid}/organizations?slug=), then one
 // snapshot reads its teams, team settings, middlewares and virtual models,
-// every page of each, within five seconds. Snapshots are kept per tenant and
-// organization for the configured time to live, at most 1024 of them. A
-// stale snapshot keeps serving while one request reads it again; a failed
-// read keeps it, or its failure when there is none, and is retried after
-// ten seconds at most. A read outlives the request that started it, so the
-// others awaiting it are not failed by a member who leaves.
+// every page of each, within fifteen seconds. Snapshots are kept per tenant
+// and organization for the configured time to live, at most 1024 of them. A
+// read runs in a goroutine of its own, detached from the request that
+// started it, and one at a time per organization: a caller waits for it only
+// while it has no snapshot, and only as long as its own context allows, so a
+// stalled API never holds a page past its deadline, and a read whose callers
+// left still fills the cache. A stale snapshot serves at once while it is
+// read again; a failed read keeps it, or its failure when there is none, and
+// is retried after ten seconds at most.
 //
 // The resolution mirrors xolo/internal/adapter/proxy/plugin_hook_adapter.go,
 // team_scope.go and xolo/internal/pipeline: the team is the model ID's

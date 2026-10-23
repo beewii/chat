@@ -2,6 +2,7 @@ package components
 
 import (
 	"strconv"
+	"strings"
 
 	"github.com/a-h/templ"
 
@@ -66,27 +67,37 @@ type Composer struct {
 }
 
 // pseudonymizations are the notices of the models the composer may send to,
-// each with whether it is the one selected.
+// each with whether it is the one selected. A notice names its model, so the
+// one shown stays true without JavaScript once the member picks another.
 func (c Composer) pseudonymizations() []pseudonymizationNotice {
-	models := []string{c.Model}
+	type named struct{ id, name string }
+	models := []named{{c.Model, c.ModelLabel}}
 	if len(c.Models) > 0 {
 		models = models[:0]
 		for _, model := range c.Models {
-			models = append(models, model.ID)
+			models = append(models, named{model.ID, ModelLabel(model.ID, c.Models)})
 		}
 	}
 	var notices []pseudonymizationNotice
 	for _, model := range models {
-		if notice, ok := Pseudonymization(c.Profiles, model); ok && model != "" {
-			notices = append(notices, pseudonymizationNotice{ModelPseudonymization: notice, Model: model, Selected: len(c.Models) == 0 || model == c.Selected})
+		notice, ok := Pseudonymization(c.Profiles, model.id)
+		if !ok || model.id == "" {
+			continue
 		}
+		notices = append(notices, pseudonymizationNotice{
+			Tone:     notice.Tone,
+			Model:    model.id,
+			Text:     model.name + " : " + strings.ToLower(notice.Label[:1]) + notice.Label[1:],
+			Selected: len(c.Models) == 0 || model.id == c.Selected,
+		})
 	}
 	return notices
 }
 
 type pseudonymizationNotice struct {
-	ModelPseudonymization
+	Tone     PseudonymizationTone
 	Model    string
+	Text     string
 	Selected bool
 }
 

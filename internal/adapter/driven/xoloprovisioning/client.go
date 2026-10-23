@@ -20,9 +20,10 @@ import (
 )
 
 const (
-	// readTimeout bounds the reads of one organization, every page included,
-	// well under the public server's write deadline.
-	readTimeout = 5 * time.Second
+	// readTimeout bounds the reads of one organization, every page included.
+	// No request waits that long: a read runs on its own, and a caller stops
+	// waiting with its context.
+	readTimeout = 15 * time.Second
 	// retryDelay spaces the reads of an organization whose last read failed.
 	retryDelay = 10 * time.Second
 	pageLimit  = 100
@@ -47,6 +48,8 @@ type Client struct {
 	mu       sync.Mutex
 	tenantID string
 	entries  map[entryKey]*entry
+	// loads counts the reads running on their own, which tests await.
+	loads sync.WaitGroup
 }
 
 type entryKey struct{ tenant, organization string }
@@ -85,47 +88,66 @@ func (c *Client) ModelProfile(ctx context.Context, tenantID, model string) (doma
 }
 
 // snapshot returns the configuration of an organization, read again once its
-// time to live passed. While another request reads it, the previous one
-// serves; a failed read keeps it and is retried after retryDelay.
+// time to live passed. A read runs on its own, detached from the request that
+// starts it and bounded by readTimeout, so a caller who stops waiting never
+// cuts it short and its result serves the next requests. While it runs, the
+// previous snapshot serves at once; without one, the caller waits for it as
+// long as its context allows. A failed read keeps the previous snapshot, or
+// its failure when there is none, and is retried after retryDelay.
 func (c *Client) snapshot(ctx context.Context, key entryKey) (*snapshot, error) {
 	c.mu.Lock()
-	e := c.entries[key]
-	if e == nil {
-		if len(c.entries) >= maxEntries {
-			for k, old := range c.entries {
-				if old.loading == nil {
-					delete(c.entries, k)
-				}
-			}
-		}
-		e = &entry{}
-		c.entries[key] = e
-	}
-	fresh := c.now().Before(e.expires)
-	if fresh || (e.loading != nil && e.snapshot != nil) {
-		s, err := e.snapshot, e.err
-		c.mu.Unlock()
-		return s, err
-	}
-	if loading := e.loading; loading != nil {
-		c.mu.Unlock()
-		select {
-		case <-loading:
-		case <-ctx.Done():
-			return nil, fmt.Errorf("%w: %w", domain.ErrProfileUnavailable, ctx.Err())
-		}
-		c.mu.Lock()
+	e := c.entry(key)
+	if c.now().Before(e.expires) || (e.loading != nil && e.snapshot != nil) {
 		defer c.mu.Unlock()
 		return e.snapshot, e.err
 	}
-	loading := make(chan struct{})
-	e.loading = loading
+	loading := e.loading
+	if loading == nil {
+		loading = make(chan struct{})
+		e.loading = loading
+		c.loads.Add(1)
+		go c.load(context.WithoutCancel(ctx), key, e)
+		if e.snapshot != nil {
+			defer c.mu.Unlock()
+			return e.snapshot, nil
+		}
+	}
 	c.mu.Unlock()
+	select {
+	case <-loading:
+	case <-ctx.Done():
+		return nil, fmt.Errorf("%w: %w", domain.ErrProfileUnavailable, ctx.Err())
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return e.snapshot, e.err
+}
 
-	// The read outlives a request that leaves, since others may await it.
-	readCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), readTimeout)
-	s, err := c.read(readCtx, key)
-	cancel()
+// entry returns the entry of key, adding it. A full cache is emptied first,
+// except for the entries being read.
+func (c *Client) entry(key entryKey) *entry {
+	if e := c.entries[key]; e != nil {
+		return e
+	}
+	if len(c.entries) >= maxEntries {
+		for k, old := range c.entries {
+			if old.loading == nil {
+				delete(c.entries, k)
+			}
+		}
+	}
+	e := &entry{}
+	c.entries[key] = e
+	return e
+}
+
+// load reads the organization of key into e, then wakes the callers awaiting
+// it.
+func (c *Client) load(ctx context.Context, key entryKey, e *entry) {
+	defer c.loads.Done()
+	ctx, cancel := context.WithTimeout(ctx, readTimeout)
+	defer cancel()
+	s, err := c.read(ctx, key)
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -137,9 +159,8 @@ func (c *Client) snapshot(ctx context.Context, key entryKey) (*snapshot, error) 
 	default:
 		e.err, e.expires = err, c.now().Add(min(retryDelay, c.ttl))
 	}
+	close(e.loading)
 	e.loading = nil
-	close(loading)
-	return e.snapshot, e.err
 }
 
 type collection[T any] struct {

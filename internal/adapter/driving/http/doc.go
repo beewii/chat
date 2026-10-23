@@ -79,8 +79,9 @@
 // when the configuration could not be read entirely. A new conversation
 // renders the notice of every offered model, only the selected one visible,
 // and chat.js follows the model select; the model list shows each model's
-// notice with its explanation. No route is added, and the page renders the
-// same without JavaScript.
+// notice with its explanation. Each composer notice names its model, so
+// without JavaScript, where the notice of the model selected when the page
+// rendered stays, it never describes another. No route is added.
 //
 // Every chat call carries the session's Identity.GatewayToken, empty outside
 // delegated mode. With Options.GatewayDelegated, a tenant without an active

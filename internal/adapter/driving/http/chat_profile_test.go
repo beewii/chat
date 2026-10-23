@@ -29,8 +29,9 @@ func TestNewChatTellsWhetherTheGatewayPseudonymizesEachModel(t *testing.T) {
 	for _, body := range []string{full, fragment} {
 		assertContains(t, body,
 			`id="composer-pseudonymization" aria-live="polite"`,
-			`<p data-model-pseudonymization="acme/large" class=`, "Pseudonymisation par la passerelle",
-			`<p data-model-pseudonymization="acme/small" hidden class=`, "Configuration de pseudonymisation indisponible",
+			`<p data-model-pseudonymization="acme/large" class=`, "Large : pseudonymisation par la passerelle",
+			`<p data-model-pseudonymization="acme/small" hidden class=`, "Small : configuration de pseudonymisation indisponible",
+			"Pseudonymisation par la passerelle", "Configuration de pseudonymisation indisponible",
 			"<dt class=\"text-muted-foreground\">Pseudonymisation</dt>",
 			"Les valeurs personnelles détectées sont remplacées avant d&#39;être transmises au modèle.",
 			"La configuration de la passerelle pour ce modèle n&#39;a pas pu être lue entièrement.",
@@ -47,9 +48,9 @@ func TestConversationTellsWhetherTheGatewayPseudonymizesItsModel(t *testing.T) {
 		label      string
 		unexpected string
 	}{
-		"none":     {chatdomain.ModelProfile{Exact: true}, "Sans pseudonymisation", "Pseudonymisation par la passerelle"},
-		"possible": {chatdomain.ModelProfile{Steps: pseudonymizing.Steps}, "Pseudonymisation possible", "Sans pseudonymisation"},
-		"unknown":  {chatdomain.ModelProfile{}, "Configuration de pseudonymisation indisponible", "Sans pseudonymisation"},
+		"none":     {chatdomain.ModelProfile{Exact: true}, "Small : sans pseudonymisation", "pseudonymisation par la passerelle"},
+		"possible": {chatdomain.ModelProfile{Steps: pseudonymizing.Steps}, "Small : pseudonymisation possible", "sans pseudonymisation"},
+		"unknown":  {chatdomain.ModelProfile{}, "Small : configuration de pseudonymisation indisponible", "sans pseudonymisation"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newChatFixtureWithProfiles(t, fakeProfiles{"acme/small": tt.profile, "acme/large": pseudonymizing})

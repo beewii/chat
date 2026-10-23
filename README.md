@@ -371,10 +371,12 @@ certificate may administer the whole Xolo instance, so the chat only sends
 `GET` requests; see
 [Security and privacy](docs/security-privacy-checklist.md). For each
 organization a model belongs to, one read takes its teams, team settings,
-middlewares and virtual models, all pages, within five seconds, and serves
+middlewares and virtual models, all pages, within fifteen seconds, and serves
 every model of the organization for `CHAT_XOLO_PROFILE_TTL`; a configuration
-changed in Xolo shows after that delay at most. While a read is running, the
-previous configuration serves; a failed read keeps it and is retried after ten
+changed in Xolo shows after that delay at most. A page waits three seconds at
+most for the profiles of its models; a read it stops waiting for goes on in
+the background for the next pages. While a read is running, the previous
+configuration serves; a failed read keeps it and is retried after ten
 seconds, and a model whose configuration was never read is shown as unknown.
 In `delegated` mode the gateway tenant has the chat tenant's ID, as the
 control plane provisions both; in `api_token` mode it is the tenant whose slug

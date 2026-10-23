@@ -118,8 +118,12 @@ func TestModelProfileReadsTheOrganizationOnce(t *testing.T) {
 	}
 
 	*now = now.Add(time.Minute)
-	if _, err := client.ModelProfile(ctx, tenantID, "acme/gpt"); err != nil || g.count() != 2*reads {
-		t.Errorf("after the time to live: error %v, %d requests, want a new read", err, g.count())
+	if profile, err := client.ModelProfile(ctx, tenantID, "acme/gpt"); err != nil || len(profile.Steps) != 1 {
+		t.Errorf("after the time to live: %+v, %v, want the previous snapshot at once", profile, err)
+	}
+	client.loads.Wait()
+	if g.count() != 2*reads {
+		t.Errorf("after the time to live: %d requests, want a new read", g.count())
 	}
 }
 
@@ -132,6 +136,7 @@ func TestModelProfileReadsTheConfiguredTenantOnce(t *testing.T) {
 	if _, err := client.ModelProfile(context.Background(), "another-chat-tenant", "acme/gpt"); err != nil {
 		t.Fatalf("ModelProfile() error = %v", err)
 	}
+	client.loads.Wait()
 	tenantReads := 0
 	for _, path := range g.requests {
 		if path == "/v1/xolo/tenants" {
@@ -149,11 +154,14 @@ func TestModelProfileKeepsTheLastSnapshotWhenAReadFails(t *testing.T) {
 	if _, err := client.ModelProfile(ctx, tenantID, "acme/gpt"); err != nil {
 		t.Fatalf("ModelProfile() error = %v", err)
 	}
+	g.mu.Lock()
 	g.fail = true
+	g.mu.Unlock()
 	*now = now.Add(time.Minute)
 	if profile, err := client.ModelProfile(ctx, tenantID, "acme/gpt"); err != nil || len(profile.Steps) != 1 {
 		t.Fatalf("stale profile = %+v, %v, want the last snapshot", profile, err)
 	}
+	client.loads.Wait()
 	reads := g.count()
 	if _, err := client.ModelProfile(ctx, tenantID, "acme/gpt"); err != nil || g.count() != reads {
 		t.Errorf("a failed read was retried at once: %d requests after %d, error %v", g.count(), reads, err)
@@ -168,13 +176,17 @@ func TestModelProfileFailures(t *testing.T) {
 		t.Errorf("unknown organization error = %v, want ErrProfileUnavailable", err)
 	}
 
+	g.mu.Lock()
 	g.fail = true
+	g.mu.Unlock()
 	_, err := client.ModelProfile(ctx, tenantID, "acme/gpt")
 	if !errors.Is(err, domain.ErrProfileUnavailable) || !strings.Contains(err.Error(), "status 429: rate_limited") || strings.Contains(err.Error(), "quoted") {
 		t.Errorf("refused read error = %v, want ErrProfileUnavailable with the status and code only", err)
 	}
 	reads := g.count()
+	g.mu.Lock()
 	g.fail = false
+	g.mu.Unlock()
 	if _, err := client.ModelProfile(ctx, tenantID, "acme/gpt"); !errors.Is(err, domain.ErrProfileUnavailable) || g.count() != reads {
 		t.Errorf("a failure was not kept until its retry: error %v", err)
 	}
@@ -225,5 +237,42 @@ func TestModelProfileSharesOneRead(t *testing.T) {
 	wg.Wait()
 	if g.count() != 6 {
 		t.Errorf("concurrent profiles sent %d requests, want one read of 6", g.count())
+	}
+}
+
+func TestModelProfileStopsWaitingWithItsCaller(t *testing.T) {
+	g := &gateway{t: t}
+	release := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		<-release
+		g.ServeHTTP(w, r)
+	}))
+	client := New(server.URL, server.Client(), time.Minute, "")
+	t.Cleanup(func() {
+		server.Close()
+		client.loads.Wait()
+	})
+
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	started := time.Now()
+	if _, err := client.ModelProfile(ctx, tenantID, "acme/gpt"); !errors.Is(err, domain.ErrProfileUnavailable) || !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("stalled read error = %v, want ErrProfileUnavailable past the caller's deadline", err)
+	}
+	canceled, cancelNow := context.WithCancel(context.Background())
+	cancelNow()
+	if _, err := client.ModelProfile(canceled, tenantID, "acme/gpt"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled caller error = %v, want context.Canceled", err)
+	}
+	if elapsed := time.Since(started); elapsed > time.Second {
+		t.Errorf("callers waited %v for a stalled read", elapsed)
+	}
+
+	// The read goes on without its callers and serves the next one.
+	close(release)
+	client.loads.Wait()
+	reads := g.count()
+	if profile, err := client.ModelProfile(context.Background(), tenantID, "acme/gpt"); err != nil || len(profile.Steps) != 1 || g.count() != reads {
+		t.Errorf("after the detached read: %+v, %v, %d requests after %d, want its snapshot without a new read", profile, err, g.count(), reads)
 	}
 }
