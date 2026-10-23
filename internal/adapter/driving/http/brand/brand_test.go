@@ -38,7 +38,7 @@ func fullConfig(t *testing.T) Config {
 		SourceURL:      "https://git.example.org/chat",
 		LogoFile:       writeFile(t, dir, "logo.svg", svgImage),
 		FaviconFile:    writeFile(t, dir, "favicon.png", pngImage),
-		StylesheetFile: writeFile(t, dir, "theme.css", `@font-face { font-family: "Brand"; src: url("assets/brand.woff2") format("woff2"); } :root { --palette-primary-600: #0a5bd4; }`),
+		StylesheetFile: writeFile(t, dir, "theme.css", `@font-face { font-family: "Brand"; src: url("assets/brand.woff2") format("woff2"); } :root { --palette-brand-600: #0a5bd4; }`),
 		AssetsDir:      assets,
 	}
 }

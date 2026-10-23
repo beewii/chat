@@ -107,7 +107,7 @@ templ conversationMain(state conversationState) {
 			<div role="status" class="flex flex-none flex-wrap items-center gap-x-3.5 gap-y-2 border-b border-border bg-warning-soft px-[clamp(12px,3vw,24px)] py-2.5 text-foreground">
 				@icon.CircleAlert(icon.Props{Class: "text-warning", Attributes: templ.Attributes{"aria-hidden": "true"}})
 				<p class="m-0 min-w-[220px] flex-1 text-pretty"><strong>Le modèle de cette conversation n'est plus disponible.</strong> { "La passerelle ne propose plus le modèle " + state.Conversation.Model + ". L'historique reste lisible ; démarrez une nouvelle conversation pour continuer." }</p>
-				<a href={ templ.SafeURL(chatPath(state.Organization.Slug)) } class="font-semibold text-link underline underline-offset-4">Nouvelle conversation</a>
+				<a href={ templ.SafeURL(chatPath(state.Organization.Slug)) } class="font-semibold text-brand underline underline-offset-4">Nouvelle conversation</a>
 			</div>
 		}
 		<div class="min-h-0 flex-1 overflow-y-auto">
@@ -178,7 +178,7 @@ templ conversationAction(href, label string, download bool) {
 // the deletion so that it can be undone for a few seconds.
 templ deleteConfirmation(state conversationState) {
 	{{ path := conversationPath(state.Organization.Slug, state.Conversation.ID) }}
-	<section role="alertdialog" aria-labelledby="delete-title" aria-describedby="delete-description" class="flex flex-none flex-wrap items-center gap-x-4 gap-y-2.5 border-b border-border bg-danger-soft px-[clamp(12px,3vw,24px)] py-3">
+	<section role="alertdialog" aria-labelledby="delete-title" aria-describedby="delete-description" class="flex flex-none flex-wrap items-center gap-x-4 gap-y-2.5 border-b border-destructive-border bg-destructive-soft px-[clamp(12px,3vw,24px)] py-3">
 		<div class="grid min-w-[220px] flex-1 gap-0.5">
 			<h2 id="delete-title" class="m-0 text-[15px] font-semibold">{ "Supprimer « " + state.Conversation.Title + " » ?" }</h2>
 			<p id="delete-description" class="m-0 text-[14px] text-pretty">La conversation et tous ses messages seront supprimés définitivement.</p>

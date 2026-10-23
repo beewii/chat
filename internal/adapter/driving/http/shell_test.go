@@ -187,3 +187,16 @@ func TestEmbeddedAssetsServeWhatTheLayoutLoads(t *testing.T) {
 		}
 	}
 }
+
+func TestStylesheetCarriesTheDesignSystemTokens(t *testing.T) {
+	auth, tenancy := defaultFakes()
+	handler := newTestHandler(auth, tenancy, false)
+	css := request(t, handler, http.MethodGet, "http://demo.localhost/assets/css/output.css", nil).Body.String()
+	assertContains(t, css,
+		"font-family:Schibsted Grotesk", "../vendor/fonts/schibsted-grotesk-latin-wght-normal.woff2",
+		"--palette-brand-600:", "--palette-neutral-0:", "--palette-dark-950:", "--palette-honey-500:",
+		"--primary:var(--palette-neutral-900)", "--brand:var(--palette-brand-600)", "--selected:var(--brand-soft)",
+		"--destructive-soft:", "--highlight:", "--ring-soft:", "--tint-blue-soft:", "--shadow-composer:",
+	)
+	refuteContains(t, css, "--palette-primary-", "--palette-surface-", "--palette-white", "--link:", "geist-latin-wght-normal")
+}

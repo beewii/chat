@@ -29,7 +29,7 @@ func newBrandedTestHandler(t *testing.T) (http.Handler, brand.Pack) {
 		SourceURL:      "https://git.example.org/chat",
 		LogoFile:       write("logo.svg", `<svg xmlns="http://www.w3.org/2000/svg"/>`),
 		FaviconFile:    write("favicon.png", "\x89PNG\r\n\x1a\n"),
-		StylesheetFile: write("theme.css", ":root { --palette-primary-600: #0a5bd4; }"),
+		StylesheetFile: write("theme.css", ":root { --palette-brand-600: #0a5bd4; }"),
 	})
 	if err != nil {
 		t.Fatal(err)

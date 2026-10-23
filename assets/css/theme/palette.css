@@ -1,59 +1,87 @@
 /* Layer 1: the default palette. Raw values with no usage meaning; tokens.css
    maps them to roles. A brand stylesheet overrides these variables only.
-   Values come from the Tailwind CSS v4 palette (blue, zinc, green, amber,
-   red). Some steps are one shade darker than their Tailwind name so the
-   semantic layer keeps WCAG AA contrast: success-600 is green-700. */
+   Values come from the tokens of the design system v2: neutrals tinted
+   toward hue 265, a blue brand, a honey accent for highlights, four status
+   hues and five tints for avatars and application tiles. */
 :root {
-  --palette-primary-50: oklch(97% 0.014 254.604);
-  --palette-primary-100: oklch(93.2% 0.032 255.585);
-  --palette-primary-200: oklch(88.2% 0.059 254.128);
-  --palette-primary-300: oklch(80.9% 0.105 251.813);
-  --palette-primary-400: oklch(70.7% 0.165 254.624);
-  --palette-primary-500: oklch(62.3% 0.214 259.815);
-  --palette-primary-600: oklch(54.6% 0.245 262.881);
-  --palette-primary-700: oklch(48.8% 0.243 264.376);
-  --palette-primary-800: oklch(42.4% 0.199 265.638);
-  --palette-primary-900: oklch(37.9% 0.146 265.522);
+  --palette-neutral-0: oklch(1 0 0);
+  --palette-neutral-25: oklch(0.985 0.002 265);
+  --palette-neutral-50: oklch(0.975 0.003 265);
+  --palette-neutral-100: oklch(0.955 0.004 265);
+  --palette-neutral-200: oklch(0.9 0.006 265);
+  --palette-neutral-300: oklch(0.84 0.008 265);
+  --palette-neutral-400: oklch(0.72 0.01 265);
+  --palette-neutral-500: oklch(0.62 0.012 265);
+  --palette-neutral-550: oklch(0.56 0.012 265);
+  --palette-neutral-600: oklch(0.5 0.014 265);
+  --palette-neutral-700: oklch(0.4 0.014 265);
+  --palette-neutral-800: oklch(0.3 0.012 265);
+  --palette-neutral-900: oklch(0.2 0.01 265);
+  --palette-neutral-950: oklch(0.15 0.008 265);
 
-  --palette-neutral-50: oklch(98.5% 0 0);
-  --palette-neutral-100: oklch(96.7% 0.001 286.375);
-  --palette-neutral-200: oklch(92% 0.004 286.32);
-  --palette-neutral-300: oklch(87.1% 0.006 286.286);
-  --palette-neutral-400: oklch(70.5% 0.015 286.067);
-  --palette-neutral-500: oklch(55.2% 0.016 285.938);
-  --palette-neutral-600: oklch(44.2% 0.017 285.786);
-  --palette-neutral-700: oklch(37% 0.013 285.805);
-  --palette-neutral-800: oklch(27.4% 0.006 286.033);
-  --palette-neutral-900: oklch(21% 0.006 285.885);
-  --palette-neutral-950: oklch(14.1% 0.005 285.823);
+  /* The light sidebar, a step darker than the content surface. */
+  --palette-ink-sidebar: oklch(0.968 0.007 265);
 
   /* Dark mode surfaces, from the deepest to the most raised. */
-  --palette-surface-950: oklch(14.1% 0.005 285.823);
-  --palette-surface-900: oklch(17% 0.005 285.85);
-  --palette-surface-850: oklch(19% 0.006 285.87);
-  --palette-surface-800: oklch(21% 0.006 285.885);
-  --palette-surface-750: oklch(24% 0.006 285.95);
-  --palette-surface-700: oklch(27.4% 0.006 286.033);
-  --palette-surface-600: oklch(33% 0.01 285.9);
-  --palette-surface-accent: oklch(26% 0.06 264);
+  --palette-dark-950: oklch(0.175 0.004 265);
+  --palette-dark-900: oklch(0.205 0.004 265);
+  --palette-dark-850: oklch(0.232 0.005 265);
+  --palette-dark-800: oklch(0.255 0.005 265);
+  --palette-dark-750: oklch(0.275 0.006 265);
 
-  --palette-success-50: oklch(98.2% 0.018 155.826);
-  --palette-success-500: oklch(72.3% 0.219 149.579);
-  --palette-success-600: oklch(52.7% 0.154 150.069);
+  --palette-brand-50: oklch(0.97 0.014 262);
+  --palette-brand-100: oklch(0.94 0.028 262);
+  --palette-brand-200: oklch(0.88 0.058 262);
+  --palette-brand-300: oklch(0.8 0.1 262);
+  --palette-brand-400: oklch(0.71 0.15 262);
+  --palette-brand-500: oklch(0.66 0.17 262);
+  --palette-brand-600: oklch(0.555 0.22 262);
+  --palette-brand-700: oklch(0.49 0.2 262);
+  --palette-brand-800: oklch(0.42 0.17 262);
+  --palette-brand-900: oklch(0.35 0.13 262);
 
-  --palette-warning-50: oklch(98.7% 0.022 95.277);
-  --palette-warning-500: oklch(76.9% 0.188 70.08);
-  --palette-warning-700: oklch(47.3% 0.137 46.201);
+  /* Honey: text highlights, such as search matches. */
+  --palette-honey-50: oklch(0.975 0.03 90);
+  --palette-honey-200: oklch(0.9 0.09 88);
+  --palette-honey-300: oklch(0.86 0.14 85);
+  --palette-honey-500: oklch(0.78 0.16 75);
+  --palette-honey-700: oklch(0.55 0.12 65);
 
-  --palette-danger-50: oklch(97.1% 0.013 17.38);
-  --palette-danger-400: oklch(70.4% 0.191 22.216);
-  --palette-danger-500: oklch(63.7% 0.237 25.331);
-  --palette-danger-600: oklch(57.7% 0.245 27.325);
-  --palette-danger-700: oklch(50.5% 0.213 27.518);
+  --palette-success-300: oklch(0.82 0.13 155);
+  --palette-success-500: oklch(0.66 0.155 155);
+  --palette-success-600: oklch(0.53 0.13 155);
+  --palette-success-700: oklch(0.47 0.115 155);
 
-  --palette-white: oklch(100% 0 0);
+  --palette-warning-300: oklch(0.84 0.11 70);
+  --palette-warning-500: oklch(0.74 0.16 62);
+  --palette-warning-600: oklch(0.64 0.16 55);
+  --palette-warning-700: oklch(0.52 0.135 50);
 
-  --palette-font-sans: "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --palette-danger-300: oklch(0.8 0.1 22);
+  --palette-danger-500: oklch(0.66 0.2 25);
+  --palette-danger-600: oklch(0.57 0.215 26);
+  --palette-danger-700: oklch(0.5 0.19 27);
+
+  --palette-info-300: oklch(0.82 0.09 235);
+  --palette-info-500: oklch(0.68 0.13 235);
+  --palette-info-600: oklch(0.55 0.12 238);
+  --palette-info-700: oklch(0.49 0.11 240);
+
+  /* Tints: avatars, application tiles and labels only. */
+  --palette-teal-300: oklch(0.82 0.1 190);
+  --palette-teal-600: oklch(0.56 0.095 190);
+  --palette-teal-700: oklch(0.47 0.08 190);
+  --palette-rose-300: oklch(0.82 0.09 5);
+  --palette-rose-600: oklch(0.58 0.19 5);
+  --palette-rose-700: oklch(0.5 0.18 5);
+  --palette-violet-300: oklch(0.82 0.08 300);
+  --palette-violet-600: oklch(0.56 0.17 300);
+  --palette-violet-700: oklch(0.48 0.16 300);
+  --palette-amber-300: oklch(0.86 0.12 80);
+  --palette-amber-600: oklch(0.66 0.14 70);
+  --palette-amber-700: oklch(0.52 0.12 60);
+
+  --palette-font-sans: "Schibsted Grotesk", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --palette-font-mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   /* The typeface of the product name; a brand stylesheet may declare its own. */
   --palette-font-brand: var(--palette-font-sans);

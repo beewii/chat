@@ -16,7 +16,7 @@ templ UsagePeriods(b UsageBudget) {
 					<span><strong class="whitespace-nowrap">{ period.Spent }</strong> <span class="whitespace-nowrap text-muted-foreground">{ "sur " + period.Budget }</span></span>
 					@progress.Progress(progress.Props{Value: period.Value, Max: period.Max, Attributes: templ.Attributes{"aria-label": period.Label + " : " + period.Spent + " sur " + period.Budget}})
 					if period.Exceeded {
-						<span class="text-[13px] text-destructive-text">Limite atteinte : les nouvelles demandes sont refusées jusqu'au renouvellement.</span>
+						<span class="text-[13px] text-destructive-strong">Limite atteinte : les nouvelles demandes sont refusées jusqu'au renouvellement.</span>
 					} else {
 						<span class="text-[13px] text-muted-foreground">{ "Reste " + period.Remains }</span>
 					}

@@ -2,7 +2,7 @@
 @import "./tw-animate.css";
 @import "./shadcn-tailwind.css";
 /* Layers 1 and 2: the default palette and the semantic tokens. They are
-   unlayered, so --shadow-*, --ease-out and --font-* replace the Tailwind
+   unlayered, so --shadow-* and --font-* replace the Tailwind
    defaults of the same name. This file is layer 3. */
 @import "./theme/tokens.css";
 
@@ -11,22 +11,41 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* Geist and Geist Mono, served from /assets/vendor/fonts (font-src 'self'). */
+/* Schibsted Grotesk and Geist Mono, served from /assets/vendor/fonts
+   (font-src 'self'). */
 @font-face {
-  font-family: "Geist";
+  font-family: "Schibsted Grotesk";
   font-style: normal;
   font-display: swap;
-  font-weight: 100 900;
-  src: url("../vendor/fonts/geist-latin-ext-wght-normal.woff2") format("woff2-variations");
+  font-weight: 400 900;
+  src: url("../vendor/fonts/schibsted-grotesk-latin-ext-wght-normal.woff2") format("woff2-variations");
   unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
 }
 
 @font-face {
-  font-family: "Geist";
+  font-family: "Schibsted Grotesk";
   font-style: normal;
   font-display: swap;
-  font-weight: 100 900;
-  src: url("../vendor/fonts/geist-latin-wght-normal.woff2") format("woff2-variations");
+  font-weight: 400 900;
+  src: url("../vendor/fonts/schibsted-grotesk-latin-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "Schibsted Grotesk";
+  font-style: italic;
+  font-display: swap;
+  font-weight: 400 900;
+  src: url("../vendor/fonts/schibsted-grotesk-latin-ext-wght-italic.woff2") format("woff2-variations");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: "Schibsted Grotesk";
+  font-style: italic;
+  font-display: swap;
+  font-weight: 400 900;
+  src: url("../vendor/fonts/schibsted-grotesk-latin-wght-italic.woff2") format("woff2-variations");
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 
@@ -48,14 +67,11 @@
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 
-/* A few values the tokens do not name: the modal overlay, the soft danger
-   surface and the sidebar widths. The CSP refuses the inline width variables
-   of the sidebar primitives, so they are set here. */
+/* The sidebar widths. The CSP refuses the inline width variables of the
+   sidebar primitives, so they are set here. */
 :root {
-  --overlay: hsl(240 10% 10% / 0.55);
-  --danger-soft: color-mix(in srgb, var(--destructive) 10%, var(--card));
-  --sidebar-width: 272px;
-  --sidebar-width-icon: 3rem;
+  --sidebar-width: 260px;
+  --sidebar-width-icon: 52px;
   color-scheme: light;
 }
 
@@ -74,55 +90,78 @@
 }
 
 [data-sidebar="sidebar"][data-mobile="true"] {
-  --sidebar-width: min(320px, 88vw);
+  --sidebar-width: min(300px, 88vw);
   --sidebar: var(--muted);
   width: var(--sidebar-width);
 }
 
 @theme inline {
   --font-brand: var(--palette-font-brand);
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
-  --radius-2xl: calc(var(--radius) + 8px);
+  /* The radius scale of the design system: 0.6 to 2.6 times the base. */
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: calc(var(--radius) * 1);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+  --color-surface: var(--surface);
+  --color-surface-foreground: var(--surface-foreground);
   --color-card: var(--card);
   --color-card-foreground: var(--card-foreground);
   --color-popover: var(--popover);
   --color-popover-foreground: var(--popover-foreground);
   --color-primary: var(--primary);
   --color-primary-hover: var(--primary-hover);
-  --color-primary-active: var(--primary-active);
   --color-primary-foreground: var(--primary-foreground);
+  --color-brand: var(--brand);
+  --color-brand-hover: var(--brand-hover);
+  --color-brand-foreground: var(--brand-foreground);
+  --color-brand-strong: var(--brand-strong);
+  --color-brand-soft: var(--brand-soft);
+  --color-brand-border: var(--brand-border);
   --color-secondary: var(--secondary);
   --color-secondary-hover: var(--secondary-hover);
   --color-secondary-foreground: var(--secondary-foreground);
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
+  --color-raised: var(--raised);
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
-  --color-destructive: var(--destructive);
-  --color-destructive-hover: var(--destructive-hover);
-  --color-destructive-foreground: var(--destructive-foreground);
-  --color-destructive-text: var(--destructive-text);
-  --color-danger-soft: var(--danger-soft);
-  --color-link: var(--link);
+  --color-hover: var(--hover);
+  --color-pressed: var(--pressed);
+  --color-selected: var(--selected);
+  --color-selected-foreground: var(--selected-foreground);
   --color-success: var(--success);
-  --color-success-foreground: var(--success-foreground);
+  --color-success-strong: var(--success-strong);
   --color-success-soft: var(--success-soft);
+  --color-success-border: var(--success-border);
+  --color-success-foreground: var(--success-foreground);
   --color-warning: var(--warning);
-  --color-warning-foreground: var(--warning-foreground);
+  --color-warning-strong: var(--warning-strong);
   --color-warning-soft: var(--warning-soft);
+  --color-warning-border: var(--warning-border);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-strong: var(--destructive-strong);
+  --color-destructive-soft: var(--destructive-soft);
+  --color-destructive-border: var(--destructive-border);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-destructive-hover: var(--destructive-hover);
   --color-info: var(--info);
-  --color-info-foreground: var(--info-foreground);
+  --color-info-strong: var(--info-strong);
   --color-info-soft: var(--info-soft);
+  --color-info-border: var(--info-border);
+  --color-info-foreground: var(--info-foreground);
+  --color-highlight: var(--highlight);
+  --color-highlight-foreground: var(--highlight-foreground);
   --color-border: var(--border);
   --color-border-strong: var(--border-strong);
   --color-input: var(--input);
   --color-ring: var(--ring);
-  --color-overlay: var(--overlay);
+  --color-ring-soft: var(--ring-soft);
   --color-sidebar: var(--sidebar);
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar-primary: var(--sidebar-primary);
@@ -131,6 +170,30 @@
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
+  --color-code: var(--code);
+  --color-code-foreground: var(--code-foreground);
+  --color-code-highlight: var(--code-highlight);
+  --color-code-number: var(--code-number);
+  --color-selection: var(--selection);
+  --color-selection-foreground: var(--selection-foreground);
+  --color-overlay: var(--overlay);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-tint-blue-soft: var(--tint-blue-soft);
+  --color-tint-blue-strong: var(--tint-blue-strong);
+  --color-tint-teal-soft: var(--tint-teal-soft);
+  --color-tint-teal-strong: var(--tint-teal-strong);
+  --color-tint-amber-soft: var(--tint-amber-soft);
+  --color-tint-amber-strong: var(--tint-amber-strong);
+  --color-tint-rose-soft: var(--tint-rose-soft);
+  --color-tint-rose-strong: var(--tint-rose-strong);
+  --color-tint-violet-soft: var(--tint-violet-soft);
+  --color-tint-violet-strong: var(--tint-violet-strong);
+  --color-tint-slate-soft: var(--tint-slate-soft);
+  --color-tint-slate-strong: var(--tint-slate-strong);
 }
 
 /* Mono eyebrow: the only uppercase text the design system allows. */
@@ -177,10 +240,14 @@
   body {
     font-family: var(--font-sans);
     font-size: 14px;
-    line-height: 1.45;
+    line-height: 20px;
     color: var(--foreground);
-    font-feature-settings: "cv01", "ss01";
     -webkit-font-smoothing: antialiased;
+  }
+
+  ::selection {
+    background: var(--selection);
+    color: var(--selection-foreground);
   }
 
   :focus-visible {
@@ -189,7 +256,7 @@
   }
 
   a {
-    color: var(--link);
+    color: var(--brand);
     text-underline-offset: 2px;
   }
 
@@ -250,7 +317,12 @@ input[aria-hidden="true"][tabindex="-1"],
   border: 0;
 }
 
-/* Toasts: one at a time, centered at the bottom, in inverted colors. */
+/* Progress bars, such as the budget gauges, fill with the brand color. */
+[data-slot="progress-indicator"] {
+  background: var(--brand);
+}
+
+/* Toasts: one at a time, centered at the bottom, on the popover surface. */
 [data-slot="toast-viewport"] {
   inset-inline: 0;
   bottom: 24px;
@@ -267,10 +339,10 @@ input[aria-hidden="true"][tabindex="-1"],
   width: max-content;
   max-width: calc(100% - 24px);
   border: 0;
-  border-radius: 10px;
-  background: var(--foreground);
-  color: var(--background);
-  box-shadow: var(--shadow-xl);
+  border-radius: calc(var(--radius) * 1.4);
+  background: var(--popover);
+  color: var(--popover-foreground);
+  box-shadow: var(--shadow-md);
 }
 
 [data-slot="toast-content"] {
@@ -293,11 +365,11 @@ input[aria-hidden="true"][tabindex="-1"],
   height: 34px;
   padding: 0 12px;
   border: 0;
-  border-radius: 8px;
-  background: var(--accent);
-  color: var(--foreground);
+  border-radius: var(--radius);
+  background: var(--secondary);
+  color: var(--secondary-foreground);
   font-size: 14px;
-  font-weight: 700;
+  font-weight: 500;
 }
 
 [data-slot="toast-close"] {

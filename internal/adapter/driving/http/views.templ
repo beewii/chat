@@ -202,7 +202,7 @@ templ adminOrganizationsMain(state adminOrganizationsState) {
 }
 
 templ adminOrganizationLink(organization tenantdomain.Organization) {
-	<a href={ templ.SafeURL("/admin/organizations/" + organization.Slug + "/members") } class="text-link underline-offset-4 hover:underline">{ organization.Name }</a>
+	<a href={ templ.SafeURL("/admin/organizations/" + organization.Slug + "/members") } class="text-brand underline-offset-4 hover:underline">{ organization.Name }</a>
 }
 
 templ adminOrganizationMeta(organization tenantdomain.Organization) {

@@ -1,89 +1,143 @@
 /* Layer 2: semantic tokens, consumed by the shadcn-templ primitives through
    @theme inline in globals.css. Every value points at a palette variable, so
-   a brand changes palette.css values, never these roles. */
+   a brand changes palette.css values, never these roles. Translucent veils
+   mix a palette color with transparency, so they follow a brand too.
+
+   Primary is the ink action (dark in light mode, off-white in dark mode);
+   brand is the blue of links, focus, selection and the send action. */
 @import "./palette.css";
 
 :root {
-  --radius: 0.625rem;
+  --radius: 0.5rem;
 
-  --background: var(--palette-neutral-50);
+  --background: var(--palette-neutral-0);
   --foreground: var(--palette-neutral-900);
-  --card: var(--palette-white);
+  --surface: var(--palette-neutral-50);
+  --surface-foreground: var(--palette-neutral-900);
+  --card: var(--palette-neutral-0);
   --card-foreground: var(--palette-neutral-900);
-  --popover: var(--palette-white);
+  --popover: var(--palette-neutral-0);
   --popover-foreground: var(--palette-neutral-900);
 
-  --primary: var(--palette-primary-600);
-  --primary-hover: var(--palette-primary-700);
-  --primary-active: var(--palette-primary-800);
-  --primary-foreground: var(--palette-white);
+  --primary: var(--palette-neutral-900);
+  --primary-hover: var(--palette-neutral-800);
+  --primary-foreground: var(--palette-neutral-0);
 
-  --secondary: var(--palette-neutral-100);
-  --secondary-hover: var(--palette-neutral-200);
-  --secondary-foreground: var(--palette-neutral-800);
+  --brand: var(--palette-brand-600);
+  --brand-hover: var(--palette-brand-700);
+  --brand-foreground: var(--palette-neutral-0);
+  --brand-strong: var(--palette-brand-700);
+  --brand-soft: color-mix(in srgb, var(--palette-brand-600) 10.2%, transparent);
+  --brand-border: color-mix(in srgb, var(--palette-brand-600) 23.9%, transparent);
+
+  --secondary: color-mix(in srgb, var(--palette-neutral-900) 5.5%, transparent);
+  --secondary-hover: color-mix(in srgb, var(--palette-neutral-900) 9%, transparent);
+  --secondary-foreground: var(--palette-neutral-900);
 
   --muted: var(--palette-neutral-100);
   --muted-foreground: var(--palette-neutral-600);
+  --raised: var(--palette-neutral-0);
 
-  --accent: var(--palette-primary-50);
-  --accent-foreground: var(--palette-primary-700);
+  --accent: color-mix(in srgb, var(--palette-neutral-900) 5.1%, transparent);
+  --accent-foreground: var(--palette-neutral-900);
+  --hover: color-mix(in srgb, var(--palette-neutral-900) 5.1%, transparent);
+  --pressed: color-mix(in srgb, var(--palette-neutral-900) 9%, transparent);
+  --selected: var(--brand-soft);
+  --selected-foreground: var(--palette-brand-700);
+
+  --success: var(--palette-success-600);
+  --success-strong: var(--palette-success-700);
+  --success-soft: color-mix(in srgb, var(--palette-success-600) 11%, transparent);
+  --success-border: color-mix(in srgb, var(--palette-success-600) 25.9%, transparent);
+  --success-foreground: var(--palette-neutral-0);
+
+  --warning: var(--palette-warning-600);
+  --warning-strong: var(--palette-warning-700);
+  --warning-soft: color-mix(in srgb, var(--palette-warning-600) 12.9%, transparent);
+  --warning-border: color-mix(in srgb, var(--palette-warning-600) 25.9%, transparent);
+  --warning-foreground: var(--palette-neutral-950);
 
   --destructive: var(--palette-danger-600);
   --destructive-hover: var(--palette-danger-700);
-  --destructive-foreground: var(--palette-white);
-  --destructive-text: var(--palette-danger-600);
-  --link: var(--palette-primary-600);
+  --destructive-strong: var(--palette-danger-700);
+  --destructive-soft: color-mix(in srgb, var(--palette-danger-600) 10.2%, transparent);
+  --destructive-border: color-mix(in srgb, var(--palette-danger-600) 25.9%, transparent);
+  --destructive-foreground: var(--palette-neutral-0);
 
-  --success: var(--palette-success-600);
-  --success-foreground: var(--palette-white);
-  --success-soft: var(--palette-success-50);
-  --warning: var(--palette-warning-700);
-  --warning-foreground: var(--palette-white);
-  --warning-soft: var(--palette-warning-50);
-  --info: var(--palette-primary-600);
-  --info-foreground: var(--palette-white);
-  --info-soft: var(--palette-primary-50);
+  --info: var(--palette-info-600);
+  --info-strong: var(--palette-info-700);
+  --info-soft: color-mix(in srgb, var(--palette-info-600) 10.2%, transparent);
+  --info-border: color-mix(in srgb, var(--palette-info-600) 25.9%, transparent);
+  --info-foreground: var(--palette-neutral-0);
 
-  --border: var(--palette-neutral-200);
-  --border-strong: var(--palette-neutral-300);
-  /* Form controls need 3:1 against their surface. */
+  /* The text color stays; only the background marks the match. */
+  --highlight: color-mix(in srgb, var(--palette-honey-500) 32.2%, transparent);
+  --highlight-foreground: var(--palette-neutral-900);
+
+  --border: color-mix(in srgb, var(--palette-neutral-900) 9%, transparent);
+  --border-strong: color-mix(in srgb, var(--palette-neutral-900) 14.9%, transparent);
+  /* Form controls need 3:1 against every surface, so the input is opaque. */
   --input: var(--palette-neutral-500);
-  --ring: var(--palette-primary-500);
+  --ring: var(--palette-brand-600);
+  --ring-soft: color-mix(in srgb, var(--palette-brand-600) 22%, transparent);
 
-  --sidebar: var(--palette-white);
+  --sidebar: var(--palette-ink-sidebar);
   --sidebar-foreground: var(--palette-neutral-900);
-  --sidebar-primary: var(--palette-primary-600);
-  --sidebar-primary-foreground: var(--palette-white);
-  --sidebar-accent: var(--palette-primary-50);
-  --sidebar-accent-foreground: var(--palette-primary-700);
-  --sidebar-border: var(--palette-neutral-200);
-  --sidebar-ring: var(--palette-primary-500);
+  --sidebar-primary: var(--palette-brand-600);
+  --sidebar-primary-foreground: var(--palette-neutral-0);
+  --sidebar-accent: color-mix(in srgb, var(--palette-neutral-900) 5.5%, transparent);
+  --sidebar-accent-foreground: var(--palette-neutral-900);
+  --sidebar-border: color-mix(in srgb, var(--palette-neutral-900) 7.1%, transparent);
+  --sidebar-ring: var(--palette-brand-600);
 
-  --chart-1: var(--palette-primary-600);
-  --chart-2: var(--palette-primary-400);
-  --chart-3: var(--palette-primary-300);
-  --chart-4: var(--palette-neutral-500);
-  --chart-5: var(--palette-primary-900);
+  --code: var(--palette-neutral-25);
+  --code-foreground: var(--palette-neutral-900);
+  --code-highlight: color-mix(in srgb, var(--palette-brand-600) 7.8%, transparent);
+  --code-number: var(--palette-neutral-600);
+
+  --selection: var(--palette-brand-100);
+  --selection-foreground: var(--palette-neutral-900);
+  --overlay: color-mix(in srgb, var(--palette-neutral-950) 40%, transparent);
+
+  --chart-1: var(--palette-brand-600);
+  --chart-2: var(--palette-teal-600);
+  --chart-3: var(--palette-amber-600);
+  --chart-4: var(--palette-rose-600);
+  --chart-5: var(--palette-neutral-500);
+
+  --tint-blue-soft: color-mix(in srgb, var(--palette-brand-600) 12.9%, transparent);
+  --tint-blue-strong: var(--palette-brand-700);
+  --tint-teal-soft: color-mix(in srgb, var(--palette-teal-600) 12.9%, transparent);
+  --tint-teal-strong: var(--palette-teal-700);
+  --tint-amber-soft: color-mix(in srgb, var(--palette-amber-600) 12.9%, transparent);
+  --tint-amber-strong: var(--palette-amber-700);
+  --tint-rose-soft: color-mix(in srgb, var(--palette-rose-600) 12.9%, transparent);
+  --tint-rose-strong: var(--palette-rose-700);
+  --tint-violet-soft: color-mix(in srgb, var(--palette-violet-600) 12.9%, transparent);
+  --tint-violet-strong: var(--palette-violet-700);
+  --tint-slate-soft: color-mix(in srgb, var(--palette-neutral-700) 12.9%, transparent);
+  --tint-slate-strong: var(--palette-neutral-800);
 
   --font-sans: var(--palette-font-sans);
   --font-mono: var(--palette-font-mono);
   --font-brand: var(--palette-font-brand);
 
-  --shadow-color: 240 10% 10%;
-  --shadow-xs: 0 1px 2px 0 hsl(var(--shadow-color) / 0.06);
-  --shadow-sm: 0 1px 2px 0 hsl(var(--shadow-color) / 0.06), 0 1px 3px 0 hsl(var(--shadow-color) / 0.08);
-  --shadow-md: 0 2px 4px -1px hsl(var(--shadow-color) / 0.07), 0 4px 10px -2px hsl(var(--shadow-color) / 0.1);
-  --shadow-lg: 0 8px 16px -4px hsl(var(--shadow-color) / 0.1), 0 16px 32px -8px hsl(var(--shadow-color) / 0.12);
-  --shadow-xl: 0 12px 24px -6px hsl(var(--shadow-color) / 0.12), 0 28px 56px -12px hsl(var(--shadow-color) / 0.16);
+  /* Layered shadows: a translucent 1 px rule and a diffuse shadow. */
+  --shadow-xs: 0 1px 2px 0 rgb(17 19 28 / 0.05);
+  --shadow-sm: 0 1px 2px 0 rgb(17 19 28 / 0.04), 0 1px 3px 0 rgb(17 19 28 / 0.06);
+  --shadow-composer: 0 1px 2px 0 rgb(17 19 28 / 0.04), 0 8px 24px -8px rgb(17 19 28 / 0.12);
+  --shadow-md: 0 0 0 1px rgb(17 19 28 / 0.06), 0 4px 8px -2px rgb(17 19 28 / 0.06), 0 12px 28px -6px rgb(17 19 28 / 0.14);
+  --shadow-lg: 0 0 0 1px rgb(17 19 28 / 0.06), 0 24px 56px -12px rgb(17 19 28 / 0.25);
 
   /* Opaque 2 px ring with a 2 px offset. */
   --focus-ring: 0 0 0 2px var(--background), 0 0 0 4px var(--ring);
 
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
-  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
   --duration-fast: 120ms;
-  --duration-base: 180ms;
-  --duration-slow: 260ms;
+  --duration-base: 160ms;
+  --duration-slow: 220ms;
 
   --z-sticky: 10;
   --z-overlay: 40;
@@ -92,71 +146,116 @@
 }
 
 .dark {
-  --background: var(--palette-surface-950);
+  --background: var(--palette-dark-900);
   --foreground: var(--palette-neutral-100);
-  --card: var(--palette-surface-850);
+  --surface: var(--palette-dark-950);
+  --surface-foreground: var(--palette-neutral-100);
+  --card: var(--palette-dark-850);
   --card-foreground: var(--palette-neutral-100);
-  --popover: var(--palette-surface-850);
+  --popover: var(--palette-dark-800);
   --popover-foreground: var(--palette-neutral-100);
 
-  /* White text keeps 4.5:1 on primary-600; hover goes darker. */
-  --primary: var(--palette-primary-600);
-  --primary-hover: var(--palette-primary-700);
-  --primary-active: var(--palette-primary-800);
-  --primary-foreground: var(--palette-white);
+  --primary: var(--palette-neutral-100);
+  --primary-hover: var(--palette-neutral-200);
+  --primary-foreground: var(--palette-neutral-950);
 
-  --secondary: var(--palette-surface-750);
-  --secondary-hover: var(--palette-surface-600);
-  --secondary-foreground: var(--palette-neutral-200);
+  --brand: var(--palette-brand-500);
+  --brand-hover: var(--palette-brand-400);
+  --brand-foreground: var(--palette-neutral-950);
+  --brand-strong: var(--palette-brand-300);
+  --brand-soft: color-mix(in srgb, var(--palette-brand-500) 16.1%, transparent);
+  --brand-border: color-mix(in srgb, var(--palette-brand-500) 32.2%, transparent);
 
-  --muted: var(--palette-surface-800);
+  --secondary: color-mix(in srgb, var(--palette-neutral-0) 7.1%, transparent);
+  --secondary-hover: color-mix(in srgb, var(--palette-neutral-0) 11%, transparent);
+  --secondary-foreground: var(--palette-neutral-100);
+
+  --muted: var(--palette-dark-750);
   --muted-foreground: var(--palette-neutral-400);
+  --raised: color-mix(in srgb, var(--palette-neutral-0) 10.2%, transparent);
 
-  --accent: var(--palette-surface-accent);
-  --accent-foreground: var(--palette-primary-300);
-
-  --destructive: var(--palette-danger-500);
-  --destructive-hover: var(--palette-danger-600);
-  --destructive-foreground: var(--palette-white);
-  --destructive-text: var(--palette-danger-400);
-  --link: var(--palette-primary-400);
+  --accent: color-mix(in srgb, var(--palette-neutral-0) 5.9%, transparent);
+  --accent-foreground: var(--palette-neutral-100);
+  --hover: color-mix(in srgb, var(--palette-neutral-0) 5.9%, transparent);
+  --pressed: color-mix(in srgb, var(--palette-neutral-0) 10.2%, transparent);
+  --selected-foreground: var(--palette-brand-300);
 
   --success: var(--palette-success-500);
+  --success-strong: var(--palette-success-300);
+  --success-soft: color-mix(in srgb, var(--palette-success-500) 16.1%, transparent);
+  --success-border: color-mix(in srgb, var(--palette-success-500) 32.2%, transparent);
   --success-foreground: var(--palette-neutral-950);
-  --success-soft: color-mix(in srgb, var(--palette-success-500) 18%, var(--palette-surface-850));
+
   --warning: var(--palette-warning-500);
-  --warning-foreground: var(--palette-neutral-950);
-  --warning-soft: color-mix(in srgb, var(--palette-warning-500) 18%, var(--palette-surface-850));
-  --info: var(--palette-primary-400);
+  --warning-strong: var(--palette-warning-300);
+  --warning-soft: color-mix(in srgb, var(--palette-warning-500) 16.1%, transparent);
+  --warning-border: color-mix(in srgb, var(--palette-warning-500) 32.2%, transparent);
+
+  --destructive: var(--palette-danger-500);
+  --destructive-hover: var(--palette-danger-300);
+  --destructive-strong: var(--palette-danger-300);
+  --destructive-soft: color-mix(in srgb, var(--palette-danger-500) 16.9%, transparent);
+  --destructive-border: color-mix(in srgb, var(--palette-danger-500) 32.2%, transparent);
+  --destructive-foreground: var(--palette-neutral-950);
+
+  --info: var(--palette-info-500);
+  --info-strong: var(--palette-info-300);
+  --info-soft: color-mix(in srgb, var(--palette-info-500) 16.1%, transparent);
+  --info-border: color-mix(in srgb, var(--palette-info-500) 32.2%, transparent);
   --info-foreground: var(--palette-neutral-950);
-  --info-soft: var(--palette-surface-accent);
 
-  --border: var(--palette-surface-700);
-  --border-strong: var(--palette-surface-600);
-  --input: var(--palette-neutral-500);
-  --ring: var(--palette-primary-400);
+  --highlight: color-mix(in srgb, var(--palette-honey-500) 22%, transparent);
+  --highlight-foreground: var(--palette-neutral-100);
 
-  --sidebar: var(--palette-surface-900);
+  --border: color-mix(in srgb, var(--palette-neutral-0) 9%, transparent);
+  --border-strong: color-mix(in srgb, var(--palette-neutral-0) 14.9%, transparent);
+  --input: var(--palette-neutral-550);
+  --ring: var(--palette-brand-500);
+  --ring-soft: color-mix(in srgb, var(--palette-brand-500) 29.8%, transparent);
+
+  --sidebar: var(--palette-dark-950);
   --sidebar-foreground: var(--palette-neutral-100);
-  --sidebar-primary: var(--palette-primary-600);
-  --sidebar-primary-foreground: var(--palette-white);
-  --sidebar-accent: var(--palette-surface-accent);
-  --sidebar-accent-foreground: var(--palette-primary-300);
-  --sidebar-border: var(--palette-surface-700);
-  --sidebar-ring: var(--palette-primary-400);
+  --sidebar-primary: var(--palette-brand-500);
+  --sidebar-primary-foreground: var(--palette-neutral-950);
+  --sidebar-accent: color-mix(in srgb, var(--palette-neutral-0) 5.9%, transparent);
+  --sidebar-accent-foreground: var(--palette-neutral-100);
+  --sidebar-border: color-mix(in srgb, var(--palette-neutral-0) 7.1%, transparent);
+  --sidebar-ring: var(--palette-brand-500);
 
-  --chart-1: var(--palette-primary-400);
-  --chart-2: var(--palette-primary-300);
-  --chart-3: var(--palette-primary-200);
-  --chart-4: var(--palette-neutral-400);
-  --chart-5: var(--palette-primary-700);
+  --code: var(--palette-dark-950);
+  --code-foreground: var(--palette-neutral-100);
+  --code-highlight: color-mix(in srgb, var(--palette-brand-500) 12.2%, transparent);
+  --code-number: var(--palette-neutral-400);
 
-  --shadow-color: 240 10% 2%;
-  --shadow-xs: 0 1px 2px 0 hsl(var(--shadow-color) / 0.5);
-  --shadow-sm: 0 1px 3px 0 hsl(var(--shadow-color) / 0.5);
-  --shadow-md: 0 2px 6px -1px hsl(var(--shadow-color) / 0.55), 0 6px 14px -3px hsl(var(--shadow-color) / 0.5);
-  --shadow-lg: 0 10px 22px -6px hsl(var(--shadow-color) / 0.6), 0 20px 44px -10px hsl(var(--shadow-color) / 0.55);
-  --shadow-xl: 0 16px 32px -8px hsl(var(--shadow-color) / 0.65), 0 36px 70px -16px hsl(var(--shadow-color) / 0.6);
+  --selection: var(--palette-brand-900);
+  --selection-foreground: var(--palette-neutral-0);
+  --overlay: color-mix(in srgb, var(--palette-neutral-950) 60%, transparent);
+
+  --chart-1: var(--palette-brand-500);
+  --chart-2: var(--palette-teal-300);
+  --chart-3: var(--palette-amber-300);
+  --chart-4: var(--palette-rose-300);
+  --chart-5: var(--palette-neutral-400);
+
+  --tint-blue-soft: color-mix(in srgb, var(--palette-brand-500) 18%, transparent);
+  --tint-blue-strong: var(--palette-brand-300);
+  --tint-teal-soft: color-mix(in srgb, var(--palette-teal-600) 18%, transparent);
+  --tint-teal-strong: var(--palette-teal-300);
+  --tint-amber-soft: color-mix(in srgb, var(--palette-amber-600) 18%, transparent);
+  --tint-amber-strong: var(--palette-amber-300);
+  --tint-rose-soft: color-mix(in srgb, var(--palette-rose-600) 18%, transparent);
+  --tint-rose-strong: var(--palette-rose-300);
+  --tint-violet-soft: color-mix(in srgb, var(--palette-violet-600) 18%, transparent);
+  --tint-violet-strong: var(--palette-violet-300);
+  --tint-slate-soft: color-mix(in srgb, var(--palette-neutral-550) 18%, transparent);
+  --tint-slate-strong: var(--palette-neutral-200);
+
+  /* On a dark background a light inner rule replaces the invisible shadow. */
+  --shadow-xs: 0 1px 2px 0 rgb(0 0 0 / 0.3);
+  --shadow-sm: inset 0 1px 0 0 rgb(255 255 255 / 0.04), 0 1px 3px 0 rgb(0 0 0 / 0.4);
+  --shadow-composer: inset 0 1px 0 0 rgb(255 255 255 / 0.05), 0 8px 24px -8px rgb(0 0 0 / 0.6);
+  --shadow-md: 0 0 0 1px rgb(255 255 255 / 0.07), 0 12px 28px -6px rgb(0 0 0 / 0.7);
+  --shadow-lg: 0 0 0 1px rgb(255 255 255 / 0.08), 0 24px 56px -12px rgb(0 0 0 / 0.8);
 }
 
 @media (prefers-reduced-motion: reduce) {

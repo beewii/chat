@@ -120,7 +120,7 @@ templ organizationSwitcher(shell Shell) {
 				data-organization-switcher
 				class={ "flex min-h-12 w-full cursor-pointer items-center gap-2.5 rounded-[8px] border border-border bg-card px-2.5 py-1.5 text-left hover:border-input " + focusOutline }
 			>
-				<span aria-hidden="true" class="grid size-[30px] flex-none place-items-center rounded-[7px] bg-accent text-[12px] font-bold text-link">{ Initials(shell.OrganizationName) }</span>
+				<span aria-hidden="true" class="grid size-[30px] flex-none place-items-center rounded-[7px] bg-tint-blue-soft text-[12px] font-bold text-tint-blue-strong">{ Initials(shell.OrganizationName) }</span>
 				<span class="flex min-w-0 flex-1 flex-col">
 					<span class="text-[11px] text-muted-foreground">Organisation</span>
 					<span class="truncate font-semibold">{ shell.OrganizationName }</span>
@@ -132,10 +132,10 @@ templ organizationSwitcher(shell Shell) {
 					for _, organization := range shell.Organizations {
 						@dropdownmenu.RadioItem(dropdownmenu.RadioItemProps{
 							Value:      organization.Slug,
-							Class:      menuItem + " min-h-11 py-1 pr-2.5 pl-2.5 [&>[data-slot=dropdown-menu-radio-item-indicator]]:static [&>[data-slot=dropdown-menu-radio-item-indicator]]:order-last [&>[data-slot=dropdown-menu-radio-item-indicator]]:text-link",
+							Class:      menuItem + " min-h-11 py-1 pr-2.5 pl-2.5 [&>[data-slot=dropdown-menu-radio-item-indicator]]:static [&>[data-slot=dropdown-menu-radio-item-indicator]]:order-last [&>[data-slot=dropdown-menu-radio-item-indicator]]:text-brand",
 							Attributes: templ.Attributes{"data-href": "/o/" + organization.Slug + "/"},
 						}) {
-							<span aria-hidden="true" class="grid size-[26px] flex-none place-items-center rounded-[6px] bg-accent text-[11px] font-bold text-link">{ Initials(organization.Name) }</span>
+							<span aria-hidden="true" class="grid size-[26px] flex-none place-items-center rounded-[6px] bg-tint-blue-soft text-[11px] font-bold text-tint-blue-strong">{ Initials(organization.Name) }</span>
 							<span class="flex min-w-0 flex-1 flex-col">
 								<span class="font-semibold" data-organization-name>{ organization.Name }</span>
 								<span class="text-[12px] text-muted-foreground">Rôle : { organization.Role }</span>
@@ -233,7 +233,7 @@ templ accountMenu(shell Shell) {
 			{ dropdownmenu.Trigger(ctx)... }
 			class={ "flex min-h-12 w-full cursor-pointer items-center gap-2.5 rounded-[8px] px-2 py-1 text-left hover:bg-accent " + focusOutline }
 		>
-			<span aria-hidden="true" class="grid size-8 flex-none place-items-center rounded-full bg-accent text-[12px] font-bold text-muted-foreground">{ Initials(shell.User.Name) }</span>
+			<span aria-hidden="true" class="grid size-8 flex-none place-items-center rounded-full bg-tint-slate-soft text-[12px] font-bold text-tint-slate-strong">{ Initials(shell.User.Name) }</span>
 			<span class="flex min-w-0 flex-1 flex-col">
 				<span class="truncate font-semibold">{ shell.User.Name }</span>
 				<span class="text-[12px] text-muted-foreground">Compte</span>
@@ -319,7 +319,7 @@ templ accountFallback(shell Shell) {
 		}
 		<li>
 			<form method="post" action="/sign-out" hx-boost="false">
-				<button type="submit" class="cursor-pointer text-link underline">Se déconnecter</button>
+				<button type="submit" class="cursor-pointer text-brand underline">Se déconnecter</button>
 			</form>
 		</li>
 	</ul>
@@ -330,7 +330,7 @@ templ accountFallback(shell Shell) {
 templ CenteredShell() {
 	<main id="contenu" class="flex h-svh overflow-y-auto p-6">
 		<div class="m-auto grid w-full max-w-sm gap-4">
-			<div class="grid gap-4 rounded-[14px] border border-border bg-card p-5 shadow-xl">
+			<div class="grid gap-4 rounded-[14px] border border-border bg-card p-5 shadow-lg">
 				<div class="flex min-w-0 items-center gap-2.5">
 					@BrandName()
 				</div>

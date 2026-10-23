@@ -144,7 +144,7 @@ templ FormField(id, label string) {
 
 // FieldError says what is missing and how to correct it.
 templ FieldError(id, message string) {
-	<p id={ id } role="alert" class="text-[13px] leading-snug text-destructive-text">{ message }</p>
+	<p id={ id } role="alert" class="text-[13px] leading-snug text-destructive-strong">{ message }</p>
 }
 
 // TableCard holds a wide table in a bordered card that scrolls sideways.
@@ -169,7 +169,7 @@ templ ErrorAlert(title, message string) {
 
 // InfoNotice states a fact about the page, such as a read-only console.
 templ InfoNotice(message string) {
-	@alert.Alert(alert.Props{Class: "border-[color-mix(in_srgb,var(--info)_40%,var(--border))] bg-info-soft"}) {
+	@alert.Alert(alert.Props{Class: "border-info-border bg-info-soft"}) {
 		@icon.Info(icon.Props{Class: "text-info", Attributes: templ.Attributes{"aria-hidden": "true"}})
 		@alert.Description() {
 			{ message }

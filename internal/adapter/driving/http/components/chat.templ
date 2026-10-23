@@ -125,7 +125,7 @@ templ StreamLost(m chatdomain.Message, conversationPath string) {
 	<article id={ messageID(m) } aria-label="Réponse indisponible">
 		<p role="alert" class="m-0 text-[14px] text-pretty text-muted-foreground">
 			La réponse n'a pas pu être suivie.
-			<a href={ templ.SafeURL(conversationPath) } class="font-semibold text-link underline underline-offset-4">Recharger la conversation</a>
+			<a href={ templ.SafeURL(conversationPath) } class="font-semibold text-brand underline underline-offset-4">Recharger la conversation</a>
 		</p>
 	</article>
 }
@@ -170,7 +170,7 @@ templ ChatComposer(c Composer) {
 	>
 		<div class="mx-auto grid max-w-[820px] gap-2">
 			if c.FieldError != "" {
-				<p id="composer-error" role="alert" class="m-0 rounded-[8px] bg-danger-soft px-3 py-2 text-[13px] text-pretty">{ c.FieldError }</p>
+				<p id="composer-error" role="alert" class="m-0 rounded-[8px] border border-destructive-border bg-destructive-soft px-3 py-2 text-[13px] text-pretty">{ c.FieldError }</p>
 			}
 			if len(c.Reattach) > 0 {
 				@reattachNotice(c.Reattach)
@@ -198,7 +198,7 @@ templ ChatComposer(c Composer) {
 							Arrêter
 						}
 					} else {
-						@button.Button(button.Props{Type: button.TypeSubmit, Disabled: c.Disabled, Attributes: templ.Attributes{"data-send": true}}) {
+						@button.Button(button.Props{Type: button.TypeSubmit, Disabled: c.Disabled, Class: "bg-brand text-brand-foreground hover:bg-brand-hover", Attributes: templ.Attributes{"data-send": true}}) {
 							@icon.ArrowUp(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
 							Envoyer
 						}

@@ -13,12 +13,18 @@ await copyFile(
 
 // The CSP allows same-origin fonts only, so the interface typefaces are
 // served from the application. Latin and Latin Extended cover the French UI.
-for (const family of ["geist", "geist-mono"]) {
-  for (const subset of ["latin", "latin-ext"]) {
-    const file = `${family}-${subset}-wght-normal.woff2`;
-    await copyFile(
-      new URL(`../node_modules/@fontsource-variable/${family}/files/${file}`, import.meta.url),
-      new URL(`../assets/vendor/fonts/${file}`, import.meta.url),
-    );
+const fonts = [
+  ["schibsted-grotesk", ["normal", "italic"]],
+  ["geist-mono", ["normal"]],
+];
+for (const [family, styles] of fonts) {
+  for (const style of styles) {
+    for (const subset of ["latin", "latin-ext"]) {
+      const file = `${family}-${subset}-wght-${style}.woff2`;
+      await copyFile(
+        new URL(`../node_modules/@fontsource-variable/${family}/files/${file}`, import.meta.url),
+        new URL(`../assets/vendor/fonts/${file}`, import.meta.url),
+      );
+    }
   }
 }

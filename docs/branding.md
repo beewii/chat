@@ -3,7 +3,9 @@
 The chat carries no fixed brand. One image serves any deployment, which names
 and styles the product at runtime: Beewii Chat, a partner brand, or a
 customer's own. No template, stylesheet or core package names a brand; the
-repository ships a neutral one, called `Chat`, with the default palette.
+repository ships a neutral one, called `Chat`, with the default palette: the palette of the design system v2
+(neutrals tinted toward hue 265, a blue brand, a honey highlight), Schibsted
+Grotesk and Geist Mono.
 
 ## Variables
 
@@ -57,28 +59,38 @@ Reference assets with relative URLs, which resolve under `/brand/`:
 }
 
 :root {
-  --palette-primary-600: #1f5fbf;
-  --palette-primary-700: #1a4f9f;
+  --palette-brand-600: #1f5fbf;
+  --palette-brand-700: #1a4f9f;
   --palette-font-brand: "Brand", var(--palette-font-sans);
 }
 ```
 
 Override the layer 1 variables of `assets/css/theme/palette.css` only:
 
-- `--palette-primary-50` to `--palette-primary-900`: actions, links, focus,
-  accents;
-- `--palette-neutral-50` to `--palette-neutral-950`: text, surfaces, borders;
-- `--palette-surface-950` to `--palette-surface-600` and
-  `--palette-surface-accent`: dark mode surfaces;
-- `--palette-success-*`, `--palette-warning-*`, `--palette-danger-*`: status
-  colors;
-- `--palette-white`;
+- `--palette-brand-50` to `--palette-brand-900`: links, focus, selection, the
+  send action;
+- `--palette-neutral-0` to `--palette-neutral-950` (with 25 and 550): text,
+  surfaces, borders and the ink of the primary action;
+- `--palette-ink-sidebar`: the light sidebar;
+- `--palette-dark-950` to `--palette-dark-750`: dark mode surfaces;
+- `--palette-honey-*`: text highlights;
+- `--palette-success-*`, `--palette-warning-*`, `--palette-danger-*`,
+  `--palette-info-*`: status colors;
+- `--palette-teal-*`, `--palette-rose-*`, `--palette-violet-*`,
+  `--palette-amber-*`: tints of avatars and application tiles;
 - `--palette-font-sans`, `--palette-font-mono` and `--palette-font-brand`,
   the typeface of the product name.
 
 `assets/css/theme/tokens.css` maps these values to semantic roles for light
-and dark (`.dark`); keep the contrast those roles require, at least 4.5:1 for
-text and 3:1 for controls. Overriding a semantic role or a component rule is
+and dark (`.dark`). Translucent roles (`*-soft`, `*-border`, hover and
+selection veils) mix a palette color with transparency, so they follow an
+override. Keep the contrast those roles require, at least 4.5:1 for text and
+3:1 for controls.
+
+The design system v2 renamed the palette: `--palette-primary-*` became
+`--palette-brand-*`, `--palette-surface-*` became `--palette-dark-*`, and
+`--palette-white` became `--palette-neutral-0`. A stylesheet written for the
+former names no longer applies and must be renamed. Overriding a semantic role or a component rule is
 not a supported contract and may break with any release.
 
 ## BeeWii brand pack
@@ -87,10 +99,8 @@ The Beewii Chat deployment keeps its brand pack in its deployment repository,
 not here:
 
 - the BeeWii monogram as logo and favicon;
-- a stylesheet that maps the primitives of the BeeWii Design System (brand
-  blue, slate neutrals, ink dark surfaces, its green, amber and red) to the
-  `--palette-*` variables, and Quicksand to `--palette-font-brand`;
-- Quicksand (SIL Open Font License) in the assets directory;
+- no color stylesheet: the default palette and typefaces are those of the
+  BeeWii Design System v2;
 - `CHAT_BRAND_NAME` and `CHAT_BRAND_TAGLINE` as the deployment names the
   product.
 
