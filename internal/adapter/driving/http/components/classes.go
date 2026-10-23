@@ -48,3 +48,6 @@ func messageActions(latest bool) string {
 	}
 	return actions + " md:opacity-0 md:group-hover/turn:opacity-100 md:group-focus-within/turn:opacity-100 transition-opacity duration-(--duration-base)"
 }
+
+// roundButton is the 40 px round action of the composer.
+const roundButton = buttonReset + " size-10 flex-none rounded-full p-0 [&_svg]:size-[18px]"

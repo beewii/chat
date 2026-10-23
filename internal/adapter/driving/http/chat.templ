@@ -19,7 +19,7 @@ import (
 templ chatFrame(shell appcomponents.Shell, heading templ.Component) {
 	@appcomponents.AppShell(shell) {
 		<div class="flex h-full min-h-0 flex-col">
-			<header class="flex min-h-14 flex-none items-center gap-1.5 border-b border-border px-[clamp(8px,2vw,16px)] py-1.5">
+			<header class="flex min-h-[52px] flex-none items-center gap-1.5 border-b border-border px-[clamp(8px,2vw,16px)] py-1.5">
 				@appcomponents.SidebarOpenButton()
 				@heading
 			</header>
@@ -44,37 +44,47 @@ templ chatPage(state chatState) {
 	}
 }
 
+// chatMain greets the member above the composer, at the optical center of
+// the screen; below md the composer stays at the bottom.
 templ chatMain(state chatState) {
 	<title>{ appcomponents.PageTitle(ctx, "Nouvelle conversation - "+state.Organization.Name) }</title>
-	@chatFrame(state.Shell, chatHeading("Nouvelle conversation", state.Organization.Name)) {
-		<div class="min-h-0 flex-1 overflow-y-auto">
-			<div class="mx-auto grid w-full max-w-[760px] gap-6 px-[clamp(16px,4vw,40px)] py-8">
+	@chatFrame(state.Shell, welcomeHeading()) {
+		<div class="flex min-h-0 flex-1 flex-col overflow-y-auto">
+			<div class="min-h-6 flex-1"></div>
+			<div class="mx-auto grid w-full max-w-[768px] gap-6 px-4 pb-6 md:px-6">
 				if state.Problem != chatProblemNone {
 					@chatUnavailable(state.Problem)
 				} else {
-					<div class="grid gap-1.5">
-						<h2 class="m-0 text-[clamp(24px,3.4vw,32px)] font-semibold tracking-[-0.015em]">{ "Bonjour " + appcomponents.FirstName(state.Shell.User.Name) + "." }</h2>
-						<p class="m-0 text-[17px] text-pretty text-muted-foreground">{ "Choisissez un modèle, puis écrivez votre message. Vos conversations dans " + state.Organization.Name + " ne sont visibles que par vous." }</p>
+					<div class="grid gap-1.5 text-center max-md:text-left">
+						<h2 class="m-0 text-[32px] leading-10 font-semibold tracking-[-0.025em] max-md:text-[28px] max-md:leading-9">{ greeting(state.Shell.User.FirstName) }</h2>
+						<p class="m-0 text-[15px] leading-[22px] text-pretty text-muted-foreground">{ "Vos conversations dans " + state.Organization.Name + " ne sont visibles que par vous." }</p>
 					</div>
-					@appcomponents.ModelList(appcomponents.OfferedModels(state.Choice.Models, state.Choice.Selected), state.Choice.Profiles)
 				}
 			</div>
+			@appcomponents.ChatComposer(appcomponents.Composer{
+				Action:      chatPath(state.Organization.Slug),
+				Draft:       state.Draft,
+				FieldError:  state.FieldError,
+				ModelLabel:  appcomponents.ModelLabel(state.Choice.Selected, state.Choice.Models),
+				Models:      appcomponents.OfferedModels(state.Choice.Models, state.Choice.Selected),
+				Selected:    state.Choice.Selected,
+				Profiles:    state.Choice.Profiles,
+				Preview:     state.Preview,
+				Disabled:    state.Problem != chatProblemNone,
+				Help:        chatComposerHelp(state.Problem != chatProblemNone, false, false),
+				AttachLimit: state.AttachLimit,
+				Reattach:    state.Reattach,
+			})
+			<div class="flex-[1.4] max-md:hidden"></div>
 		</div>
-		@appcomponents.ChatComposer(appcomponents.Composer{
-			Action:      chatPath(state.Organization.Slug),
-			Draft:       state.Draft,
-			FieldError:  state.FieldError,
-			ModelLabel:  appcomponents.ModelLabel(state.Choice.Selected, state.Choice.Models),
-			Models:      appcomponents.OfferedModels(state.Choice.Models, state.Choice.Selected),
-			Selected:    state.Choice.Selected,
-			Profiles:    state.Choice.Profiles,
-			Preview:     state.Preview,
-			Disabled:    state.Problem != chatProblemNone,
-			Help:        chatComposerHelp(state.Problem != chatProblemNone, false, false),
-			AttachLimit: state.AttachLimit,
-			Reattach:    state.Reattach,
-		})
 	}
+}
+
+// welcomeHeading names the new conversation page for assistive technology;
+// the greeting is its visible title.
+templ welcomeHeading() {
+	<h1 id="page-heading" class="sr-text">Nouvelle conversation</h1>
+	<span class="flex-1"></span>
 }
 
 // chatUnavailable explains why no model can answer.
@@ -113,13 +123,11 @@ templ conversationMain(state conversationState) {
 				<a href={ templ.SafeURL(chatPath(state.Organization.Slug)) } class="font-semibold text-brand underline underline-offset-4">Nouvelle conversation</a>
 			</div>
 		}
-		<div class="min-h-0 flex-1 overflow-y-auto">
-			@appcomponents.Thread(state.Messages, label, func(id int64) string {
-				return replyPath(state.Organization.Slug, state.Conversation.ID, id)
-			}, func(id int64) string {
-				return messagePath(state.Organization.Slug, state.Conversation.ID, id)
-			})
-		</div>
+		@appcomponents.Thread(state.Messages, label, func(id int64) string {
+			return replyPath(state.Organization.Slug, state.Conversation.ID, id)
+		}, func(id int64) string {
+			return messagePath(state.Organization.Slug, state.Conversation.ID, id)
+		})
 		@appcomponents.ChatComposer(state.composer())
 	}
 }

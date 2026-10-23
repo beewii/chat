@@ -165,13 +165,12 @@ func (c Composer) textarea() textarea.Props {
 		ID:          "composer",
 		Name:        "message",
 		Value:       c.Draft,
-		Rows:        3,
+		Rows:        2,
 		Placeholder: placeholder,
-		// While a reply generates, the draft stays read-only rather than
-		// disabled, so Stop posts it.
+		// While a reply generates, the draft stays editable rather than
+		// disabled, so Stop posts it; only sending waits for the end.
 		Disabled:   c.Disabled && c.StopPath == "",
-		ReadOnly:   c.StopPath != "",
-		Class:      "max-h-60 min-h-[76px] resize-y border-0 bg-transparent text-[15px] shadow-none focus-visible:ring-0 dark:bg-transparent",
+		Class:      "max-h-[260px] min-h-14 resize-none border-0 bg-transparent px-[18px] pt-3.5 pb-1 text-[16px] leading-[26px] shadow-none [field-sizing:content] focus-visible:ring-0 disabled:cursor-not-allowed dark:bg-transparent",
 		Attributes: attributes,
 	}
 }

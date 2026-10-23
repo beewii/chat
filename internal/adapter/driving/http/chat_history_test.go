@@ -170,6 +170,22 @@ func TestConversationHeaderNamesTheModelOnceAndGroupsItsActions(t *testing.T) {
 	}
 }
 
+func TestConversationScrollsWithTheMessageScroller(t *testing.T) {
+	f := newChatFixture(t)
+	path := f.start(t, "Bonjour")
+	f.settle(t, path)
+	full, fragment := pageBodies(t, f.handler, path)
+	for _, body := range []string{full, fragment} {
+		assertContains(t, body,
+			`data-slot="message-scroller"`, `data-templ-auto-scroll`, `data-slot="message-scroller-viewport"`,
+			// Without JavaScript the transcript stays visible.
+			"data-pending-scroll:visible", `role="log"`, `aria-label="Fil de la conversation"`, "data-thread",
+			`data-message-id="message-`, `data-scroll-anchor="true"`, `data-scroll-anchor="false"`,
+			`aria-label="Aller à la fin de la conversation"`, "max-w-[768px]",
+		)
+	}
+}
+
 func TestDeletePageOpensTheDialog(t *testing.T) {
 	f := newChatFixture(t)
 	path := f.start(t, "Bonjour")

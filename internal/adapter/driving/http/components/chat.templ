@@ -7,8 +7,10 @@ import (
 	"github.com/beewii/chat/internal/adapter/driving/http/ui/badge"
 	"github.com/beewii/chat/internal/adapter/driving/http/ui/bubble"
 	"github.com/beewii/chat/internal/adapter/driving/http/ui/button"
+	"github.com/beewii/chat/internal/adapter/driving/http/ui/dropdownmenu"
 	"github.com/beewii/chat/internal/adapter/driving/http/ui/icon"
 	"github.com/beewii/chat/internal/adapter/driving/http/ui/message"
+	"github.com/beewii/chat/internal/adapter/driving/http/ui/messagescroller"
 	"github.com/beewii/chat/internal/adapter/driving/http/ui/nativeselect"
 	"github.com/beewii/chat/internal/adapter/driving/http/ui/textarea"
 
@@ -18,11 +20,25 @@ import (
 // Thread is the transcript of a conversation, oldest message first. Only
 // the latest reply can be regenerated; a held message is reviewed in place.
 templ Thread(messages []chatdomain.Message, modelLabel string, replyPath, messagePath func(int64) string) {
-	<div role="log" aria-label="Fil de la conversation" class="mx-auto grid w-full max-w-[820px] gap-7 px-[clamp(16px,4vw,40px)] pt-7 pb-10" data-thread>
-		for i, m := range messages {
-			@ChatMessage(m, MessageView{ModelLabel: modelLabel, ReplyPath: replyPath(m.ID), MessagePath: messagePath(m.ID), Latest: i == len(messages)-1})
+	// The conversation opens at its end and follows a streamed reply while
+	// the member stays near it; scrolled up, "Aller à la fin" brings it back.
+	// Without JavaScript the viewport is a plain scrolling region.
+	@messagescroller.Provider(messagescroller.ProviderProps{AutoScroll: true}) {
+		@messagescroller.MessageScroller(messagescroller.Props{Class: "min-h-0 flex-1"}) {
+			@messagescroller.Viewport(messagescroller.ViewportProps{Class: "data-pending-scroll:visible"}) {
+				@messagescroller.Content(messagescroller.ContentProps{Class: "mx-auto w-full max-w-[768px] gap-6 px-[clamp(16px,3vw,24px)] pt-7 pb-10", Attributes: templ.Attributes{"aria-label": "Fil de la conversation", "data-thread": true}}) {
+					for i, m := range messages {
+						@messagescroller.Item(messagescroller.ItemProps{MessageID: messageID(m), ScrollAnchor: m.Role == chatdomain.RoleUser}) {
+							@ChatMessage(m, MessageView{ModelLabel: modelLabel, ReplyPath: replyPath(m.ID), MessagePath: messagePath(m.ID), Latest: i == len(messages)-1})
+						}
+					}
+				}
+			}
+			@messagescroller.Button(messagescroller.ButtonProps{Direction: messagescroller.DirectionEnd, Variant: button.VariantOutline, Class: "absolute bottom-3 left-1/2 size-9 -translate-x-1/2 rounded-full border-0 bg-popover text-foreground shadow-md hover:bg-muted", Attributes: templ.Attributes{"aria-label": "Aller à la fin de la conversation", "title": "Aller à la fin"}}) {
+				@icon.ArrowDown(icon.Props{Size: 16, Attributes: templ.Attributes{"aria-hidden": "true"}})
+			}
 		}
-	</div>
+	}
 }
 
 // ChatMessage renders one turn as an article: member text in a bubble, a
@@ -129,10 +145,18 @@ templ pendingReply(m chatdomain.Message, view MessageView) {
 // instead of reconnecting in a loop.
 templ StreamLost(m chatdomain.Message, conversationPath string) {
 	<article id={ messageID(m) } aria-label="Réponse indisponible">
-		<p role="alert" class="m-0 text-[14px] text-pretty text-muted-foreground">
-			La réponse n'a pas pu être suivie.
-			<a href={ templ.SafeURL(conversationPath) } class="font-semibold text-brand underline underline-offset-4">Recharger la conversation</a>
-		</p>
+		@alert.Alert(alert.Props{Class: "border-border bg-card"}) {
+			@icon.WifiOff(icon.Props{Class: "text-muted-foreground", Attributes: templ.Attributes{"aria-hidden": "true"}})
+			@alert.Title() {
+				La réponse n'a pas pu être suivie.
+			}
+			@alert.Description() {
+				<p class="m-0">La connexion a été interrompue. La réponse continue d'être générée sur le serveur : rechargez la conversation pour la retrouver.</p>
+				@LinkButton(button.Props{Href: conversationPath, Variant: button.VariantOutline, Size: button.SizeSm, Class: "mt-2"}) {
+					Recharger la conversation
+				}
+			}
+		}
 	</article>
 }
 
@@ -170,31 +194,33 @@ templ ChatComposer(c Composer) {
 		if c.SwapOOB {
 			hx-swap-oob="true"
 		}
-		class="flex-none px-[clamp(10px,3vw,32px)] pt-1.5 pb-3.5"
+		class="flex-none px-2 pt-1.5 pb-[max(14px,env(safe-area-inset-bottom))] md:px-6"
 		data-composer
 	>
-		<div class="mx-auto grid max-w-[820px] gap-2">
+		<div class="mx-auto grid max-w-[768px] gap-2">
 			if c.FieldError != "" {
-				<p id="composer-error" role="alert" class="m-0 rounded-[8px] border border-destructive-border bg-destructive-soft px-3 py-2 text-[13px] text-pretty">{ c.FieldError }</p>
+				<p id="composer-error" role="alert" class="m-0 rounded-xl border border-destructive-border bg-destructive-soft px-3 py-2 text-[13px] text-pretty">{ c.FieldError }</p>
 			}
 			if len(c.Reattach) > 0 {
 				@reattachNotice(c.Reattach)
 			}
-			@composerDocuments()
-			<div class="grid gap-2 rounded-[14px] border border-input bg-card p-2 shadow-sm focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50">
+			// A floating card: its whole frame shows the focus, with the
+			// ring and its soft halo.
+			<div class="grid rounded-4xl bg-card shadow-[inset_0_0_0_1px_var(--border-strong),var(--shadow-composer)] transition-shadow duration-(--duration-base) focus-within:shadow-[inset_0_0_0_1px_var(--ring),0_0_0_3px_var(--ring-soft),var(--shadow-composer)] has-[textarea:disabled]:bg-muted has-[textarea:disabled]:shadow-[inset_0_0_0_1px_var(--border)]">
+				<div class="px-2.5 pt-2.5 empty:hidden has-[[data-attachment-chips]:empty]:hidden">
+					@composerDocuments()
+				</div>
 				<label for="composer" class="sr-text">{ "Votre message à " + c.ModelLabel }</label>
 				@textarea.Textarea(c.textarea())
-				<div class="flex flex-wrap items-center gap-2">
+				<div class="flex flex-wrap items-center gap-2 px-2.5 pb-2.5">
 					@attachButton(c)
-					if len(c.Models) > 0 {
-						<label for="composer-model" class="text-[13px] text-muted-foreground">Modèle</label>
-						@nativeselect.NativeSelect(nativeselect.Props{ID: "composer-model", Name: "model", Disabled: c.Disabled, Class: "min-w-0 max-w-[260px]"}) {
-							for _, model := range c.Models {
-								@nativeselect.Option(nativeselect.OptionProps{Value: model.ID, Selected: model.ID == c.Selected}) {
-									{ labels[model.ID] }
-								}
-							}
-						}
+					switch  {
+						case len(c.Models) == 1:
+							// One model: a static label, no false choice.
+							<input type="hidden" name="model" value={ c.Models[0].ID }/>
+							<span class="inline-flex h-8 items-center rounded-full bg-secondary px-3 text-[13px] font-medium">{ labels[c.Models[0].ID] }</span>
+						case len(c.Models) > 1:
+							@modelChoice(c, labels)
 					}
 					if notices := c.pseudonymizations(labels); len(notices) > 0 {
 						// The status of the selected model shows, next to the
@@ -207,14 +233,12 @@ templ ChatComposer(c Composer) {
 					}
 					<span class="flex-1"></span>
 					if c.StopPath != "" {
-						@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Attributes: templ.Attributes{"formaction": c.StopPath + "/stop", "formenctype": "application/x-www-form-urlencoded", "formnovalidate": true}}) {
-							@icon.Square(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
-							Arrêter
+						@button.Button(button.Props{Type: button.TypeSubmit, Class: roundButton + " bg-primary text-primary-foreground hover:bg-primary-hover", Attributes: templ.Attributes{"aria-label": "Arrêter la génération", "title": "Arrêter", "formaction": c.StopPath + "/stop", "formenctype": "application/x-www-form-urlencoded", "formnovalidate": true}}) {
+							@icon.Square(icon.Props{Size: 12, Class: "fill-current", Attributes: templ.Attributes{"aria-hidden": "true"}})
 						}
 					} else {
-						@button.Button(button.Props{Type: button.TypeSubmit, Disabled: c.Disabled, Class: "bg-brand text-brand-foreground hover:bg-brand-hover", Attributes: templ.Attributes{"data-send": true}}) {
-							@icon.ArrowUp(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
-							Envoyer
+						@button.Button(button.Props{Type: button.TypeSubmit, Disabled: c.Disabled, Class: roundButton + " bg-brand text-brand-foreground hover:bg-brand-hover disabled:bg-secondary-hover disabled:text-muted-foreground disabled:opacity-100", Attributes: templ.Attributes{"aria-label": "Envoyer", "title": "Envoyer (Entrée)", "data-send": true}}) {
+							@icon.ArrowUp(icon.Props{Size: 18, Attributes: templ.Attributes{"aria-hidden": "true"}})
 						}
 					}
 				</div>
@@ -228,6 +252,77 @@ templ ChatComposer(c Composer) {
 			</p>
 		</div>
 	</form>
+}
+
+// modelChoice is the model of a new conversation: a native select, which
+// chat.js replaces with a menu that shows, at the moment of the choice, what
+// the gateway declares of each model and what it does with its messages.
+// Picking in the menu sets the select, which the form posts.
+templ modelChoice(c Composer, labels map[string]string) {
+	<span class="inline-flex min-w-0 items-center gap-2" data-model-select>
+		<label for="composer-model" class="text-[13px] text-muted-foreground">Modèle</label>
+		@nativeselect.NativeSelect(nativeselect.Props{ID: "composer-model", Name: "model", Disabled: c.Disabled, Class: "min-w-0 max-w-[260px]"}) {
+			for _, model := range c.Models {
+				@nativeselect.Option(nativeselect.OptionProps{Value: model.ID, Selected: model.ID == c.Selected}) {
+					{ labels[model.ID] }
+				}
+			}
+		}
+	</span>
+	@dropdownmenu.DropdownMenu(dropdownmenu.Props{ID: "model-menu"}) {
+		<button
+			{ dropdownmenu.Trigger(ctx)... }
+			hidden
+			disabled?={ c.Disabled }
+			aria-label={ "Modèle : " + labels[c.Selected] }
+			data-model-menu-trigger
+			class={ "inline-flex h-8 max-w-[260px] min-w-0 cursor-pointer items-center gap-1.5 rounded-full bg-secondary pr-2.5 pl-3 text-[13px] font-medium hover:bg-secondary-hover aria-expanded:bg-secondary-hover " + focusOutline }
+		>
+			<span class="truncate" data-model-menu-label>{ labels[c.Selected] }</span>
+			@icon.ChevronDown(icon.Props{Size: 14, Class: "flex-none text-muted-foreground", Attributes: templ.Attributes{"aria-hidden": "true"}})
+		</button>
+		@dropdownmenu.Content(dropdownmenu.ContentProps{Side: dropdownmenu.SideTop, Align: dropdownmenu.AlignStart, SideOffset: 8, Class: menuContent + " max-h-[calc(100svh-120px)] w-[min(460px,calc(100vw-16px))] overflow-y-auto rounded-xl border-0 bg-popover", Attributes: templ.Attributes{"aria-label": "Modèle de la conversation"}}) {
+			@dropdownmenu.Label(dropdownmenu.LabelProps{Class: "px-2.5 pt-2 pb-1 text-[12px] leading-4"}) {
+				Modèle de la conversation
+			}
+			@dropdownmenu.RadioGroup(dropdownmenu.RadioGroupProps{DefaultValue: c.Selected}) {
+				for _, model := range c.Models {
+					@dropdownmenu.RadioItem(dropdownmenu.RadioItemProps{
+						Value:      model.ID,
+						Class:      menuItem + " grid min-h-0 grid-cols-[1fr_16px] items-start gap-x-3 gap-y-0.5 py-2 data-checked:bg-selected [&>[data-slot=dropdown-menu-radio-item-indicator]]:static [&>[data-slot=dropdown-menu-radio-item-indicator]]:col-start-2 [&>[data-slot=dropdown-menu-radio-item-indicator]]:row-start-1 [&>[data-slot=dropdown-menu-radio-item-indicator]]:self-center [&>[data-slot=dropdown-menu-radio-item-indicator]]:text-brand",
+						Attributes: templ.Attributes{"data-model-option": model.ID, "data-model-label": labels[model.ID]},
+					}) {
+						<span class="col-start-1 font-semibold">{ labels[model.ID] }</span>
+						if model.Description != "" {
+							<span class="col-start-1 text-[13px] leading-[18px] text-pretty text-muted-foreground">{ model.Description }</span>
+						}
+						<span class="col-start-1 mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] leading-4 text-muted-foreground">
+							for _, label := range ModelBadges(model) {
+								@badge.Badge(badge.Props{Variant: badge.VariantSecondary}) {
+									{ label }
+								}
+							}
+							for i, meta := range modelMeta(model) {
+								if i > 0 {
+									<span aria-hidden="true">·</span>
+								}
+								<span>{ meta }</span>
+							}
+						</span>
+						// Choosing the model of a sensitive task includes what
+						// the gateway does with its messages.
+						if pseudonymization, ok := Pseudonymization(c.Profiles, model.ID); ok {
+							<span class="col-start-1 mt-1 inline-flex items-center gap-1.5 text-[12px] leading-4" data-model-status>
+								@pseudonymizationIcon(pseudonymization.Tone)
+								{ pseudonymization.Label }
+							</span>
+						}
+					}
+				}
+			}
+			<p class="m-0 px-2.5 pt-1.5 pb-1 text-[12px] text-pretty text-muted-foreground">Le modèle est fixé au premier message : pour en changer, démarrez une nouvelle conversation.</p>
+		}
+	}
 }
 
 // pseudonymizationStatus is the status chip of one model: the icon carries
@@ -272,47 +367,4 @@ templ pseudonymizationIcon(tone PseudonymizationTone) {
 		default:
 			@icon.ShieldAlert(icon.Props{Size: 14, Class: "flex-none text-warning", Attributes: templ.Attributes{"aria-hidden": "true"}})
 	}
-}
-
-// ModelList describes the models the gateway offers, as it declares them, and
-// whether the gateway is configured to pseudonymize the messages each one
-// receives.
-templ ModelList(models []chatdomain.Model, profiles map[string]chatdomain.ModelProfile) {
-	{{ labels := OfferedLabels(models) }}
-	<details class="rounded-[10px] border border-border bg-card">
-		<summary class={ "cursor-pointer rounded-[10px] px-4 py-3 text-[14px] font-semibold " + focusOutline }>Comparer les modèles disponibles</summary>
-		<ul aria-label="Modèles disponibles" class="m-0 grid list-none gap-4 border-t border-border px-4 py-3">
-			for _, model := range models {
-				<li class="grid gap-1.5">
-					<span class="font-semibold">{ labels[model.ID] }</span>
-					if model.Description != "" {
-						<span class="text-[13px] text-pretty text-muted-foreground">{ model.Description }</span>
-					}
-					if badges := ModelBadges(model); len(badges) > 0 {
-						<span class="flex flex-wrap gap-1.5">
-							for _, label := range badges {
-								@badge.Badge(badge.Props{Variant: badge.VariantSecondary}) {
-									{ label }
-								}
-							}
-						</span>
-					}
-					<dl class="m-0 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-[13px]">
-						for _, row := range ModelDetailRows(model) {
-							<dt class="text-muted-foreground">{ row.Label }</dt>
-							<dd class="m-0">{ row.Value }</dd>
-						}
-					</dl>
-					// Choosing the model of a sensitive task includes what
-					// the gateway does with its messages.
-					if pseudonymization, ok := Pseudonymization(profiles, model.ID); ok {
-						<span class="inline-flex items-center gap-1.5 text-[13px] text-muted-foreground" data-model-status>
-							@pseudonymizationIcon(pseudonymization.Tone)
-							{ pseudonymization.Label }
-						</span>
-					}
-				</li>
-			}
-		</ul>
-	</details>
 }

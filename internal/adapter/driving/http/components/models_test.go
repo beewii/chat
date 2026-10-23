@@ -30,27 +30,20 @@ func TestModelBadges(t *testing.T) {
 	}
 }
 
-func TestModelDetailRows(t *testing.T) {
-	values := func(model chatdomain.Model) []string {
-		var out []string
-		for _, row := range ModelDetailRows(model) {
-			out = append(out, row.Value)
-		}
-		return out
-	}
+func TestModelMeta(t *testing.T) {
 	for _, tt := range []struct {
 		name  string
 		model chatdomain.Model
 		want  []string
 	}{
-		{"declared", declaredModel, []string{"Oui", "Non", "Oui", "128 000 tokens", "0,15 € / 0,60 € par million de tokens (entrée / sortie)"}},
-		{"undeclared", undeclaredModel, []string{"Non déclarée", "Non déclarée", "Non déclaré", "Non déclarée", "Non communiqué par la passerelle"}},
-		{"free", chatdomain.Model{Price: &chatdomain.ModelPrice{Currency: "EUR"}}, []string{"Non déclarée", "Non déclarée", "Non déclaré", "Non déclarée", "Gratuit"}},
-		{"tiny price", chatdomain.Model{Price: &chatdomain.ModelPrice{Prompt: 0.000001, Completion: 1.5, Currency: "USD"}}, []string{"Non déclarée", "Non déclarée", "Non déclaré", "Non déclarée", "moins de 0,01 $ / 1 500,00 $ par million de tokens (entrée / sortie)"}},
-		{"other currency", chatdomain.Model{Price: &chatdomain.ModelPrice{Prompt: 0.0025, Completion: 0.01, Currency: "CHF"}}, []string{"Non déclarée", "Non déclarée", "Non déclaré", "Non déclarée", "2,50 CHF / 10,00 CHF par million de tokens (entrée / sortie)"}},
+		{"declared", declaredModel, []string{"Contexte 128 000 tokens", "0,15 € / 0,60 € par million de tokens (entrée / sortie)"}},
+		{"undeclared", undeclaredModel, []string{"Taille de contexte non déclarée", "Non communiqué par la passerelle"}},
+		{"free", chatdomain.Model{Price: &chatdomain.ModelPrice{Currency: "EUR"}}, []string{"Taille de contexte non déclarée", "Gratuit"}},
+		{"tiny price", chatdomain.Model{Price: &chatdomain.ModelPrice{Prompt: 0.000001, Completion: 1.5, Currency: "USD"}}, []string{"Taille de contexte non déclarée", "moins de 0,01 $ / 1 500,00 $ par million de tokens (entrée / sortie)"}},
+		{"other currency", chatdomain.Model{Price: &chatdomain.ModelPrice{Prompt: 0.0025, Completion: 0.01, Currency: "CHF"}}, []string{"Taille de contexte non déclarée", "2,50 CHF / 10,00 CHF par million de tokens (entrée / sortie)"}},
 	} {
-		if got := values(tt.model); !slices.Equal(got, tt.want) {
-			t.Errorf("%s: rows = %q, want %q", tt.name, got, tt.want)
+		if got := modelMeta(tt.model); !slices.Equal(got, tt.want) {
+			t.Errorf("%s: meta = %q, want %q", tt.name, got, tt.want)
 		}
 	}
 }
@@ -112,14 +105,20 @@ func TestPseudonymizationNoticesTellModelsOfTheSameNameApart(t *testing.T) {
 		t.Errorf("notices = %q, want %q", texts, want)
 	}
 
-	// The model select and the model list name the models as the notices do.
-	html := render(t, ChatComposer(composer)) + render(t, ModelList(composer.Models, composer.Profiles))
+	// The model select and the model menu name the models as the notices do.
+	html := render(t, ChatComposer(composer))
 	for _, fragment := range []string{
 		`value="acme/default">acme/default</option>`, `value="acme/team/default" selected>acme/team/default</option>`, `value="acme/small">Small</option>`,
-		`<span class="font-semibold">acme/default</span>`, `<span class="font-semibold">acme/team/default</span>`, `<span class="font-semibold">Small</span>`,
+		`<span class="col-start-1 font-semibold">acme/default</span>`, `<span class="col-start-1 font-semibold">acme/team/default</span>`, `<span class="col-start-1 font-semibold">Small</span>`,
 	} {
 		if !strings.Contains(html, fragment) {
-			t.Errorf("composer and model list miss %q", fragment)
+			t.Errorf("composer and model menu miss %q", fragment)
 		}
 	}
+}
+
+func TestComposerOfOneModelShowsItsName(t *testing.T) {
+	html := render(t, ChatComposer(Composer{Action: "/o/main/chat", Models: []chatdomain.Model{declaredModel}, Selected: declaredModel.ID}))
+	assertHTML(t, html, `<input type="hidden" name="model" value="acme/gpt">`, ">gpt</span>")
+	refuteHTML(t, html, `id="composer-model"`, "data-model-menu-trigger")
 }
