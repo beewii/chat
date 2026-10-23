@@ -75,16 +75,16 @@
 // htmx.
 //
 // When the chat reads the models' profiles, the composer says whether the
-// gateway is configured to pseudonymize the messages of the model they go
-// to: configured, possibly (a rule may apply, unconfirmed), not at all, or
-// unknown when the configuration could not be read entirely. It never
-// promises the result: the gateway passes a message through as typed when
-// its pseudonymizer fails. A new conversation renders the notice of every
-// offered model, only the selected one visible, and chat.js follows the
-// model select. Each notice is a chip after the model, a details element
-// whose detail explains the status and, with Options.PseudonymizationPreview,
-// says whether a preview comes before sending; the model menu shows each
-// model's status line. The model select, the model menu and each composer notice
+// gateway exposes a pseudonymizer for the model they go to: a pseudonymizer
+// step in its profile, from a middleware around the model or a plugin of its
+// virtual model, or none detected, which includes a profile that could not
+// be read. It never promises the result: the gateway passes a message
+// through as typed when its pseudonymizer fails. A new conversation renders
+// the notice of every offered model, only the selected one visible, and
+// chat.js follows the model select. Each notice is an icon after the model,
+// a checked shield or a crossed grey one, whose label shows as a tooltip;
+// the model dialog shows each model's status line. The model select, the
+// model dialog and each composer notice
 // name a model alike, by its ID when another offered model has the same
 // name, so without JavaScript, where the notice of the model selected when
 // the page rendered stays, it never describes another. No route is added.
@@ -138,8 +138,9 @@
 // to the rename, export and delete routes below. GET .../chat/search
 // finds conversations by title: its field refreshes only the results region
 // (HX-Target search-results) as the member types, and the page works as a
-// plain GET form; the search dialog of every chat page asks the same route
-// for the list alone (HX-Target search-dialog-results). Rename and delete
+// plain GET form; the search dialog of every chat page filters the recent
+// conversations of the sidebar in the browser and leads here for all of
+// them. Rename and delete
 // are modes of the conversation page (GET .../rename, GET .../delete) with
 // forms that post without htmx, so a refused title renders with its 422;
 // chat.js renames in place through the same POST, reading a refusal from
@@ -152,8 +153,8 @@
 // A held message renders in the thread as its review, on a neutral card: a
 // summary that names the model and counts the values per kind, the message
 // as written beside its pseudonymized version, each document in a
-// disclosure, the values detected in a folded table (the first twelve, the
-// others in a second disclosure), and, in a footer that stays in view, two
+// disclosure, the values detected, folded and grouped by kind (a kind of many
+// values folds past its first five), and, in a footer that stays in view, two
 // forms, POST .../messages/{messageID}/confirm, which sends
 // it and redirects to the conversation, and .../edit, which withdraws it and
 // renders the conversation, or the new conversation page with its model when
@@ -161,7 +162,7 @@
 // A message no longer held redirects to the conversation. The composer is
 // disabled while a message is held, and a message sent meanwhile is refused
 // with its draft (409). Sent messages show the count of the values the
-// preview detected, a disclosure of the same table. Without JavaScript the
+// preview detected, a disclosure of the same list. Without JavaScript the
 // versions show side by side; chat.js turns them into one pane with a
 // segmented choice below md, links a value to its pseudonym on hover and
 // focus, and moves the focus to the review's title. The export leaves the held message out.

@@ -15,11 +15,14 @@ import (
 )
 
 // chatFrame is the full-height column of the chat pages: a header naming the
-// page, the region that scrolls, then the composer.
+// page, the region that scrolls, then the composer. The header floats over
+// the column on a translucent, blurred background, without a rule: the
+// transcript scrolls under it (Thread's data-under-header) and stays legible,
+// while the other regions start below it.
 templ chatFrame(shell appcomponents.Shell, heading templ.Component) {
 	@appcomponents.AppShell(shell) {
-		<div class="flex h-full min-h-0 flex-col">
-			<header class="flex min-h-[52px] flex-none items-center gap-1.5 border-b border-border px-[clamp(8px,2vw,16px)] py-1.5">
+		<div class="relative flex h-full min-h-0 flex-col pt-[52px]">
+			<header class="absolute inset-x-0 top-0 z-(--z-sticky) flex min-h-[52px] items-center gap-1.5 bg-background/80 px-[clamp(8px,2vw,16px)] py-1.5 backdrop-blur-md backdrop-saturate-150">
 				@appcomponents.SidebarOpenButton()
 				@heading
 			</header>
@@ -69,7 +72,6 @@ templ chatMain(state chatState) {
 				Models:      appcomponents.OfferedModels(state.Choice.Models, state.Choice.Selected),
 				Selected:    state.Choice.Selected,
 				Profiles:    state.Choice.Profiles,
-				Preview:     state.Preview,
 				Disabled:    state.Problem != chatProblemNone,
 				Help:        chatComposerHelp(state.Problem != chatProblemNone, false, false),
 				AttachLimit: state.AttachLimit,
@@ -123,7 +125,9 @@ templ conversationMain(state conversationState) {
 				<a href={ templ.SafeURL(chatPath(state.Organization.Slug)) } class="font-semibold text-brand underline underline-offset-4">Nouvelle conversation</a>
 			</div>
 		}
-		@appcomponents.Thread(state.Messages, label, func(id int64) string {
+		// The transcript scrolls under the header unless a notice sits
+		// between them.
+		@appcomponents.Thread(state.Mode != conversationDelete && !state.modelUnavailable(), state.Messages, label, func(id int64) string {
 			return replyPath(state.Organization.Slug, state.Conversation.ID, id)
 		}, func(id int64) string {
 			return messagePath(state.Organization.Slug, state.Conversation.ID, id)
@@ -247,7 +251,7 @@ templ searchResults(state searchState) {
 }
 
 // searchResultsBody is the count and the list of the conversations found,
-// the words searched highlighted; the search dialog swaps it in.
+// the words searched highlighted.
 templ searchResultsBody(state searchState) {
 	if !state.Searched {
 		<p class="m-0 text-[14px] text-pretty text-muted-foreground">Saisissez un mot du titre d'une conversation.</p>

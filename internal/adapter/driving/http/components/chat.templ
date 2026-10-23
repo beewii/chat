@@ -7,26 +7,29 @@ import (
 	"github.com/beewii/chat/internal/adapter/driving/http/ui/badge"
 	"github.com/beewii/chat/internal/adapter/driving/http/ui/bubble"
 	"github.com/beewii/chat/internal/adapter/driving/http/ui/button"
-	"github.com/beewii/chat/internal/adapter/driving/http/ui/dropdownmenu"
+	"github.com/beewii/chat/internal/adapter/driving/http/ui/command"
+	"github.com/beewii/chat/internal/adapter/driving/http/ui/dialog"
 	"github.com/beewii/chat/internal/adapter/driving/http/ui/icon"
 	"github.com/beewii/chat/internal/adapter/driving/http/ui/message"
 	"github.com/beewii/chat/internal/adapter/driving/http/ui/messagescroller"
 	"github.com/beewii/chat/internal/adapter/driving/http/ui/nativeselect"
 	"github.com/beewii/chat/internal/adapter/driving/http/ui/textarea"
+	"github.com/beewii/chat/internal/adapter/driving/http/ui/toggle"
+	"github.com/beewii/chat/internal/adapter/driving/http/ui/tooltip"
 
 	chatdomain "github.com/beewii/chat/internal/core/chat/domain"
 )
 
 // Thread is the transcript of a conversation, oldest message first. Only
 // the latest reply can be regenerated; a held message is reviewed in place.
-templ Thread(messages []chatdomain.Message, modelLabel string, replyPath, messagePath func(int64) string) {
+templ Thread(underHeader bool, messages []chatdomain.Message, modelLabel string, replyPath, messagePath func(int64) string) {
 	// The conversation opens at its end and follows a streamed reply while
 	// the member stays near it; scrolled up, "Aller à la fin" brings it back.
 	// Without JavaScript the viewport is a plain scrolling region.
 	@messagescroller.Provider(messagescroller.ProviderProps{AutoScroll: true}) {
-		@messagescroller.MessageScroller(messagescroller.Props{Class: "min-h-0 flex-1"}) {
+		@messagescroller.MessageScroller(messagescroller.Props{Class: "min-h-0 flex-1 data-under-header:-mt-[52px]", Attributes: templ.Attributes{"data-under-header": underHeader}}) {
 			@messagescroller.Viewport(messagescroller.ViewportProps{Class: "data-pending-scroll:visible"}) {
-				@messagescroller.Content(messagescroller.ContentProps{Class: "mx-auto w-full max-w-[768px] gap-6 px-[clamp(16px,3vw,24px)] pt-7 pb-10", Attributes: templ.Attributes{"aria-label": "Fil de la conversation", "data-thread": true}}) {
+				@messagescroller.Content(messagescroller.ContentProps{Class: "mx-auto w-full max-w-[768px] gap-6 px-[clamp(16px,3vw,24px)] pt-7 pb-10 in-data-under-header:pt-[80px]", Attributes: templ.Attributes{"aria-label": "Fil de la conversation", "data-thread": true}}) {
 					for i, m := range messages {
 						@messagescroller.Item(messagescroller.ItemProps{MessageID: messageID(m), ScrollAnchor: m.Role == chatdomain.RoleUser}) {
 							@ChatMessage(m, MessageView{ModelLabel: modelLabel, ReplyPath: replyPath(m.ID), MessagePath: messagePath(m.ID), Latest: i == len(messages)-1})
@@ -34,7 +37,7 @@ templ Thread(messages []chatdomain.Message, modelLabel string, replyPath, messag
 					}
 				}
 			}
-			@messagescroller.Button(messagescroller.ButtonProps{Direction: messagescroller.DirectionEnd, Variant: button.VariantOutline, Class: "absolute bottom-3 left-1/2 size-9 -translate-x-1/2 rounded-full border-0 bg-popover text-foreground shadow-md hover:bg-muted", Attributes: templ.Attributes{"aria-label": "Aller à la fin de la conversation", "title": "Aller à la fin"}}) {
+			@messagescroller.Button(messagescroller.ButtonProps{Direction: messagescroller.DirectionEnd, Variant: button.VariantOutline, Class: "absolute bottom-3 left-1/2 size-9 -translate-x-1/2 rounded-full border-0 bg-popover text-foreground shadow-md hover:bg-muted", Attributes: templ.Attributes{"aria-label": "Aller à la fin de la conversation", "title": "Aller à la fin", "data-jump-to-end": true}}) {
 				@icon.ArrowDown(icon.Props{Size: 16, Attributes: templ.Attributes{"aria-hidden": "true"}})
 			}
 		}
@@ -206,7 +209,7 @@ templ ChatComposer(c Composer) {
 			}
 			// A floating card: its whole frame shows the focus, with the
 			// ring and its soft halo.
-			<div class="grid rounded-4xl bg-card shadow-[inset_0_0_0_1px_var(--border-strong),var(--shadow-composer)] transition-shadow duration-(--duration-base) focus-within:shadow-[inset_0_0_0_1px_var(--ring),0_0_0_3px_var(--ring-soft),var(--shadow-composer)] has-[textarea:disabled]:bg-muted has-[textarea:disabled]:shadow-[inset_0_0_0_1px_var(--border)]">
+			<div class="grid rounded-4xl bg-card shadow-[inset_0_0_0_1px_var(--border-strong),var(--shadow-composer)] transition-shadow duration-(--duration-base) focus-within:shadow-[inset_0_0_0_1px_var(--ring),0_0_0_3px_var(--ring-soft),var(--shadow-composer)]">
 				<div class="px-2.5 pt-2.5 empty:hidden has-[[data-attachment-chips]:empty]:hidden">
 					@composerDocuments()
 				</div>
@@ -255,13 +258,13 @@ templ ChatComposer(c Composer) {
 }
 
 // modelChoice is the model of a new conversation: a native select, which
-// chat.js replaces with a menu that shows, at the moment of the choice, what
-// the gateway declares of each model and what it does with its messages.
-// Picking in the menu sets the select, which the form posts.
+// chat.js replaces with a 40 px pill, as tall as the attach button, that
+// opens the model dialog. Picking there sets the select, which the form
+// posts, so the status chips follow it.
 templ modelChoice(c Composer, labels map[string]string) {
-	<span class="inline-flex min-w-0 items-center gap-2" data-model-select>
-		<label for="composer-model" class="text-[13px] text-muted-foreground">Modèle</label>
-		@nativeselect.NativeSelect(nativeselect.Props{ID: "composer-model", Name: "model", Disabled: c.Disabled, Class: "min-w-0 max-w-[260px]"}) {
+	<span class="inline-flex min-w-0" data-model-select>
+		<label for="composer-model" class="sr-text">Modèle</label>
+		@nativeselect.NativeSelect(nativeselect.Props{ID: "composer-model", Name: "model", Disabled: c.Disabled, Class: "h-10 min-w-0 max-w-[260px] rounded-full"}) {
 			for _, model := range c.Models {
 				@nativeselect.Option(nativeselect.OptionProps{Value: model.ID, Selected: model.ID == c.Selected}) {
 					{ labels[model.ID] }
@@ -269,102 +272,131 @@ templ modelChoice(c Composer, labels map[string]string) {
 			}
 		}
 	</span>
-	@dropdownmenu.DropdownMenu(dropdownmenu.Props{ID: "model-menu"}) {
-		<button
-			{ dropdownmenu.Trigger(ctx)... }
-			hidden
-			disabled?={ c.Disabled }
-			aria-label={ "Modèle : " + labels[c.Selected] }
-			data-model-menu-trigger
-			class={ "inline-flex h-8 max-w-[260px] min-w-0 cursor-pointer items-center gap-1.5 rounded-full bg-secondary pr-2.5 pl-3 text-[13px] font-medium hover:bg-secondary-hover aria-expanded:bg-secondary-hover " + focusOutline }
-		>
-			<span class="truncate" data-model-menu-label>{ labels[c.Selected] }</span>
-			@icon.ChevronDown(icon.Props{Size: 14, Class: "flex-none text-muted-foreground", Attributes: templ.Attributes{"aria-hidden": "true"}})
-		</button>
-		@dropdownmenu.Content(dropdownmenu.ContentProps{Side: dropdownmenu.SideTop, Align: dropdownmenu.AlignStart, SideOffset: 8, Class: menuContent + " max-h-[calc(100svh-120px)] w-[min(460px,calc(100vw-16px))] overflow-y-auto rounded-xl border-0 bg-popover", Attributes: templ.Attributes{"aria-label": "Modèle de la conversation"}}) {
-			@dropdownmenu.Label(dropdownmenu.LabelProps{Class: "px-2.5 pt-2 pb-1 text-[12px] leading-4"}) {
-				Modèle de la conversation
-			}
-			@dropdownmenu.RadioGroup(dropdownmenu.RadioGroupProps{DefaultValue: c.Selected}) {
-				for _, model := range c.Models {
-					@dropdownmenu.RadioItem(dropdownmenu.RadioItemProps{
-						Value:      model.ID,
-						Class:      menuItem + " grid min-h-0 grid-cols-[1fr_16px] items-start gap-x-3 gap-y-0.5 py-2 data-checked:bg-selected [&>[data-slot=dropdown-menu-radio-item-indicator]]:static [&>[data-slot=dropdown-menu-radio-item-indicator]]:col-start-2 [&>[data-slot=dropdown-menu-radio-item-indicator]]:row-start-1 [&>[data-slot=dropdown-menu-radio-item-indicator]]:self-center [&>[data-slot=dropdown-menu-radio-item-indicator]]:text-brand",
-						Attributes: templ.Attributes{"data-model-option": model.ID, "data-model-label": labels[model.ID]},
-					}) {
-						<span class="col-start-1 font-semibold">{ labels[model.ID] }</span>
-						if model.Description != "" {
-							<span class="col-start-1 text-[13px] leading-[18px] text-pretty text-muted-foreground">{ model.Description }</span>
+	<button
+		{ dialog.TriggerFor(ModelDialogID)... }
+		hidden
+		disabled?={ c.Disabled }
+		aria-label={ "Modèle : " + labels[c.Selected] + ". Changer de modèle" }
+		data-model-trigger
+		class={ "inline-flex h-10 max-w-[260px] min-w-0 flex-none cursor-pointer items-center gap-2 rounded-full bg-secondary pr-3 pl-3.5 text-[13px] font-medium text-foreground hover:bg-secondary-hover aria-expanded:bg-secondary-hover disabled:pointer-events-none disabled:opacity-(--opacity-disabled) " + focusOutline }
+	>
+		@icon.Cpu(icon.Props{Size: 16, Class: "flex-none text-brand", Attributes: templ.Attributes{"aria-hidden": "true"}})
+		<span class="truncate" data-model-trigger-label>{ labels[c.Selected] }</span>
+		@icon.ChevronsUpDown(icon.Props{Size: 14, Class: "flex-none text-muted-foreground", Attributes: templ.Attributes{"aria-hidden": "true"}})
+	</button>
+	@modelDialog(c, labels)
+}
+
+// ModelDialogID names the dialog that chooses the model of a new
+// conversation.
+const ModelDialogID = "model-dialog"
+
+// modelDialog chooses among many models: a search over names, identifiers
+// and descriptions, filters on the declared capabilities, then each model
+// with what the gateway declares of it and does with its messages. Arrows
+// move, Enter picks, Escape closes.
+templ modelDialog(c Composer, labels map[string]string) {
+	@dialog.Dialog(dialog.Props{ID: ModelDialogID}) {
+		@dialog.Content(dialog.ContentProps{HideCloseButton: true, Class: "flex h-[min(640px,calc(100svh-24px))] w-[min(640px,calc(100vw-16px))] max-w-none! flex-col gap-0 overflow-hidden rounded-2xl bg-popover p-0 text-[14px] shadow-lg ring-0 sm:max-w-none!", Attributes: templ.Attributes{"aria-labelledby": "model-dialog-title", "data-model-dialog": true, "data-current-model": c.Selected}}) {
+			<div class="flex min-h-[52px] items-center pt-3.5 pr-14 pb-1 pl-5">
+				@dialog.Title(dialog.TitleProps{ID: "model-dialog-title", Class: "m-0 flex-1 text-[18px] leading-[26px] font-semibold"}) {
+					Choisir un modèle
+				}
+			</div>
+			@command.Command(command.Props{ID: "model-command", Label: "Rechercher un modèle", Class: "min-h-0 flex-1 rounded-none! bg-transparent p-0"}) {
+				<div class="grid gap-2.5 px-4 pt-1 pb-3">
+					@command.Input(command.InputProps{ID: "model-search", Placeholder: "Rechercher un modèle : nom, usage, identifiant", Class: "text-[15px] placeholder:text-muted-foreground", Attributes: templ.Attributes{"type": "search", "data-autofocus": "true"}})
+					<div role="group" aria-label="Filtrer par capacité déclarée" class="flex flex-wrap items-center gap-1.5">
+						for _, capability := range modelCapabilities {
+							@toggle.Toggle(toggle.Props{Variant: toggle.VariantOutline, Class: "h-8 rounded-full border-border bg-transparent px-3 text-[13px] font-medium shadow-none hover:bg-hover aria-pressed:border-brand-border aria-pressed:bg-selected aria-pressed:text-selected-foreground", Attributes: templ.Attributes{"data-capability-filter": capability.Key}}) {
+								{ capability.Label }
+							}
 						}
-						<span class="col-start-1 mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] leading-4 text-muted-foreground">
-							for _, label := range ModelBadges(model) {
-								@badge.Badge(badge.Props{Variant: badge.VariantSecondary}) {
-									{ label }
-								}
-							}
-							for i, meta := range modelMeta(model) {
-								if i > 0 {
-									<span aria-hidden="true">·</span>
-								}
-								<span>{ meta }</span>
-							}
-						</span>
-						// Choosing the model of a sensitive task includes what
-						// the gateway does with its messages.
-						if pseudonymization, ok := Pseudonymization(c.Profiles, model.ID); ok {
-							<span class="col-start-1 mt-1 inline-flex items-center gap-1.5 text-[12px] leading-4" data-model-status>
-								@pseudonymizationIcon(pseudonymization.Tone)
-								{ pseudonymization.Label }
+						<span class="text-[12px] text-muted-foreground">{ modelCount(len(c.Models)) }</span>
+					</div>
+				</div>
+				@command.List(command.ListProps{Label: "Modèles disponibles", Class: "max-h-none min-h-0 flex-1 border-t border-border px-2 py-2"}) {
+					for _, model := range c.Models {
+						@command.Item(command.ItemProps{
+							ID:         "model-option-" + optionID(model.ID),
+							Value:      labels[model.ID] + " " + model.ID + " " + model.Description,
+							Class:      "mb-0.5 grid cursor-pointer items-start gap-0.5 rounded-lg px-3 py-2.5 text-[14px] data-selected:bg-accent data-selected:text-foreground aria-selected:bg-accent [&>svg.lucide-check:last-child]:hidden",
+							Attributes: templ.Attributes{"data-model-option": model.ID, "data-model-label": labels[model.ID], "data-capabilities": capabilityKeys(model)},
+						}) {
+							<span class="flex items-center gap-2">
+								<span class="min-w-0 flex-1 truncate font-semibold">{ labels[model.ID] }</span>
+								<span class="inline-flex flex-none items-center gap-1 text-[12px] font-medium text-brand" data-model-used hidden?={ model.ID != c.Selected }>
+									@icon.Check(icon.Props{Size: 14, Attributes: templ.Attributes{"aria-hidden": "true"}})
+									Choisi
+								</span>
 							</span>
+							if model.Description != "" {
+								<span class="text-[13px] leading-[18px] text-pretty text-muted-foreground">{ model.Description }</span>
+							}
+							<span class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] leading-4 text-muted-foreground">
+								for _, label := range ModelBadges(model) {
+									@badge.Badge(badge.Props{Variant: badge.VariantSecondary}) {
+										{ label }
+									}
+								}
+								for i, meta := range modelMeta(model) {
+									if i > 0 {
+										<span aria-hidden="true">·</span>
+									}
+									<span>{ meta }</span>
+								}
+							</span>
+							// Choosing the model of a sensitive task includes what
+							// the gateway does with its messages.
+							if pseudonymization, ok := Pseudonymization(c.Profiles, model.ID); ok {
+								<span class={ "mt-1 inline-flex items-center gap-1.5 text-[12px] leading-4", templ.KV("text-muted-foreground", !pseudonymization.Active) } data-model-status>
+									@pseudonymizationIcon(pseudonymization.Active, 14)
+									{ pseudonymization.Label }
+								</span>
+							}
 						}
+					}
+					@command.Empty(command.EmptyProps{Class: "grid gap-1 px-4 py-8 text-center"}) {
+						<p class="m-0 font-semibold">Aucun modèle ne correspond</p>
+						<p class="m-0 text-[13px] text-pretty text-muted-foreground">Modifiez la recherche ou retirez un filtre. Un modèle dont la passerelle ne déclare pas les capacités n'apparaît pas avec les filtres.</p>
 					}
 				}
 			}
-			<p class="m-0 px-2.5 pt-1.5 pb-1 text-[12px] text-pretty text-muted-foreground">Le modèle est fixé au premier message : pour en changer, démarrez une nouvelle conversation.</p>
+			<div class="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-border px-5 py-2.5 text-[12px] text-muted-foreground">
+				<span class="max-md:hidden">↑ ↓ pour parcourir · Entrée pour choisir · Échap pour fermer</span>
+				<span class="text-pretty">Le modèle est fixé au premier message : pour en changer, démarrez une nouvelle conversation.</span>
+			</div>
+			// Last in the tab order, so the dialog opens on the search; it
+			// shows at the top right.
+			@button.Button(button.Props{Variant: button.VariantGhost, Class: iconButton + " absolute top-2.5 right-2.5", Attributes: mergeAttributes(dialog.CloseFor(ModelDialogID), templ.Attributes{"aria-label": "Fermer", "title": "Fermer"})}) {
+				@icon.X(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
+			}
 		}
 	}
 }
 
-// pseudonymizationStatus is the status chip of one model: the icon carries
-// the tone and the label stays grey, since it is context, not an alert. It
-// opens a detail that names the model, explains the status and says whether
-// a preview comes before sending; a details element, so it opens without
-// JavaScript. Below md the chip is a 40 px icon whose label names the model.
+// pseudonymizationStatus is the status of one model, an icon whose label,
+// naming the model, shows as a tooltip: a checked shield when the gateway
+// exposes a pseudonymizer for it, a crossed grey one otherwise.
 templ pseudonymizationStatus(notice pseudonymizationNotice) {
-	<details data-model-pseudonymization={ notice.Model } hidden?={ !notice.Selected } class="group relative min-w-0">
-		<summary aria-label={ notice.Text + ". Afficher le détail" } title={ notice.Label } class={ "inline-flex h-8 max-w-full cursor-pointer list-none items-center gap-1.5 rounded-full px-2.5 text-[12px] text-muted-foreground hover:bg-hover group-open:bg-hover max-md:size-10 max-md:justify-center max-md:px-0 [&::-webkit-details-marker]:hidden " + focusOutline }>
-			@pseudonymizationIcon(notice.Tone)
-			<span class="truncate max-md:sr-text">{ notice.Label }</span>
-		</summary>
-		<div class="absolute bottom-full left-0 z-(--z-popover) mb-2 grid w-[min(320px,calc(100vw-32px))] gap-2 rounded-xl bg-popover p-3 text-[13px] text-popover-foreground shadow-md">
-			<p class="m-0 flex items-start gap-2">
-				@pseudonymizationIcon(notice.Tone)
-				<span class="grid">
-					<span class="font-semibold">{ notice.Label }</span>
-					<span class="text-[12px] text-muted-foreground">{ notice.ModelName }</span>
-				</span>
-			</p>
-			<p class="m-0 text-pretty">{ notice.Detail }</p>
-			if notice.Note != "" {
-				<p class="m-0 flex gap-1.5 text-pretty text-muted-foreground">
-					@icon.Eye(icon.Props{Size: 14, Class: "mt-0.5 flex-none", Attributes: templ.Attributes{"aria-hidden": "true"}})
-					<span>{ notice.Note }</span>
-				</p>
+	<span data-model-pseudonymization={ notice.Model } hidden?={ !notice.Selected } class="inline-flex">
+		@tooltip.Tooltip() {
+			<span { tooltip.Trigger(ctx)... } tabindex="0" role="img" aria-label={ notice.Text } class={ "grid size-10 place-items-center rounded-full hover:bg-hover " + focusOutline }>
+				@pseudonymizationIcon(notice.Active, 18)
+			</span>
+			@tooltip.Content() {
+				{ notice.Label }
 			}
-		</div>
-	</details>
+		}
+	</span>
 }
 
-// pseudonymizationIcon marks what the gateway does with personal values.
-templ pseudonymizationIcon(tone PseudonymizationTone) {
-	switch tone {
-		case PseudonymizationActive:
-			@icon.ShieldCheck(icon.Props{Size: 14, Class: "flex-none text-success", Attributes: templ.Attributes{"aria-hidden": "true"}})
-		case PseudonymizationPossible:
-			@icon.ShieldHalf(icon.Props{Size: 14, Class: "flex-none text-warning", Attributes: templ.Attributes{"aria-hidden": "true"}})
-		case PseudonymizationNone:
-			@icon.ShieldOff(icon.Props{Size: 14, Class: "flex-none", Attributes: templ.Attributes{"aria-hidden": "true"}})
-		default:
-			@icon.ShieldAlert(icon.Props{Size: 14, Class: "flex-none text-warning", Attributes: templ.Attributes{"aria-hidden": "true"}})
+// pseudonymizationIcon marks whether the gateway pseudonymizes the personal
+// values a model receives.
+templ pseudonymizationIcon(active bool, size int) {
+	if active {
+		@icon.ShieldCheck(icon.Props{Size: size, Class: "flex-none text-success", Attributes: templ.Attributes{"aria-hidden": "true"}})
+	} else {
+		@icon.ShieldOff(icon.Props{Size: size, Class: "flex-none text-muted-foreground", Attributes: templ.Attributes{"aria-hidden": "true"}})
 	}
 }

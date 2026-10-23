@@ -166,49 +166,77 @@ templ pseudonymTag(pseudonym, title string) {
 	</code>
 }
 
-// ReplacementValues tables the values the preview detected, the first
-// shownReplacements in order of appearance and the others folded. A secret's
-// value is never kept.
+// ReplacementValues lists the values the preview detected by kind, each
+// value beside the short name of its replacement; a kind with many values
+// folds past its first ones. A secret's value is never kept.
 templ ReplacementValues(replacements []chatdomain.Replacement, label string) {
-	@replacementTable(replacements[:min(len(replacements), shownReplacements)], label)
-	if rest := len(replacements) - shownReplacements; rest > 0 {
-		<details class="mt-2">
-			<summary class={ "inline-flex h-8 cursor-pointer list-none items-center rounded-lg px-2.5 text-[13px] font-medium hover:bg-hover [&::-webkit-details-marker]:hidden " + focusOutline }>{ moreReplacements(rest) }</summary>
-			@replacementTable(replacements[shownReplacements:], label+", suite")
-		</details>
-	}
+	<div role="group" aria-label={ label } class="grid gap-3">
+		for _, group := range groupReplacements(replacements) {
+			<section aria-label={ group.Label } class="grid gap-0.5">
+				<h4 class="m-0 flex items-center gap-1.5 px-2 text-[12px] leading-4 font-medium text-muted-foreground">
+					@replacementKindIcon(group.Kind)
+					{ group.Label }
+					<span class="tabular-nums">{ "· " + strconv.Itoa(len(group.Items)) }</span>
+				</h4>
+				@replacementItems(group.Shown())
+				if folded := group.Folded(); len(folded) > 0 {
+					<details class="group/more">
+						<summary class={ "ml-0.5 inline-flex h-7 cursor-pointer list-none items-center gap-1 rounded-md px-1.5 text-[12px] font-medium text-muted-foreground hover:bg-hover hover:text-foreground group-open/more:hidden [&::-webkit-details-marker]:hidden " + focusOutline }>
+							@icon.ChevronDown(icon.Props{Size: 14, Attributes: templ.Attributes{"aria-hidden": "true"}})
+							{ moreReplacements(len(folded)) }
+						</summary>
+						@replacementItems(folded)
+					</details>
+				}
+			</section>
+		}
+	</div>
 }
 
-templ replacementTable(replacements []chatdomain.Replacement, label string) {
-	<div class="overflow-x-auto">
-		<table aria-label={ label } class="w-full border-collapse text-left text-[13px]">
-			<thead>
-				<tr class="text-muted-foreground">
-					<th scope="col" class="border-b border-border px-2 py-1.5 font-medium">Type</th>
-					<th scope="col" class="border-b border-border px-2 py-1.5 font-medium">Valeur détectée</th>
-					<th scope="col" class="border-b border-border px-2 py-1.5 font-medium">Remplacée par</th>
-				</tr>
-			</thead>
-			<tbody>
-				for _, replacement := range replacements {
-					<tr data-pseudonym={ replacement.Replacement }>
-						<td class="border-b border-border px-2 py-1.5 align-top whitespace-nowrap text-muted-foreground">{ ReplacementKindLabel(replacement.Kind) }</td>
-						<td class="border-b border-border px-2 py-1.5 align-top [overflow-wrap:anywhere]">
-							if replacement.Original == "" {
-								<span class="inline-flex items-center gap-1 text-muted-foreground">
-									@icon.EyeOff(icon.Props{Size: 14, Attributes: templ.Attributes{"aria-hidden": "true"}})
-									{ replacementOriginal(replacement) }
-								</span>
-							} else {
-								{ replacement.Original }
-							}
-						</td>
-						<td class="border-b border-border px-2 py-1.5 align-top">
-							@pseudonymTag(replacement.Replacement, "")
-						</td>
-					</tr>
+// replacementItems are values beside their replacement: the value wraps, the
+// replacement never does.
+templ replacementItems(items []replacementItem) {
+	<ul class="m-0 grid list-none p-0">
+		for _, item := range items {
+			<li data-pseudonym={ item.Pseudonym } class="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 px-2 py-1 text-[13px] leading-5">
+				if item.Masked {
+					<span class="inline-flex items-center gap-1 text-muted-foreground">
+						@icon.EyeOff(icon.Props{Size: 14, Attributes: templ.Attributes{"aria-hidden": "true"}})
+						{ item.Original }
+					</span>
+				} else {
+					<span class="[overflow-wrap:anywhere]">{ item.Original }</span>
 				}
-			</tbody>
-		</table>
-	</div>
+				<span class="sr-text">, remplacée par </span>
+				<code title={ item.Pseudonym } class="justify-self-end rounded-[4px] bg-brand-soft px-1.5 py-px font-mono text-[12px] whitespace-nowrap text-brand-strong">{ item.Tag }</code>
+			</li>
+		}
+	</ul>
+}
+
+// replacementKindIcon pictures the kind of a detected value.
+templ replacementKindIcon(kind chatdomain.ReplacementKind) {
+	{{ props := icon.Props{Size: 14, Class: "size-3.5 flex-none", Attributes: templ.Attributes{"aria-hidden": "true"}} }}
+	switch kind {
+		case chatdomain.ReplacementPerson:
+			@icon.User(props)
+		case chatdomain.ReplacementLocation:
+			@icon.MapPin(props)
+		case chatdomain.ReplacementOrganization:
+			@icon.Building2(props)
+		case chatdomain.ReplacementEmail:
+			@icon.AtSign(props)
+		case chatdomain.ReplacementPhone:
+			@icon.Phone(props)
+		case chatdomain.ReplacementIBAN:
+			@icon.Landmark(props)
+		case chatdomain.ReplacementCompanyID:
+			@icon.Hash(props)
+		case chatdomain.ReplacementIPAddress:
+			@icon.Network(props)
+		case chatdomain.ReplacementSecret:
+			@icon.KeyRound(props)
+		default:
+			@icon.Tag(props)
+	}
 }

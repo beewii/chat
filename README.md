@@ -291,8 +291,9 @@ edit generated templ, the bundle or compiled CSS.
 
 Every organization role holds the `use_chat` permission. A member opens
 `/o/{slug}/chat`, picks one of the chat models Xolo lists in the composer's
-model menu (its declared description, capabilities, context and price, and
-what the gateway does with its messages; a native select without JavaScript,
+model dialog, searchable and filtered by declared capability (its declared
+description, capabilities, context and price, and what the gateway does with
+its messages; a native select without JavaScript,
 a plain label when only one model is offered; `CHAT_XOLO_DEFAULT_MODEL` is
 preselected when listed), and sends a message. The composer is a floating
 card with round attach, send and stop actions; the draft stays editable while
@@ -304,11 +305,13 @@ across reloads.
 The sidebar lists the member's 50 most recent conversations, grouped as today,
 the previous seven days and older, by calendar day in the server's time zone
 (set `TZ`, for example `TZ=Europe/Paris`; the image holds the time zone
-database). The search (`Ctrl K`, a dialog on every chat page, the search page
-without JavaScript or from a link) finds conversations by title, ignoring
-case, among all of the member's conversations, highlights the words found and
-lists the 50 most recent that match; it follows the typing with htmx and Enter
-opens the first result. A conversation can be renamed in place, from the
+database). `Ctrl K` opens a search dialog on every chat page: the recent
+conversations of the sidebar, grouped the same way, filter as the member
+types, arrows move and Enter opens one. Its footer leads to the search page,
+which also serves without JavaScript or from a link: it finds conversations
+by title, ignoring case, among all of the member's conversations, highlights
+the words found, lists the 50 most recent that match and follows the typing
+with htmx. A conversation can be renamed in place, from the
 sidebar or the header (the rename page stays the fallback), which keeps its
 place in the list, exported as Markdown, or deleted with its messages after a
 confirmation dialog; with JavaScript, the deletion waits eight seconds and can
@@ -398,10 +401,10 @@ serves the `llm-models` and `personal-models` provisioning families (Xolo
 #174); an older one leaves every profile unavailable. The composer of a new conversation then
 says whether the gateway is configured to pseudonymize the messages of the
 selected model, and the model list says it for each model; an open
-conversation says it for its model. The status is a chip next to the model
-in the composer, a disclosure that explains it and says whether a preview
-comes before sending; below 768 px it is a 40 px icon whose label names the
-model. The notice describes the configuration,
+conversation says it for its model. The status is an icon next to the model
+in the composer, a checked shield when a pseudonymizer step is found (a
+middleware around the model or a plugin of its virtual model), a crossed grey
+one otherwise, its label in a tooltip. The notice describes the configuration,
 never a guarantee: when its pseudonymizer fails, Xolo passes the message
 through as typed. The first consumer of these profiles is the pseudonymization preview;
 another consumer reads the steps of its own plugin the same way.
@@ -457,12 +460,12 @@ them itself. One message at a time is in flight per conversation, held or
 awaiting its reply. A model without a pseudonymizer step, or whose steps
 Xolo cannot use, sends at once; an unreadable profile or a preview that fails
 sends without a preview and logs the error only, never the text. Sent messages
-keep the values detected: their count unfolds into the table of the review.
+keep the values detected: their count unfolds into the list of the review.
 The review is a card in place of the message: a summary naming the model with
 the values counted per kind, the two versions (side by side, or one at a
 time with a segmented choice below 768 px when JavaScript runs), each document
-folded with its count, the values folded after the first twelve, and the two
-actions in a footer that stays in view.
+folded with its count, the values grouped by kind, each beside the short
+name of its pseudonym, and the two actions in a footer that stays in view.
 
 The preview runs go-anon (GPL-3.0) in the chat with the configuration of each
 pseudonymizer step of the model's profile, decoded and refused as Xolo's

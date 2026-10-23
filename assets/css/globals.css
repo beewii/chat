@@ -307,6 +307,36 @@ input[aria-hidden="true"][tabindex="-1"],
   border: 0;
 }
 
+/* The search field of a command list, such as the model dialog's: a 40 px
+   field on the content surface with the opaque input rule, the focus ring
+   and its soft halo. The primitive sets its look with important utilities,
+   which only an important rule of the same layer overrides. */
+@layer utilities {
+  [data-slot="command-input-wrapper"] {
+    padding: 0 !important;
+  }
+
+  [data-slot="command-input-wrapper"] [data-slot="input-group"] {
+    height: 40px !important;
+    border-color: var(--input) !important;
+    border-radius: var(--radius) !important;
+    background: var(--background) !important;
+  }
+
+  [data-slot="command-input-wrapper"] [data-slot="input-group"]:focus-within {
+    border-color: var(--ring) !important;
+    box-shadow: 0 0 0 3px var(--ring-soft) !important;
+  }
+}
+
+/* A held message is the end of its conversation, and the sticky actions of
+   its review sit where "Aller à la fin" would float. */
+@layer utilities {
+  [data-slot="message-scroller"]:has([data-review]) [data-jump-to-end] {
+    display: none !important;
+  }
+}
+
 /* Below md, chat.js turns the review comparison into one pane with a
    segmented choice of version; without it both panes show. */
 @media (width < 48rem) {
@@ -316,10 +346,10 @@ input[aria-hidden="true"][tabindex="-1"],
   }
 }
 
-/* Hovering a value, its pseudonym or its row marks them all. */
+/* Hovering a value or its pseudonym in a review marks the others with the
+   selection veil, the same in the texts and the list. */
 [data-pseudonym].is-linked {
-  outline: 2px solid var(--ring);
-  outline-offset: 1px;
+  background: var(--selected);
 }
 
 /* Progress bars, such as the budget gauges, fill with the brand color. */

@@ -3,6 +3,7 @@ package components
 import (
 	"github.com/beewii/chat/internal/adapter/driving/http/ui/alertdialog"
 	"github.com/beewii/chat/internal/adapter/driving/http/ui/button"
+	"github.com/beewii/chat/internal/adapter/driving/http/ui/command"
 	"github.com/beewii/chat/internal/adapter/driving/http/ui/dialog"
 	"github.com/beewii/chat/internal/adapter/driving/http/ui/dropdownmenu"
 	"github.com/beewii/chat/internal/adapter/driving/http/ui/icon"
@@ -13,12 +14,8 @@ import (
 // DeleteDialogID names the dialog that confirms a deletion.
 const DeleteDialogID = "delete-dialog"
 
-// SearchDialogID names the dialog that searches the conversations, and
-// SearchDialogResultsID the region its results replace.
-const (
-	SearchDialogID        = "search-dialog"
-	SearchDialogResultsID = "search-dialog-results"
-)
+// SearchDialogID names the dialog that finds a conversation.
+const SearchDialogID = "search-dialog"
 
 // ConversationActions rename, export or delete a conversation through the
 // routes that also serve browsers without JavaScript; chat.js renames in
@@ -96,41 +93,84 @@ templ deleteDialog(target *ConversationLink) {
 	}
 }
 
-// searchDialog searches the titles of the member's conversations from any
-// page, Ctrl K or the sidebar link opening it; results follow the typing
-// and Enter opens the first one. The search page stays for browsers
-// without JavaScript and direct links.
+// searchKey dresses a key of the search dialog's footer as the sidebar's
+// Ctrl K.
+const searchKey = "rounded-sm border border-border bg-raised"
+
+// searchDialog finds a conversation from any page, Ctrl K or the sidebar
+// link opening it: the member's recent conversations, grouped as in the
+// sidebar, filter as the member types; arrows move, Enter opens, Escape
+// closes. Its footer searches the titles of all conversations on the search
+// page, which also serves browsers without JavaScript and direct links.
 templ searchDialog(shell Shell) {
 	@dialog.Dialog(dialog.Props{ID: SearchDialogID}) {
-		<button hidden { dialog.Trigger(ctx)... } data-search-dialog-trigger></button>
-		@dialog.Content(dialog.ContentProps{HideCloseButton: true, Class: "top-[12vh] max-w-[min(600px,calc(100vw-32px))]! translate-y-0 gap-0 overflow-hidden rounded-2xl p-0 shadow-lg ring-0", Attributes: templ.Attributes{"aria-label": "Rechercher une conversation"}}) {
-			<form method="get" action={ templ.SafeURL(shell.SearchHref) } role="search" class="flex items-center gap-2 border-b border-border px-4" data-search-dialog-form>
-				@icon.Search(icon.Props{Size: 16, Class: "flex-none text-muted-foreground", Attributes: templ.Attributes{"aria-hidden": "true"}})
-				<label for="search-dialog-query" class="sr-text">Rechercher dans les titres des conversations</label>
-				<input
-					id="search-dialog-query"
-					name="q"
-					type="search"
-					placeholder="Rechercher dans les titres"
-					maxlength="200"
-					autocomplete="off"
-					hx-get={ shell.SearchHref }
-					hx-trigger="input changed delay:250ms, search"
-					hx-target={ "#" + SearchDialogResultsID }
-					hx-sync="this:replace"
-					aria-controls={ SearchDialogResultsID }
-					class="h-12 min-w-0 flex-1 bg-transparent text-[16px] leading-[26px] outline-none placeholder:text-muted-foreground"
-				/>
-				@kbd.Kbd(kbd.Props{Class: "rounded-sm border border-border bg-raised", Attributes: templ.Attributes{"aria-hidden": "true"}}) {
-					Échap
+		<button hidden { dialog.TriggerFor(SearchDialogID)... } data-search-dialog-trigger></button>
+		@dialog.Content(dialog.ContentProps{HideCloseButton: true, Class: "top-[12vh] flex max-h-[min(640px,calc(100svh-24vh))] w-[min(620px,calc(100vw-16px))] max-w-none! translate-y-0 flex-col gap-0 overflow-hidden rounded-2xl bg-popover p-0 text-[14px] shadow-lg ring-0 sm:max-w-none!", Attributes: templ.Attributes{"aria-label": "Rechercher une conversation", "data-search-dialog": true}}) {
+			@command.Command(command.Props{ID: "search-command", Label: "Rechercher une conversation", Class: "min-h-0 flex-1 rounded-none! bg-transparent p-0"}) {
+				<div class="px-4 pt-4 pb-3">
+					@command.Input(command.InputProps{ID: "search-dialog-query", Placeholder: "Rechercher dans les titres", Class: "text-[15px] placeholder:text-muted-foreground", Attributes: templ.Attributes{"type": "search", "maxlength": "200"}})
+				</div>
+				@command.List(command.ListProps{Label: "Conversations", Class: "max-h-none min-h-0 flex-1 border-t border-border px-2 py-2"}) {
+					for _, group := range shell.ConversationGroups {
+						@command.Group(command.GroupProps{ID: "search-group-" + group.Key, Heading: group.Label, Class: "p-0 pb-2 **:[[cmdk-group-heading]]:px-3 **:[[cmdk-group-heading]]:pt-1.5 **:[[cmdk-group-heading]]:pb-1 **:[[cmdk-group-heading]]:text-[12px] **:[[cmdk-group-heading]]:font-medium **:[[cmdk-group-heading]]:text-muted-foreground"}) {
+							for _, conversation := range group.Conversations {
+								@command.Item(command.ItemProps{
+									Value:      conversation.Title,
+									Class:      "flex cursor-pointer items-center gap-2.5 rounded-lg px-3 py-2 text-[14px] data-selected:bg-accent data-selected:text-foreground [&>svg.lucide-check:last-child]:hidden",
+									Attributes: mergeAttributes(templ.Attributes{"data-search-href": conversation.Href}, currentPage(conversation.Href == shell.ActiveConversation)),
+								}) {
+									@icon.MessageSquare(icon.Props{Size: 16, Class: "size-4 flex-none text-muted-foreground", Attributes: templ.Attributes{"aria-hidden": "true"}})
+									<span class="min-w-0 flex-1 truncate">{ conversation.Title }</span>
+									if conversation.Href == shell.ActiveConversation {
+										<span class="flex-none text-[12px] text-muted-foreground">Ouverte</span>
+									}
+								}
+							}
+						}
+					}
+					@command.Empty(command.EmptyProps{Class: "grid gap-1 px-4 py-8 text-center"}) {
+						<p class="m-0 font-semibold">Aucune conversation récente ne correspond</p>
+						<p class="m-0 text-[13px] text-pretty text-muted-foreground">La liste porte sur vos conversations les plus récentes : recherchez dans toutes vos conversations ci-dessous.</p>
+					}
 				}
-			</form>
-			<div id={ SearchDialogResultsID } aria-live="polite" aria-label="Résultats de la recherche" class="grid max-h-[60vh] gap-0.5 overflow-y-auto p-2">
-				<p class="m-0 px-2.5 py-1.5 text-[13px] text-muted-foreground">Saisissez un mot du titre d'une conversation.</p>
-			</div>
-			if shell.OrganizationName != "" {
-				<p class="m-0 border-t border-border px-4 py-2.5 text-[12px] text-muted-foreground">{ "Recherche dans les titres de toutes vos conversations " + ofName(shell.OrganizationName) }</p>
 			}
+			<button hidden { dialog.CloseFor(SearchDialogID)... } data-search-dialog-close></button>
+			<div class="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-border px-4 py-2.5 text-[12px] text-muted-foreground">
+				<span class="flex items-center gap-3 max-md:hidden">
+					<span class="inline-flex items-center gap-1.5">
+						@kbd.Group() {
+							@kbd.Kbd(kbd.Props{Class: searchKey}) {
+								↑
+							}
+							@kbd.Kbd(kbd.Props{Class: searchKey}) {
+								↓
+							}
+						}
+						pour parcourir
+					</span>
+					<span class="inline-flex items-center gap-1.5">
+						@kbd.Kbd(kbd.Props{Class: searchKey}) {
+							Entrée
+						}
+						pour ouvrir
+					</span>
+					<span class="inline-flex items-center gap-1.5">
+						@kbd.Kbd(kbd.Props{Class: searchKey}) {
+							Échap
+						}
+						pour fermer
+					</span>
+				</span>
+				<span class="flex-1"></span>
+				<a href={ templ.SafeURL(shell.SearchHref) } data-search-all class={ "inline-flex items-center gap-1 rounded-md font-medium text-brand hover:text-brand-hover " + focusOutline }>
+					@icon.Search(icon.Props{Size: 14, Class: "size-3.5", Attributes: templ.Attributes{"aria-hidden": "true"}})
+					if shell.OrganizationName != "" {
+						{ "Rechercher dans toutes les conversations " + ofName(shell.OrganizationName) }
+					} else {
+						Rechercher dans toutes les conversations
+					}
+				</a>
+			</div>
 		}
 	}
 }

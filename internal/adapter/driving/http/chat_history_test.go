@@ -78,6 +78,7 @@ func TestSearchFindsConversationsByTitle(t *testing.T) {
 	full, fragment = pageBodies(t, f.handler, "/o/main/chat/search?q="+url.QueryEscape("  BUDGET "))
 	for _, body := range []string{full, fragment} {
 		results := body[strings.Index(body, `id="search-results"`):]
+		results = results[:strings.Index(results, "</section>")]
 		// The words searched are highlighted, whatever their case.
 		assertContains(t, results, "1 conversation trouvée", `href="`+budget+`"`, `<mark class="rounded-[3px] bg-highlight text-highlight-foreground">Budget</mark> &lt;b&gt;2026&lt;/b&gt;`, "Aujourd&#39;hui, ")
 		refuteContains(t, results, "Recette de crêpes")
@@ -98,19 +99,6 @@ func TestSearchFindsConversationsByTitle(t *testing.T) {
 	}
 	assertContains(t, body, "Aucune conversation ne correspond à « absent ».")
 	refuteContains(t, body, "<title>", `role="search"`)
-
-	// The search dialog of every page asks for the list alone.
-	req = httptest.NewRequest(http.MethodGet, "http://demo.localhost/o/main/chat/search?q=budget", nil)
-	req.AddCookie(session())
-	req.Header.Set("HX-Request", "true")
-	req.Header.Set("HX-Target", "search-dialog-results")
-	rec = httptest.NewRecorder()
-	f.handler.ServeHTTP(rec, req)
-	body = rec.Body.String()
-	if rec.Code != http.StatusOK || strings.Contains(body, `id="search-results"`) || strings.Contains(body, "<title>") {
-		t.Fatalf("dialog results status=%d body=%s", rec.Code, body)
-	}
-	assertContains(t, body, "1 conversation trouvée", `data-search-result`, `href="`+budget+`"`, ">Budget</mark>")
 
 	// Another member's conversations are never found.
 	f.store.mu.Lock()
@@ -161,8 +149,11 @@ func TestConversationHeaderNamesTheModelOnceAndGroupsItsActions(t *testing.T) {
 			`aria-label="Réponse de Small"`, `aria-label="Copier la réponse"`, `aria-label="Régénérer la réponse"`, `data-slot="tooltip-content"`,
 			`class="group/turn"`, "md:group-hover/turn:opacity-100",
 			// Every page of the chat carries the search and deletion dialogs.
-			`id="search-dialog"`, `id="search-dialog-query"`, `hx-target="#search-dialog-results"`, "Échap",
-			"Recherche dans les titres de toutes vos conversations de Main",
+			// The search dialog lists the recent conversations, filtered as the
+			// member types, and leads to the search of all of them.
+			`id="search-dialog"`, "data-search-dialog-trigger", `id="search-dialog-query"`, "cmdk-input",
+			`cmdk-item`, `data-search-href="`+path+`"`, `aria-current="page"`, ">Ouverte</span>", "Aujourd&#39;hui",
+			"data-search-all", "Rechercher dans toutes les conversations de Main", "Aucune conversation récente ne correspond",
 			`id="delete-dialog"`, `role="alertdialog"`, "data-delete-dialog-trigger", "La conversation et tous ses messages seront supprimés définitivement.",
 		)
 		// The model is no longer named above each reply.

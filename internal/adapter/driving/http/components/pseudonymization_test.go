@@ -37,23 +37,36 @@ func TestPseudonymPartsDimTheSessionSuffix(t *testing.T) {
 	}
 }
 
-func TestReplacementValuesFoldPastTwelve(t *testing.T) {
+func TestReplacementValuesGroupByKindAndFoldLongGroups(t *testing.T) {
 	var replacements []chatdomain.Replacement
-	for i := 1; i <= 14; i++ {
-		replacements = append(replacements, chatdomain.Replacement{Kind: chatdomain.ReplacementPerson, Original: fmt.Sprintf("Personne %d", i), Replacement: fmt.Sprintf("⟦PERSON_%d_ab⟧", i)})
+	for i := 1; i <= 9; i++ {
+		replacements = append(replacements, chatdomain.Replacement{Kind: chatdomain.ReplacementLocation, Original: fmt.Sprintf("Lieu %d", i), Replacement: fmt.Sprintf("⟦LOCATION_%d_ab⟧", i)})
 	}
+	replacements = append(replacements,
+		chatdomain.Replacement{Kind: chatdomain.ReplacementPerson, Original: "Jean", Replacement: "⟦PERSON_1_ab⟧"},
+		chatdomain.Replacement{Kind: chatdomain.ReplacementPerson, Original: "Benjamin", Replacement: "⟦PERSON_1_cd⟧"},
+		chatdomain.Replacement{Kind: "vehicle", Original: "AB-123-CD", Replacement: "⟦VEHICLE_1_ab⟧"},
+	)
 	html := render(t, ReplacementValues(replacements, "Valeurs détectées"))
-	first, rest, ok := strings.Cut(html, "<details")
-	if !ok {
-		t.Fatalf("no folded rest: %s", html)
+	// Kinds in the review's order, each counted.
+	people, places, other := strings.Index(html, `aria-label="Personnes"`), strings.Index(html, `aria-label="Lieux"`), strings.Index(html, `aria-label="Autre entité"`)
+	if people < 0 || places < people || other < places {
+		t.Fatalf("groups out of order: %s", html)
 	}
-	assertHTML(t, first, ">Personne 12</td>")
-	refuteHTML(t, first, ">Personne 13</td>")
-	assertHTML(t, rest, "Afficher les 2 autres valeurs", ">Personne 13</td>", ">Personne 14</td>", `aria-label="Valeurs détectées, suite"`)
+	assertHTML(t, html, "· 2", "· 9", "· 1", ">LOCATION_1</code>", ">VEHICLE_1</code>",
+		// Two pseudonyms of the same short name keep their suffix apart.
+		">PERSON_1_ab</code>", ">PERSON_1_cd</code>")
+	shown, folded, ok := strings.Cut(html[places:], "<details")
+	if !ok {
+		t.Fatalf("a long group does not fold: %s", html)
+	}
+	assertHTML(t, shown, ">Lieu 5</span>")
+	refuteHTML(t, shown, ">Lieu 6</span>")
+	assertHTML(t, folded, "Afficher les 4 autres", ">Lieu 9</span>")
 
-	one := render(t, ReplacementValues(replacements[:13], "Valeurs détectées"))
-	assertHTML(t, one, "Afficher l&#39;autre valeur")
-	refuteHTML(t, render(t, ReplacementValues(replacements[:12], "Valeurs détectées")), "<details")
+	// Two or three more values show at once.
+	short := render(t, ReplacementValues(replacements[2:9], "Valeurs détectées"))
+	refuteHTML(t, short, "<details")
 }
 
 func TestReviewCardFoldsDocumentsAndMasksSecrets(t *testing.T) {

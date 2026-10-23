@@ -72,12 +72,8 @@ func (h *handler) searchConversations(w http.ResponseWriter, r *http.Request) {
 			})
 		}
 	}
-	switch target := r.Header.Get("HX-Target"); {
-	case isHTMX(r) && target == searchResultsID:
+	if isHTMX(r) && r.Header.Get("HX-Target") == searchResultsID {
 		h.render(w, r, http.StatusOK, searchResults(state))
-		return
-	case isHTMX(r) && target == appcomponents.SearchDialogResultsID:
-		h.render(w, r, http.StatusOK, searchResultsBody(state))
 		return
 	}
 	h.renderPageOrFragment(w, r, http.StatusOK, searchPage(state), searchMain(state))

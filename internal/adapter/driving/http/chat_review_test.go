@@ -82,7 +82,7 @@ func TestAHeldMessageIsReviewedBeforeItIsSent(t *testing.T) {
 			`⟦PERSON_1<span class="text-muted-foreground">_a1b2c3⟧</span></code>`,
 			"max-h-[260px] overflow-y-auto", `data-review-title`, `tabindex="-1"`,
 			"Valeurs détectées", ">Afficher</span>", ">Masquer</span>",
-			`<th scope="col" class="border-b border-border px-2 py-1.5 font-medium">Remplacée par</th>`, `<tr data-pseudonym="`+pseudonymOfJean+`">`,
+			`<section aria-label="Personne"`, `<li data-pseudonym="`+pseudonymOfJean+`"`, ", remplacée par ", `title="`+pseudonymOfJean+`"`, ">PERSON_1</code>",
 			"Envoyé, le message part tel que vous l&#39;avez écrit : la passerelle remplace elle-même ces valeurs. Pour en retirer une vous-même, modifiez le message.",
 			`<footer class="sticky bottom-0`, "max-md:h-11 max-md:w-full",
 			`action="`+actions+`/confirm"`, `action="`+actions+`/edit"`,
@@ -118,7 +118,7 @@ func TestAHeldMessageIsReviewedBeforeItIsSent(t *testing.T) {
 	}
 	body := pageRequest(t, f.handler, path, false).Body.String()
 	assertContains(t, body, "1 valeur détectée par l&#39;aperçu de pseudonymisation", "Bonjour, que puis-je faire ?",
-		"data-sent-replacements", `<table aria-label="Valeurs détectées dans votre message"`, ">Jean</td>", `⟦PERSON_1<span class="text-muted-foreground">_a1b2c3⟧</span>`)
+		"data-sent-replacements", `<div role="group" aria-label="Valeurs détectées dans votre message"`, ">Jean</span>", ">PERSON_1</code>")
 	refuteContains(t, body, "Vérifiez votre message avant", "attend votre vérification")
 	if fragment := pageRequest(t, f.handler, path, true).Body.String(); !strings.Contains(fragment, "data-sent-replacements") {
 		t.Error("the fragment misses the replacements of the sent message")
