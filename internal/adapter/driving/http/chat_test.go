@@ -416,7 +416,7 @@ func newChatFixtureWithPreview(t *testing.T, profiles chatdriven.ModelProfiles, 
 	handler := NewHandler(Options{
 		Logger: logger, Readiness: fakeReadiness{}, Auth: auth, Tenancy: tenancy, BaseURL: "http://app.localhost:8080",
 		SessionTTL: time.Hour, AuthRequestTTL: 10 * time.Minute, AuthHandoffTTL: time.Minute, AuthRateLimitPerClient: 30, AuthRateLimitGlobal: 100, Development: true,
-		Chat: chat, MaxAttachmentBytes: testAttachmentBytes,
+		Chat: chat, MaxAttachmentBytes: testAttachmentBytes, PseudonymizationPreview: pseudonymizer != nil,
 	})
 	return chatFixture{handler: handler, xolo: gateway, store: store, logs: logs}
 }

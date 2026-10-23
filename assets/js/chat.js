@@ -493,22 +493,86 @@
     });
   });
 
+  // A held message: below md one version shows at a time, chosen with the
+  // segmented control, and hovering a value, its pseudonym or its row links
+  // them everywhere in the card, documents included.
+  function setupReviews(root) {
+    root.querySelectorAll("[data-review]").forEach(function (card) {
+      var tabs = card.querySelector("[data-review-tabs]");
+      if (tabs && tabs.hidden) {
+        tabs.hidden = false;
+        card.setAttribute("data-review-showing", "pseudonymized");
+      }
+    });
+  }
+
+  document.addEventListener("click", function (event) {
+    var tab = event.target instanceof Element && event.target.closest("[data-review-tab]");
+    if (!tab) {
+      return;
+    }
+    var card = tab.closest("[data-review]");
+    card.setAttribute("data-review-showing", tab.getAttribute("data-review-tab"));
+    card.querySelectorAll("[data-review-tab]").forEach(function (other) {
+      other.setAttribute("aria-pressed", String(other === tab));
+    });
+  });
+
+  function linkPseudonym(event, on) {
+    var value = event.target instanceof Element && event.target.closest("[data-pseudonym]");
+    var scope = value && value.closest("[data-review], [data-sent-replacements]");
+    if (!scope) {
+      return;
+    }
+    var key = value.getAttribute("data-pseudonym");
+    scope.querySelectorAll("[data-pseudonym]").forEach(function (other) {
+      if (other.getAttribute("data-pseudonym") === key) {
+        other.classList.toggle("is-linked", on);
+      }
+    });
+  }
+
+  ["mouseover", "focusin"].forEach(function (type) {
+    document.addEventListener(type, function (event) {
+      linkPseudonym(event, true);
+    });
+  });
+  ["mouseout", "focusout"].forEach(function (type) {
+    document.addEventListener(type, function (event) {
+      linkPseudonym(event, false);
+    });
+  });
+
+  // The page that holds a message moves the focus to the card's title and
+  // announces it, so the disabled composer is never a surprise.
+  function focusReview(root) {
+    var title = root.querySelector("[data-review-title]");
+    if (title) {
+      title.focus({ preventScroll: true });
+      announce(title.textContent.trim());
+    }
+  }
+
   // A boosted navigation loads a conversation without a page load: it opens
   // at its end as well.
   document.addEventListener("htmx:load", function (event) {
     showCopyButtons(event.target);
+    setupReviews(event.target);
     restoreDraft(event.target);
     hidePendingDelete();
     if (event.target.matches("[data-thread]") || event.target.querySelector("[data-thread]")) {
       scrollToEnd();
+      focusReview(event.target);
     }
   });
 
   function start() {
     showCopyButtons(document);
+    setupReviews(document);
     settleSentDraft();
     restoreDraft(document);
     scrollToEnd();
+    focusReview(document);
   }
 
   if (document.readyState === "loading") {

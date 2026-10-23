@@ -50,8 +50,10 @@ type Composer struct {
 	Selected string
 	Model    string
 	// Profiles tell what the gateway applies to each model; nil when the
-	// chat does not read them.
+	// chat does not read them. Preview tells that a message the gateway
+	// would pseudonymize is shown for review before it is sent.
 	Profiles map[string]chatdomain.ModelProfile
+	Preview  bool
 	// Disabled refuses input; Help then says why.
 	Disabled bool
 	Help     string
@@ -90,10 +92,12 @@ func (c Composer) pseudonymizations(labels map[string]string) []pseudonymization
 			continue
 		}
 		notices = append(notices, pseudonymizationNotice{
-			Tone:     notice.Tone,
-			Model:    model.id,
-			Text:     model.name + " : " + lowerFirst(notice.Label),
-			Selected: len(c.Models) == 0 || model.id == c.Selected,
+			ModelPseudonymization: notice,
+			Model:                 model.id,
+			ModelName:             model.name,
+			Text:                  model.name + " : " + lowerFirst(notice.Label),
+			Note:                  previewNote(notice.Tone, c.Preview),
+			Selected:              len(c.Models) == 0 || model.id == c.Selected,
 		})
 	}
 	return notices
@@ -110,10 +114,26 @@ func lowerFirst(s string) string {
 }
 
 type pseudonymizationNotice struct {
-	Tone     PseudonymizationTone
-	Model    string
-	Text     string
-	Selected bool
+	ModelPseudonymization
+	Model     string
+	ModelName string
+	Text      string
+	Note      string
+	Selected  bool
+}
+
+// previewNote tells, in the detail of the status, whether a message is shown
+// for review before it leaves, so a held message is never a surprise.
+func previewNote(tone PseudonymizationTone, preview bool) string {
+	switch {
+	case !preview:
+		return ""
+	case tone == PseudonymizationActive || tone == PseudonymizationPossible:
+		return "Si votre message contient des valeurs que la passerelle remplace, un aperçu vous les montre avant l'envoi."
+	case tone == PseudonymizationUnavailable:
+		return "Vos messages sont envoyés sans aperçu."
+	}
+	return ""
 }
 
 // MessageView is how a message renders in its conversation.

@@ -73,14 +73,28 @@ func TestAHeldMessageIsReviewedBeforeItIsSent(t *testing.T) {
 	for _, body := range []string{full, fragment} {
 		assertContains(t, body,
 			"Vérifiez votre message avant l'envoi",
-			"La passerelle est configurée pour remplacer 1 valeur personnelle de ce message",
+			"La passerelle est configurée pour remplacer 1 valeur personnelle de ce message avant de le transmettre à Small.",
+			`<ul aria-label="Valeurs détectées par type"`, ">1 personne</span>",
 			"Tel que vous l'avez écrit", "Version pseudonymisée",
-			`<mark class="rounded-[4px] bg-warning-soft px-0.5 text-foreground" title="Personne">Jean</mark>`,
-			`title="Personne">`+pseudonymOfJean+`</mark>`,
+			`data-review-tabs hidden`, `data-review-tab="pseudonymized"`, `data-review-pane="written"`, `data-review-pane="pseudonymized"`,
+			`<mark data-pseudonym="`+pseudonymOfJean+`" title="Personne" class="rounded-[3px] bg-highlight`, "underline decoration-warning", ">Jean</mark>",
+			`<code data-pseudonym="`+pseudonymOfJean+`" title="Personne" class="rounded-[4px] bg-brand-soft px-1 font-mono`,
+			`⟦PERSON_1<span class="text-muted-foreground">_a1b2c3⟧</span></code>`,
+			"max-h-[260px] overflow-y-auto", `data-review-title`, `tabindex="-1"`,
+			"Valeurs détectées", ">Afficher</span>", ">Masquer</span>",
+			`<th scope="col" class="border-b border-border px-2 py-1.5 font-medium">Remplacée par</th>`, `<tr data-pseudonym="`+pseudonymOfJean+`">`,
+			"Envoyé, le message part tel que vous l&#39;avez écrit : la passerelle remplace elle-même ces valeurs. Pour en retirer une vous-même, modifiez le message.",
+			`<footer class="sticky bottom-0`, "max-md:h-11 max-md:w-full",
 			`action="`+actions+`/confirm"`, `action="`+actions+`/edit"`,
 			"Votre message attend votre vérification : envoyez-le ou modifiez-le pour écrire.",
 		)
-		refuteContains(t, body, "Génération en cours", `sse-connect=`)
+		refuteContains(t, body, "Génération en cours", `sse-connect=`, "bg-warning-soft p-", "Comparez les deux versions", "devient")
+		// The card is neutral: amber only marks its icon, and the actions
+		// come after the explanation, edit first and send nearest the thumb.
+		card := body[strings.Index(body, "data-review>"):]
+		if edit, send := strings.Index(card, "Modifier le message"), strings.Index(card, "Envoyer le message"); edit < 0 || send < edit {
+			t.Error("the review actions are out of order")
+		}
 	}
 	if !strings.Contains(full, "disabled") {
 		t.Error("the composer is not disabled while a message is held")
@@ -103,8 +117,12 @@ func TestAHeldMessageIsReviewedBeforeItIsSent(t *testing.T) {
 		t.Errorf("the gateway received %q, want the message as typed", f.xolo.lastRequest())
 	}
 	body := pageRequest(t, f.handler, path, false).Body.String()
-	assertContains(t, body, "1 valeur détectée par l&#39;aperçu de pseudonymisation", "Bonjour, que puis-je faire ?")
+	assertContains(t, body, "1 valeur détectée par l&#39;aperçu de pseudonymisation", "Bonjour, que puis-je faire ?",
+		"data-sent-replacements", `<table aria-label="Valeurs détectées dans votre message"`, ">Jean</td>", `⟦PERSON_1<span class="text-muted-foreground">_a1b2c3⟧</span>`)
 	refuteContains(t, body, "Vérifiez votre message avant", "attend votre vérification")
+	if fragment := pageRequest(t, f.handler, path, true).Body.String(); !strings.Contains(fragment, "data-sent-replacements") {
+		t.Error("the fragment misses the replacements of the sent message")
+	}
 
 	if rec := f.post(t, actions+"/confirm", nil); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != path {
 		t.Errorf("second confirm status=%d location=%q, want back to the conversation", rec.Code, rec.Header().Get("Location"))

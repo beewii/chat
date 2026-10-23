@@ -1,91 +1,214 @@
 package components
 
 import (
+	"strconv"
+
+	"github.com/beewii/chat/internal/adapter/driving/http/ui/badge"
 	"github.com/beewii/chat/internal/adapter/driving/http/ui/button"
 	"github.com/beewii/chat/internal/adapter/driving/http/ui/icon"
 
 	chatdomain "github.com/beewii/chat/internal/core/chat/domain"
 )
 
-// ReviewCard holds a member message whose preview replaces values: the
-// message as written beside its pseudonymized version, then each document,
-// the values detected, and the two actions. It is plain HTML and two forms,
-// so it works without JavaScript.
+// reviewNote lifts the ambiguity of sending a message as written.
+const reviewNote = "Envoyé, le message part tel que vous l'avez écrit : la passerelle remplace elle-même ces valeurs. Pour en retirer une vous-même, modifiez le message."
+
+// ReviewCard holds a member message whose preview replaces values, in place
+// of the message: what happens (the summary and the values per kind), the
+// proof (the message as written beside its pseudonymized version, then each
+// document, folded), the detail (the values detected, folded) and the
+// decision, in a footer that stays in view. It is plain HTML, details and
+// two forms, so it works without JavaScript; chat.js adds the segmented
+// choice of version below md and links each value to its pseudonym.
 templ ReviewCard(m chatdomain.Message, view MessageView) {
 	{{ pseudonyms := chatdomain.NewPseudonyms(m.Replacements) }}
-	<article id={ messageID(m) } aria-labelledby={ messageID(m) + "-title" }>
-		<section class="grid gap-4 rounded-[14px] border border-warning bg-warning-soft p-[clamp(14px,2vw,20px)] text-[14px]">
-			<header class="grid gap-1.5">
-				<h2 id={ messageID(m) + "-title" } class="m-0 flex items-center gap-2 text-[15px] font-semibold">
-					@icon.ShieldAlert(icon.Props{Size: 18, Class: "flex-none text-warning", Attributes: templ.Attributes{"aria-hidden": "true"}})
-					Vérifiez votre message avant l'envoi
-				</h2>
-				<p class="m-0 text-pretty">{ reviewSummary(len(m.Replacements)) }</p>
-				<p class="m-0 text-[13px] text-pretty text-muted-foreground">Le modèle reçoit ce que la passerelle lui transmet : cet aperçu applique sa configuration, mais son traitement peut différer, et si elle échoue, elle transmet le message tel quel.</p>
-			</header>
-			@reviewComparison("Message", m.Content, previewOf(m.Content, m.Preview), pseudonyms)
-			for _, document := range m.Documents {
-				<details class="rounded-[10px] border border-border bg-card">
-					<summary class={ "cursor-pointer rounded-[10px] px-3 py-2 font-semibold " + focusOutline }>{ "Document « " + document.Name + " »" }</summary>
+	<article id={ messageID(m) } aria-labelledby={ messageID(m) + "-title" } data-review>
+		<section class="grid rounded-2xl border border-border bg-card text-[14px] shadow-sm">
+			<div class="grid gap-4 p-[clamp(14px,2vw,20px)]">
+				<header class="grid gap-2">
+					<h2 id={ messageID(m) + "-title" } tabindex="-1" data-review-title class="m-0 flex items-center gap-2.5 text-[15px] leading-[22px] font-semibold outline-none">
+						<span aria-hidden="true" class="grid size-7 flex-none place-items-center rounded-lg bg-warning-soft text-warning">
+							@icon.ShieldAlert(icon.Props{Size: 16})
+						</span>
+						Vérifiez votre message avant l'envoi
+					</h2>
+					<p class="m-0 text-pretty">{ reviewSummary(len(m.Replacements), view.ModelLabel) }</p>
+					<p class="m-0 text-[13px] text-pretty text-muted-foreground">Le modèle reçoit ce que la passerelle lui transmet : cet aperçu applique sa configuration, mais son traitement peut différer, et si elle échoue, elle transmet le message tel quel.</p>
+					<ul aria-label="Valeurs détectées par type" class="m-0 flex list-none flex-wrap gap-1.5 p-0">
+						for _, label := range kindCounts(m.Replacements) {
+							<li>
+								@badge.Badge(badge.Props{Variant: badge.VariantSecondary}) {
+									{ label }
+								}
+							</li>
+						}
+					</ul>
+				</header>
+				<div role="group" aria-label="Version affichée" data-review-tabs hidden class="flex gap-0.5 rounded-lg bg-secondary p-[3px] md:hidden">
+					<button type="button" aria-pressed="false" data-review-tab="written" class={ reviewTab }>Tel que vous l'avez écrit</button>
+					<button type="button" aria-pressed="true" data-review-tab="pseudonymized" class={ reviewTab }>Version pseudonymisée</button>
+				</div>
+				@reviewComparison("Message", "Tel que vous l'avez écrit", m.Content, previewOf(m.Content, m.Preview), pseudonyms)
+				for _, document := range m.Documents {
+					{{ preview := previewOf(document.Text, document.Preview) }}
+					<details class="group rounded-xl border border-border">
+						<summary class={ "flex cursor-pointer list-none items-center gap-3 rounded-xl px-3 py-2.5 [&::-webkit-details-marker]:hidden " + focusOutline }>
+							<span aria-hidden="true" class="grid size-8 flex-none place-items-center rounded-lg bg-tint-blue-soft text-tint-blue-strong">
+								@icon.FileText(icon.Props{Size: 16})
+							</span>
+							<span class="grid min-w-0 flex-1">
+								<span class="truncate font-medium">{ "Document « " + document.Name + " »" }</span>
+								<span class="text-[12px] text-muted-foreground">{ DocumentFormatLabel(document.Format) + " · " + FileSize(document.SizeBytes) + " · " + replacedCount(distinctReplacements(pseudonyms.Spans(preview))) }</span>
+							</span>
+							@icon.ChevronDown(icon.Props{Size: 16, Class: "flex-none text-muted-foreground transition-transform group-open:rotate-180", Attributes: templ.Attributes{"aria-hidden": "true"}})
+						</summary>
+						<div class="border-t border-border p-3">
+							@reviewComparison("Document « "+document.Name+" »", "Tel que vous l'avez joint", document.Text, preview, pseudonyms)
+						</div>
+					</details>
+				}
+				<details class="group rounded-xl border border-border">
+					<summary class={ "flex cursor-pointer list-none items-center gap-2 rounded-xl px-3 py-2.5 [&::-webkit-details-marker]:hidden " + focusOutline }>
+						@icon.List(icon.Props{Size: 16, Class: "flex-none text-muted-foreground", Attributes: templ.Attributes{"aria-hidden": "true"}})
+						<span class="font-medium">Valeurs détectées</span>
+						@badge.Badge(badge.Props{Variant: badge.VariantSecondary}) {
+							{ strconv.Itoa(len(m.Replacements)) }
+						}
+						<span class="ml-auto inline-flex items-center gap-1 text-[13px] text-muted-foreground">
+							<span class="group-open:hidden">Afficher</span>
+							<span class="hidden group-open:inline">Masquer</span>
+							@icon.ChevronDown(icon.Props{Size: 16, Class: "transition-transform group-open:rotate-180", Attributes: templ.Attributes{"aria-hidden": "true"}})
+						</span>
+					</summary>
 					<div class="border-t border-border p-3">
-						@reviewComparison("Document « "+document.Name+" »", document.Text, previewOf(document.Text, document.Preview), pseudonyms)
+						@ReplacementValues(m.Replacements, "Valeurs détectées")
 					</div>
 				</details>
-			}
-			<div class="grid gap-1.5">
-				<h3 class="m-0 text-[14px] font-semibold">Valeurs détectées</h3>
-				<ul class="m-0 grid list-none gap-1 p-0">
-					for _, replacement := range m.Replacements {
-						<li class="flex flex-wrap items-baseline gap-x-2">
-							<span class="text-muted-foreground">{ ReplacementKindLabel(replacement.Kind) }</span>
-							<span class="font-medium [overflow-wrap:anywhere]">{ replacementOriginal(replacement) }</span>
-							<span class="text-muted-foreground">devient</span>
-							<code class="[overflow-wrap:anywhere]">{ replacement.Replacement }</code>
-						</li>
-					}
-				</ul>
+				<p class="m-0 flex gap-2 text-[13px] text-pretty text-muted-foreground md:hidden">
+					@icon.Info(icon.Props{Size: 16, Class: "mt-0.5 flex-none", Attributes: templ.Attributes{"aria-hidden": "true"}})
+					<span>{ reviewNote }</span>
+				</p>
 			</div>
-			<div class="flex flex-wrap gap-2">
-				<form method="post" action={ templ.SafeURL(view.MessagePath + "/confirm") } hx-boost="false">
-					@button.Button(button.Props{Type: button.TypeSubmit}) {
-						@icon.ArrowUp(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
-						Envoyer le message
-					}
-				</form>
-				<form method="post" action={ templ.SafeURL(view.MessagePath + "/edit") } hx-boost="false">
-					@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline}) {
-						@icon.Pencil(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
-						Modifier le message
-					}
-				</form>
-			</div>
+			<footer class="sticky bottom-0 z-(--z-sticky) flex flex-wrap items-center gap-x-5 gap-y-3 rounded-b-2xl border-t border-border bg-card px-[clamp(14px,2vw,20px)] py-3">
+				<p class="m-0 flex min-w-[16rem] flex-1 gap-2 text-[13px] text-pretty text-muted-foreground max-md:hidden">
+					@icon.Info(icon.Props{Size: 16, Class: "mt-0.5 flex-none", Attributes: templ.Attributes{"aria-hidden": "true"}})
+					<span>{ reviewNote }</span>
+				</p>
+				<div class="flex flex-wrap gap-2 max-md:w-full max-md:flex-col">
+					<form method="post" action={ templ.SafeURL(view.MessagePath + "/edit") } hx-boost="false" class="max-md:w-full">
+						@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Class: "max-md:h-11 max-md:w-full"}) {
+							@icon.Pencil(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
+							Modifier le message
+						}
+					</form>
+					<form method="post" action={ templ.SafeURL(view.MessagePath + "/confirm") } hx-boost="false" class="max-md:w-full">
+						@button.Button(button.Props{Type: button.TypeSubmit, Class: "bg-brand text-brand-foreground hover:bg-brand-hover max-md:h-11 max-md:w-full"}) {
+							@icon.ArrowUp(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
+							Envoyer le message
+						}
+					</form>
+				</div>
+			</footer>
 		</section>
 	</article>
 }
 
+// reviewTab is a segment of the choice of version.
+const reviewTab = "h-8 min-w-0 flex-1 cursor-pointer truncate rounded-md px-1.5 text-[13px] font-medium text-muted-foreground aria-pressed:bg-raised aria-pressed:text-foreground aria-pressed:shadow-xs " + focusOutline
+
 // reviewComparison shows a text as written beside its pseudonymized version,
 // the detected values and their pseudonyms marked.
-templ reviewComparison(title, original, preview string, pseudonyms *chatdomain.Pseudonyms) {
+templ reviewComparison(title, written, original, preview string, pseudonyms *chatdomain.Pseudonyms) {
 	<div role="group" aria-label={ title } class="grid gap-3 md:grid-cols-2">
-		<div class="grid content-start gap-1.5">
-			<h3 class="m-0 text-[13px] font-semibold text-muted-foreground">Tel que vous l'avez écrit</h3>
-			@reviewText(markedText(original, pseudonyms.Originals(original)))
+		<div class="grid content-start gap-1.5" data-review-pane="written">
+			<h3 class="m-0 text-[13px] font-semibold text-muted-foreground">{ written }</h3>
+			@reviewText(written, markedText(original, pseudonyms.Originals(original)), false)
 		</div>
-		<div class="grid content-start gap-1.5">
+		<div class="grid content-start gap-1.5" data-review-pane="pseudonymized">
 			<h3 class="m-0 text-[13px] font-semibold text-muted-foreground">Version pseudonymisée</h3>
-			@reviewText(markedText(preview, pseudonyms.Spans(preview)))
+			@reviewText("Version pseudonymisée", markedText(preview, pseudonyms.Spans(preview)), true)
 		</div>
 	</div>
 }
 
-templ reviewText(segments []segment) {
-	<div class="max-h-[320px] overflow-y-auto rounded-[10px] border border-border bg-card px-3 py-2.5 text-[14px] leading-[1.55] whitespace-pre-wrap [overflow-wrap:anywhere]" tabindex="0">
+// reviewText scrolls past 260 px, so the card keeps its height whatever the
+// volume. An original value is highlighted and underlined; a pseudonym is
+// set in the monospace face: neither relies on color alone.
+templ reviewText(label string, segments []segment, pseudonymized bool) {
+	<div role="region" aria-label={ label } tabindex="0" class={ "max-h-[260px] overflow-y-auto rounded-xl bg-surface px-3 py-2.5 text-[14px] leading-[23px] whitespace-pre-wrap shadow-[inset_0_0_0_1px_var(--border)] [overflow-wrap:anywhere] " + focusOutline }>
 		for _, part := range segments {
-			if part.Mark {
-				<mark class="rounded-[4px] bg-warning-soft px-0.5 text-foreground" title={ ReplacementKindLabel(part.Kind) }>{ part.Text }</mark>
+			if part.Mark && pseudonymized {
+				@pseudonymTag(part.Text, ReplacementKindLabel(part.Kind))
+			} else if part.Mark {
+				<mark data-pseudonym={ part.Pseudonym } title={ ReplacementKindLabel(part.Kind) } class={ originalMark }>{ part.Text }</mark>
 			} else {
 				{ part.Text }
 			}
 		}
+	</div>
+}
+
+// originalMark highlights a detected value in the text as written.
+const originalMark = "rounded-[3px] bg-highlight px-0.5 text-highlight-foreground underline decoration-warning decoration-2 underline-offset-2"
+
+// pseudonymTag shows a pseudonym in the monospace face on the brand veil,
+// its session suffix dimmed.
+templ pseudonymTag(pseudonym, title string) {
+	{{ head, suffix := pseudonymParts(pseudonym) }}
+	<code
+		data-pseudonym={ pseudonym }
+		if title != "" {
+			title={ title }
+		}
+		class="rounded-[4px] bg-brand-soft px-1 font-mono text-[0.92em] text-foreground [overflow-wrap:anywhere]"
+	>
+		{ head }<span class="text-muted-foreground">{ suffix }</span>
+	</code>
+}
+
+// ReplacementValues tables the values the preview detected, the first
+// shownReplacements in order of appearance and the others folded. A secret's
+// value is never kept.
+templ ReplacementValues(replacements []chatdomain.Replacement, label string) {
+	@replacementTable(replacements[:min(len(replacements), shownReplacements)], label)
+	if rest := len(replacements) - shownReplacements; rest > 0 {
+		<details class="mt-2">
+			<summary class={ "inline-flex h-8 cursor-pointer list-none items-center rounded-lg px-2.5 text-[13px] font-medium hover:bg-hover [&::-webkit-details-marker]:hidden " + focusOutline }>{ moreReplacements(rest) }</summary>
+			@replacementTable(replacements[shownReplacements:], label+", suite")
+		</details>
+	}
+}
+
+templ replacementTable(replacements []chatdomain.Replacement, label string) {
+	<div class="overflow-x-auto">
+		<table aria-label={ label } class="w-full border-collapse text-left text-[13px]">
+			<thead>
+				<tr class="text-muted-foreground">
+					<th scope="col" class="border-b border-border px-2 py-1.5 font-medium">Type</th>
+					<th scope="col" class="border-b border-border px-2 py-1.5 font-medium">Valeur détectée</th>
+					<th scope="col" class="border-b border-border px-2 py-1.5 font-medium">Remplacée par</th>
+				</tr>
+			</thead>
+			<tbody>
+				for _, replacement := range replacements {
+					<tr data-pseudonym={ replacement.Replacement }>
+						<td class="border-b border-border px-2 py-1.5 align-top whitespace-nowrap text-muted-foreground">{ ReplacementKindLabel(replacement.Kind) }</td>
+						<td class="border-b border-border px-2 py-1.5 align-top [overflow-wrap:anywhere]">
+							if replacement.Original == "" {
+								<span class="inline-flex items-center gap-1 text-muted-foreground">
+									@icon.EyeOff(icon.Props{Size: 14, Attributes: templ.Attributes{"aria-hidden": "true"}})
+									{ replacementOriginal(replacement) }
+								</span>
+							} else {
+								{ replacement.Original }
+							}
+						</td>
+						<td class="border-b border-border px-2 py-1.5 align-top">
+							@pseudonymTag(replacement.Replacement, "")
+						</td>
+					</tr>
+				}
+			</tbody>
+		</table>
 	</div>
 }

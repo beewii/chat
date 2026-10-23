@@ -66,6 +66,7 @@ templ chatMain(state chatState) {
 			Models:      appcomponents.OfferedModels(state.Choice.Models, state.Choice.Selected),
 			Selected:    state.Choice.Selected,
 			Profiles:    state.Choice.Profiles,
+			Preview:     state.Preview,
 			Disabled:    state.Problem != chatProblemNone,
 			Help:        chatComposerHelp(state.Problem != chatProblemNone, false, false),
 			AttachLimit: state.AttachLimit,
