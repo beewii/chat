@@ -39,7 +39,7 @@ RUN --mount=type=cache,target=/var/cache/chat-models \
     /out/chat pseudonymization fetch \
     && mkdir -p /out/models /out/licenses \
     && cp -a /var/cache/chat-models/. /out/models/ \
-    && rm -f /out/models/.lock-* \
+    && find /out/models -name '.lock-*' -delete \
     && chmod -R a+rX /out/models \
     && cp "$(go list -m -f '{{.Dir}}' github.com/bornholm/go-anon)/LICENSE.md" /out/licenses/go-anon-LICENSE.md
 

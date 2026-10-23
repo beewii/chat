@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -99,30 +100,42 @@ type Engine struct {
 
 var _ driven.Pseudonymizer = (*Engine)(nil)
 
-// Open loads the models, gazetteers and Brown clusters of languages from dir
-// without network access, checking each file against the cached manifest.
+// languageDir is where the models of a language are kept: go-anon caches a
+// gazetteer under its type alone, so languages sharing a directory would
+// overwrite each other's gazetteers of the same type.
+func languageDir(dir, language string) string {
+	return filepath.Join(dir, language)
+}
+
+// openStore opens the model store of a language in dir.
+func openStore(dir, language string, offline bool) (*modelstore.Store, error) {
+	return modelstore.New(modelstore.WithCacheDir(languageDir(dir, language)), modelstore.WithOfflineMode(offline))
+}
+
+// Open loads the models, gazetteers and Brown clusters of languages from dir,
+// one directory per language, without network access, checking each file
+// against the cached manifest.
 func Open(ctx context.Context, dir string, languages []string) (*Engine, error) {
-	store, err := modelstore.New(modelstore.WithCacheDir(dir), modelstore.WithOfflineMode(true))
-	if err != nil {
-		return nil, fmt.Errorf("open the pseudonymization models in %s: %w", dir, err)
-	}
 	engine := &Engine{resources: make(map[string]*resources, len(languages)), anonymizers: map[string]*anonymizer.Anonymizer{}}
+	var published []string
 	for _, language := range languages {
-		loaded, err := load(ctx, store, language)
-		if err != nil {
-			return nil, fmt.Errorf("load the %s pseudonymization models from %s (run chat pseudonymization fetch): %w", language, dir, err)
+		store, err := openStore(dir, language, true)
+		if err == nil {
+			engine.resources[language], err = load(ctx, store, language)
 		}
-		engine.resources[language] = loaded
+		if err != nil {
+			return nil, fmt.Errorf("load the %s pseudonymization models from %s (run chat pseudonymization fetch): %w", language, languageDir(dir, language), err)
+		}
+		if published == nil {
+			published, _ = store.Available(ctx)
+		}
 	}
 	// The plugin detects among the languages the model store publishes, not
 	// only those it loaded: a message in another language is not previewed
 	// rather than read in the wrong one.
 	engine.candidates = goanon.SupportedLanguages()
-	if available, err := store.Available(ctx); err == nil {
-		published := slices.DeleteFunc(slices.Clone(engine.candidates), func(language string) bool { return !slices.Contains(available, language) })
-		if len(published) > 0 {
-			engine.candidates = published
-		}
+	if candidates := slices.DeleteFunc(slices.Clone(engine.candidates), func(language string) bool { return !slices.Contains(published, language) }); len(candidates) > 0 {
+		engine.candidates = candidates
 	}
 	engine.detector = goanon.NewWhatlangDetector(engine.candidates...)
 	return engine, nil

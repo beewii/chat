@@ -36,6 +36,9 @@
 // the configured languages through go-anon's modelstore, which checks the
 // manifest's minisign signature against the key embedded in go-anon and each
 // file's SHA-256; the manifest always names the latest release, which may
-// differ from the gateway's. Open reads the same directory offline. A
+// differ from the gateway's. Each language has its own directory under the
+// models directory (fr, en, es): modelstore caches a gazetteer under its type
+// alone, so languages sharing a directory would overwrite each other's
+// gazetteers of the same type. Open reads those directories offline. A
 // language takes about 160 MiB of memory once loaded.
 package pseudonymizer

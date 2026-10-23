@@ -235,3 +235,41 @@ func TestModelChoiceSaysAProfileWithARefusedConfigurationIsNotExact(t *testing.T
 		t.Errorf("acme/small profile = %+v, want an exact one", small)
 	}
 }
+
+func TestThePreviewRunsOnlyWithinTheMembersAllowance(t *testing.T) {
+	hold := make(chan struct{})
+	defer close(hold)
+	pseudonymizer := &fakePseudonymizer{}
+	service := newPreviewService(t, &fakeCompleter{hold: hold}, newFakeStore(), pseudonymizer, previewProfiles{}, nil)
+	for range MaxConcurrentReplies {
+		if _, _, err := service.StartConversation(context.Background(), owner, "", "acme/small", "Bonjour", nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, _, err := service.StartConversation(context.Background(), owner, "", "acme/large", "Je suis Jean", nil); !errors.Is(err, domain.ErrTooManyReplies) {
+		t.Fatalf("StartConversation() beyond the allowance error = %v, want ErrTooManyReplies", err)
+	}
+	if calls := pseudonymizer.recorded(); len(calls) != 0 {
+		t.Errorf("the preview ran %d times beyond the allowance", len(calls))
+	}
+}
+
+func TestAHeldMessageGivesItsPlaceBack(t *testing.T) {
+	pseudonymizer := &fakePseudonymizer{}
+	service := newPreviewService(t, &fakeCompleter{}, newFakeStore(), pseudonymizer, previewProfiles{}, nil)
+	var conversation domain.Conversation
+	for range MaxConcurrentReplies + 1 {
+		started, held, err := service.StartConversation(context.Background(), owner, "", "acme/large", "Je suis Jean", nil)
+		if err != nil || held.Status != domain.StatusReview {
+			t.Fatalf("StartConversation() = %+v, %v, want a held message within the allowance", held, err)
+		}
+		conversation = started
+	}
+	calls := len(pseudonymizer.recorded())
+	if _, err := service.SendMessage(context.Background(), owner, "", conversation.ID, "Et Jean ?", nil); !errors.Is(err, domain.ErrReviewPending) {
+		t.Fatalf("SendMessage() while held error = %v, want ErrReviewPending", err)
+	}
+	if len(pseudonymizer.recorded()) != calls {
+		t.Error("the preview ran for a conversation whose message is held")
+	}
+}

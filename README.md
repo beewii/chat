@@ -443,9 +443,9 @@ gateway's nodes do. It shows pseudonyms whatever the step's strategy, which
 only changes their form at the gateway. Its models are those of
 `CHAT_PSEUDONYMIZATION_LANGUAGES` (default `fr`; the French ones take about
 72 MB on disk and 160 MiB of memory), loaded at startup from `CHAT_PSEUDONYMIZATION_MODELS_DIR`
-(`make models` fills `.models`; the image holds them under
-`/usr/share/chat/models`, for its `PSEUDONYMIZATION_LANGUAGES` build argument,
-with go-anon's license under `/usr/share/doc/chat`). A message Xolo would read
+(`make models` fills `.models`, one directory per language; the image holds
+them under `/usr/share/chat/models`, for its `PSEUDONYMIZATION_LANGUAGES`
+build argument, with go-anon's license under `/usr/share/doc/chat`). A message Xolo would read
 in a language the chat did not load is sent without a preview. The models come
 from the latest go-anon-resources release, which may differ from the gateway's
 models, so the preview may differ from the gateway, as its notice says.
@@ -971,7 +971,11 @@ Migration `000019` adds the documents of chat messages; its rollback refuses
 while any document is stored. Migration `000020` accepts Word, OpenDocument and
 PDF documents; its rollback refuses while any of them is stored. Migration
 `000023` holds messages for their pseudonymization review; its rollback refuses
-while a message is held: send or withdraw it first.
+while a message is held: send or withdraw it first. From this version, a
+server reading model profiles (`CHAT_XOLO_PROVISIONING_URL`) loads the
+pseudonymization models at startup and refuses to start without them: the
+image holds them; elsewhere, run `chat pseudonymization fetch` before the
+upgrade, or set `CHAT_PSEUDONYMIZATION_ENABLED=false`.
 
 Rolling back 000006 discards new sessions, platform audit, and outbox history
 and expands global identity links back onto tenant accounts. Treat rollback as

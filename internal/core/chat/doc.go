@@ -104,7 +104,10 @@
 // its previews and replacements, and nothing generates until ConfirmMessage
 // sends it as typed; WithdrawMessage gives it back as a draft, deleting the
 // conversation it leaves empty. A conversation holds one message in flight,
-// held or awaiting its reply (domain.ErrReviewPending). No usable step,
+// held or awaiting its reply (domain.ErrReviewPending), which is refused
+// before any preview runs. A preview takes one of the member's
+// MaxConcurrentReplies places, as the reply would, and a held message gives
+// it back, so a member never runs more previews at once than replies. No usable step,
 // nothing replaced, an unreadable profile, read within three seconds, or a
 // failing preview sends the message at once; only the error is logged. The
 // gateway always receives the texts as typed: it pseudonymizes them itself.

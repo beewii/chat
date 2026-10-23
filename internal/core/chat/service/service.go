@@ -362,17 +362,17 @@ func (s *Service) StartConversation(ctx context.Context, owner domain.Owner, gat
 	if !offers(models, model) {
 		return domain.Conversation{}, domain.Message{}, domain.ErrUnknownModel
 	}
-	message := s.prepare(ctx, owner, model, nil, content, documents)
-	if !message.Held {
-		if err := s.reserve(owner); err != nil {
-			return domain.Conversation{}, domain.Message{}, err
-		}
+	// The preview takes the place of the reply, so a member previews no more
+	// messages at once than replies generate; a held message gives it back.
+	if err := s.reserve(owner); err != nil {
+		return domain.Conversation{}, domain.Message{}, err
 	}
+	message := s.prepare(ctx, owner, model, nil, content, documents)
 	conversation, stored, err := s.store.CreateConversation(ctx, owner, domain.NewConversation{Title: domain.TitleFrom(content), Model: model}, message)
+	if err != nil || message.Held {
+		s.release(owner)
+	}
 	if err != nil {
-		if !message.Held {
-			s.release(owner)
-		}
 		return domain.Conversation{}, domain.Message{}, fmt.Errorf("create conversation: %w", err)
 	}
 	if message.Held {
@@ -428,25 +428,28 @@ func (s *Service) SendMessage(ctx context.Context, owner domain.Owner, gatewayTo
 		return domain.Message{}, err
 	}
 	message := domain.MemberMessage{Content: content, Documents: documents}
+	if err := s.reserve(owner); err != nil {
+		return domain.Message{}, err
+	}
 	if s.previews() {
 		// The preview needs the conversation's model and the history the
-		// gateway detects the language on.
+		// gateway detects the language on, which also tells a message in
+		// flight before the preview runs; the store still guards the race.
 		conversation, history, err := s.store.Conversation(ctx, owner, conversationID)
+		if err == nil {
+			err = inFlight(history)
+		}
 		if err != nil {
+			s.release(owner)
 			return domain.Message{}, fmt.Errorf("read conversation: %w", err)
 		}
 		message = s.prepare(ctx, owner, conversation.Model, history, content, documents)
 	}
-	if !message.Held {
-		if err := s.reserve(owner); err != nil {
-			return domain.Message{}, err
-		}
-	}
 	stored, err := s.store.SubmitMessage(ctx, owner, conversationID, message)
+	if err != nil || message.Held {
+		s.release(owner)
+	}
 	if err != nil {
-		if !message.Held {
-			s.release(owner)
-		}
 		return domain.Message{}, fmt.Errorf("submit message: %w", err)
 	}
 	if message.Held {
@@ -454,6 +457,21 @@ func (s *Service) SendMessage(ctx context.Context, owner domain.Owner, gatewayTo
 	}
 	s.start(owner, gatewayToken, conversationID, stored.ID, true)
 	return stored, nil
+}
+
+// inFlight refuses a new message while the last one awaits its reply or its
+// review.
+func inFlight(messages []domain.Message) error {
+	if len(messages) == 0 {
+		return nil
+	}
+	switch messages[len(messages)-1].Status {
+	case domain.StatusPending:
+		return domain.ErrReplyInProgress
+	case domain.StatusReview:
+		return domain.ErrReviewPending
+	}
+	return nil
 }
 
 // previews reports whether messages are previewed before they are sent.

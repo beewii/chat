@@ -445,7 +445,7 @@ export all of it, and it is deleted with its member or organization.
 - Export of every conversation of a member in an organization as one Markdown
   archive, from the account menu.
 - Deletion cascades through the member and organization purge hooks.
-- Migration `000023_chat_retention`: activity index for the purge.
+- Migration `000024_chat_retention`: activity index for the purge.
 - Update `docs/security-privacy-checklist.md` (chat conversation data) and
   `docs/resource-lifecycle.md`.
 - Check: purge boundary tests and export contents.

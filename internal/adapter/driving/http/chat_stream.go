@@ -167,12 +167,18 @@ func (h *handler) streamReply(w http.ResponseWriter, r *http.Request) {
 	label := appcomponents.ModelLabel(state.Conversation.Model, state.Models)
 	// The reply's article gives way to the conversation from the reply on:
 	// another tab may have sent a newer message, whose pending reply then
-	// streams here, or regenerated the reply under a newer ID.
+	// streams here, or which waits for its review, or regenerated the reply
+	// under a newer ID.
 	for i, m := range state.Messages {
 		if m.ID < replyID {
 			continue
 		}
-		view := appcomponents.MessageView{ModelLabel: label, ReplyPath: replyPath(access.Organization.Slug, conversationID, m.ID), Latest: i == len(state.Messages)-1}
+		view := appcomponents.MessageView{
+			ModelLabel:  label,
+			ReplyPath:   replyPath(access.Organization.Slug, conversationID, m.ID),
+			MessagePath: messagePath(access.Organization.Slug, conversationID, m.ID),
+			Latest:      i == len(state.Messages)-1,
+		}
 		if err := appcomponents.ChatMessage(m, view).Render(ctxWithBrand, &done); err != nil {
 			h.logger.ErrorContext(r.Context(), "render streamed reply", "error", err)
 			return

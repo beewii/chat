@@ -167,3 +167,19 @@ func TestReviewActionsRefuseAnUnknownMessage(t *testing.T) {
 		t.Errorf("confirm in another conversation status=%d, want not found", rec.Code)
 	}
 }
+
+func TestTheStreamOfAReplyRendersANewerHeldMessageWithItsActions(t *testing.T) {
+	// Another tab sent a message held for review after the reply: the reply's
+	// stream ends with the conversation from the reply on, review included.
+	f := newReviewFixture(t)
+	path := f.start(t, "Bonjour")
+	if rec := f.post(t, path+"/messages", url.Values{"message": {"Et Jean ?"}}); rec.Code != http.StatusSeeOther {
+		t.Fatalf("send status=%d", rec.Code)
+	}
+	held := f.heldMessage(t, path)
+	actions := path + "/messages/" + strconv.FormatInt(held.ID, 10)
+	events := f.streamEvents(t, path+"/replies/"+strconv.FormatInt(held.ID-1, 10)+"/stream", "done")
+	done := events[len(events)-1]
+	assertContains(t, done, "Bonjour, que puis-je faire ?", "Vérifiez votre message avant l'envoi", `action="`+actions+`/confirm"`, `action="`+actions+`/edit"`)
+	refuteContains(t, done, `action="/confirm"`, `action="/edit"`)
+}

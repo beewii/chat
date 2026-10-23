@@ -17,21 +17,21 @@ import (
 const manifestFile = ".manifest.json"
 
 // Fetch downloads the model, gazetteers and Brown clusters of each language
-// into dir. modelstore checks the manifest's minisign signature against the
-// key embedded in go-anon and every file against the manifest's SHA-256;
-// files already cached with the right digest are not downloaded again. Fetch
-// then loads the models once and writes the manifest version and each file's
-// size and digest to out.
+// into its own directory under dir. modelstore checks the manifest's
+// minisign signature against the key embedded in go-anon and every file
+// against the manifest's SHA-256; files already cached with the right digest
+// are not downloaded again. Fetch then loads the models once and writes the
+// manifest version and each file's size and digest to out.
 func Fetch(ctx context.Context, dir string, languages []string, out io.Writer) error {
-	store, err := modelstore.New(modelstore.WithCacheDir(dir))
-	if err != nil {
-		return err
-	}
-	if err := store.Refresh(ctx); err != nil {
-		return fmt.Errorf("fetch the signed models manifest: %w", err)
-	}
 	var paths []string
 	for _, language := range languages {
+		store, err := openStore(dir, language, false)
+		if err != nil {
+			return err
+		}
+		if err := store.Refresh(ctx); err != nil {
+			return fmt.Errorf("fetch the signed models manifest: %w", err)
+		}
 		modelPath, err := store.Get(ctx, language)
 		if err != nil {
 			return fmt.Errorf("fetch the %s model: %w", language, err)
@@ -56,16 +56,18 @@ func Fetch(ctx context.Context, dir string, languages []string, out io.Writer) e
 		return err
 	}
 
-	data, err := os.ReadFile(filepath.Join(dir, manifestFile))
-	if err != nil {
-		return err
-	}
-	manifest, err := modelstore.ParseManifest(data)
-	if err != nil {
-		return err
-	}
-	if _, err := fmt.Fprintf(out, "go-anon models %s in %s\n", manifest.Version, dir); err != nil {
-		return err
+	for _, language := range languages {
+		data, err := os.ReadFile(filepath.Join(languageDir(dir, language), manifestFile))
+		if err != nil {
+			return err
+		}
+		manifest, err := modelstore.ParseManifest(data)
+		if err != nil {
+			return err
+		}
+		if _, err := fmt.Fprintf(out, "go-anon %s models %s in %s\n", language, manifest.Version, languageDir(dir, language)); err != nil {
+			return err
+		}
 	}
 	slices.Sort(paths)
 	for _, path := range slices.Compact(paths) {
@@ -73,7 +75,11 @@ func Fetch(ctx context.Context, dir string, languages []string, out io.Writer) e
 		if err != nil {
 			return err
 		}
-		if _, err := fmt.Fprintf(out, "%s\t%d bytes\tsha256:%s\n", filepath.Base(path), size, digest); err != nil {
+		relative, err := filepath.Rel(dir, path)
+		if err != nil {
+			relative = filepath.Base(path)
+		}
+		if _, err := fmt.Fprintf(out, "%s\t%d bytes\tsha256:%s\n", relative, size, digest); err != nil {
 			return err
 		}
 	}

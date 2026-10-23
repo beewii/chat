@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -127,19 +128,25 @@ func TestLanguageIsPickedAsThePluginPicksIt(t *testing.T) {
 }
 
 func TestOpenExplainsMissingModels(t *testing.T) {
-	_, err := Open(context.Background(), t.TempDir(), []string{"fr"})
-	if err == nil || !strings.Contains(err.Error(), "run chat pseudonymization fetch") {
-		t.Fatalf("Open() error = %v", err)
+	dir := t.TempDir()
+	_, err := Open(context.Background(), dir, []string{"fr", "en"})
+	if err == nil || !strings.Contains(err.Error(), "run chat pseudonymization fetch") || !strings.Contains(err.Error(), filepath.Join(dir, "fr")) {
+		t.Fatalf("Open() error = %v, want the French models' own directory", err)
 	}
 }
 
 // TestPseudonymizeWithDownloadedModels runs only when
 // CHAT_TEST_PSEUDONYMIZATION_MODELS_DIR names a directory holding the French
-// models, as chat pseudonymization fetch fills it.
+// models in its fr directory, as chat pseudonymization fetch fills it.
 func TestPseudonymizeWithDownloadedModels(t *testing.T) {
 	dir := os.Getenv("CHAT_TEST_PSEUDONYMIZATION_MODELS_DIR")
 	if dir == "" {
 		t.Skip("CHAT_TEST_PSEUDONYMIZATION_MODELS_DIR is not set")
+	}
+	// Each language reads its own directory: the English models are looked
+	// for apart from the French ones, whose gazetteers they would overwrite.
+	if _, err := Open(context.Background(), dir, []string{"fr", "en"}); err != nil && !strings.Contains(err.Error(), filepath.Join(dir, "en")) {
+		t.Fatalf("Open(fr, en) error = %v, want only the English directory missing", err)
 	}
 	engine, err := Open(context.Background(), dir, []string{"fr"})
 	if err != nil {
