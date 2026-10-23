@@ -67,6 +67,10 @@ type Options struct {
 	// member's delegated token: a refusal then asks for a new sign-in, and
 	// the member's own budget can be read.
 	GatewayDelegated bool
+	// ConsoleURL, when set, adds the management console, named ConsoleName,
+	// to the application switcher at the head of the sidebar.
+	ConsoleURL  string
+	ConsoleName string
 }
 
 type handler struct {
@@ -92,6 +96,7 @@ type handler struct {
 	brand                 appcomponents.Brand
 	chat                  chatService
 	gatewayDelegated      bool
+	console               appcomponents.AppLink
 	replies               context.Context
 	// maxAttachmentBytes bounds the files of one message; uploads matches
 	// the composer routes that may send them.
@@ -134,6 +139,7 @@ func NewHandler(options Options) http.Handler {
 		brand:                 options.Brand.Brand(),
 		chat:                  options.Chat,
 		gatewayDelegated:      options.GatewayDelegated,
+		console:               appcomponents.AppLink{Href: options.ConsoleURL, Name: options.ConsoleName},
 		replies:               options.Replies,
 		maxAttachmentBytes:    options.MaxAttachmentBytes,
 		uploads:               uploadRoutes(),

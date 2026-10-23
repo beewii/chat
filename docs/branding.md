@@ -18,11 +18,18 @@ Grotesk and Geist Mono.
 | `CHAT_BRAND_STYLESHEET_FILE` | empty | `.css`, UTF-8, at most 64 KiB |
 | `CHAT_BRAND_ASSETS_DIR` | empty | flat directory, at most 32 files, 2 MiB each, 8 MiB in all |
 | `CHAT_SOURCE_URL` | `https://github.com/beewii/chat` | absolute `https` URL |
+| `CHAT_CONSOLE_URL` | empty | absolute URL without credentials, query or fragment, at most 2048 characters, `https` in production |
+| `CHAT_CONSOLE_NAME` | `Console` | same rule as `CHAT_BRAND_NAME` |
 
 The name and tagline appear next to the logo in every shell. The name ends
 every page title and names the sender and the product in access emails.
 `CHAT_SOURCE_URL` is the source link every page shows: the chat is AGPL-3.0,
 and a deployment that changes the code must point it at its own source.
+
+`CHAT_CONSOLE_URL` turns the head of the sidebar into an application switcher:
+the menu lists the chat, current, then the console under `CHAT_CONSOLE_NAME`,
+a plain link opened in the same tab. No name is written in the code, so a
+brand names its console here. Empty, the head shows the brand alone.
 
 `serve` reads the files once, before it opens anything else, and refuses to
 start when one is missing, empty, too large, of another type than its
@@ -102,7 +109,8 @@ not here:
 - no color stylesheet: the default palette and typefaces are those of the
   BeeWii Design System v2;
 - `CHAT_BRAND_NAME` and `CHAT_BRAND_TAGLINE` as the deployment names the
-  product.
+  product, and `CHAT_CONSOLE_NAME=BeeWii Console` with `CHAT_CONSOLE_URL`
+  pointing at the deployment's console.
 
 The pack is mounted read-only into the container, for example as a Kubernetes
 ConfigMap or a Compose volume, and the `CHAT_BRAND_*` variables point at it.

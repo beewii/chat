@@ -2,11 +2,14 @@ package httpadapter
 
 import (
 	"errors"
+	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	tenantdomain "github.com/beewii/chat/internal/core/tenancy/domain"
 )
@@ -78,6 +81,33 @@ func TestShellFollowsPermissions(t *testing.T) {
 	tenancy.membershipRole = tenantdomain.OrganizationRoleAdmin
 	full, _ = pageBodies(t, handler, "/o/main/")
 	assertContains(t, full, `href="/admin"`, "Console du tenant", "Ada Lovelace", ">AL</span>", `href="/o/main/members"`, "Membres", "Gérer les membres", "Rôle : Administrateur")
+}
+
+func TestShellApplicationSwitcherFollowsTheConsoleURL(t *testing.T) {
+	auth, tenancy := defaultFakes()
+	static := newTestHandler(auth, tenancy, true)
+	full, fragment := pageBodies(t, static, "/o/main/")
+	for _, body := range []string{full, fragment} {
+		assertContains(t, body, `font-brand`, ">Chat</span>")
+		refuteContains(t, body, "application-menu", "data-application-switcher", "Changer d&#39;application", "data-console-link")
+	}
+
+	switcher := NewHandler(Options{Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Readiness: fakeReadiness{}, Auth: auth, Tenancy: tenancy, BaseURL: "http://app.localhost:8080", SessionTTL: time.Hour, AuthRequestTTL: 10 * time.Minute, AuthHandoffTTL: time.Minute, AuthRateLimitPerClient: 30, AuthRateLimitGlobal: 100, Development: true, ConsoleURL: "https://console.example.org/", ConsoleName: "BeeWii Console"})
+	full, fragment = pageBodies(t, switcher, "/o/main/")
+	for _, body := range []string{full, fragment} {
+		assertContains(t, body,
+			"data-application-switcher", `aria-haspopup="menu"`, `aria-label="Changer d&#39;application. Application actuelle : Chat"`,
+			`aria-label="Applications"`, ">Applications", `aria-current="page"`, "bg-tint-blue-soft", "bg-tint-slate-soft",
+			`href="https://console.example.org/"`, "data-console-link", `hx-boost="false"`, ">BeeWii Console</span>",
+		)
+		if strings.Index(body, ">Chat</span>") > strings.Index(body, ">BeeWii Console</span>") {
+			t.Fatal("the console is listed before the chat")
+		}
+		// The link is repeated where the menu cannot open.
+		noscript := body[strings.Index(body, "<noscript>"):]
+		assertContains(t, noscript, `<a href="https://console.example.org/" hx-boost="false">BeeWii Console</a>`)
+	}
+	refuteContains(t, full, "console.example.org/?", "console.example.org/o/")
 }
 
 func TestShellSwitcherListsOrganizationsWithTheirRole(t *testing.T) {

@@ -56,7 +56,8 @@
 // (@ui.Scripts) and served with the embedded assets under /assets/js/ui/.
 // Signed-in tenant pages render inside components.AppShell, built per request
 // by shell from the session identity and the organization access, so the
-// sidebar offers only what the roles permit; signed-out pages and notices use
+// sidebar offers only what the roles permit (Options.ConsoleURL adds the
+// management console to its application switcher); signed-out pages and notices use
 // components.CenteredShell. Pages are French. Theme changes belong in the
 // assets/css sources.
 //

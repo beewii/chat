@@ -512,6 +512,59 @@ func TestBrandDefaultsAndBounds(t *testing.T) {
 	}
 }
 
+func TestConsoleLinkDefaultsAndBounds(t *testing.T) {
+	clearAuthEnvironment(t)
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.ConsoleURL != "" || cfg.ConsoleName != "Console" {
+		t.Fatalf("console defaults = %q %q", cfg.ConsoleURL, cfg.ConsoleName)
+	}
+
+	t.Setenv(Prefix+"CONSOLE_URL", "http://console.localhost:8081/"+strings.Repeat("a", 2048-len("http://console.localhost:8081/")))
+	t.Setenv(Prefix+"CONSOLE_NAME", strings.Repeat("é", 40))
+	if _, err := Load(); err != nil {
+		t.Fatalf("boundary console link rejected: %v", err)
+	}
+
+	for name, value := range map[string]string{
+		"too long":    "https://console.example.org/" + strings.Repeat("a", 2048),
+		"relative":    "/console",
+		"no host":     "https:///console",
+		"scheme":      "ftp://console.example.org",
+		"credentials": "https://admin:secret@console.example.org",
+		"query":       "https://console.example.org/?organization=main",
+		"empty query": "https://console.example.org/?",
+		"fragment":    "https://console.example.org/#members",
+		"empty hash":  "https://console.example.org/#",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv(Prefix+"CONSOLE_URL", value)
+			if _, err := Load(); err == nil || !strings.Contains(err.Error(), "console URL") {
+				t.Fatalf("console URL %q: error=%v", value, err)
+			}
+		})
+	}
+	for _, name := range []string{"", " Console", strings.Repeat("a", 41), "Con	sole"} {
+		invalid := cfg
+		invalid.ConsoleName = name
+		if err := invalid.Validate(); err == nil {
+			t.Fatalf("console name %q accepted", name)
+		}
+	}
+
+	production := cfg
+	production.ConsoleURL = "http://console.example.org"
+	if err := production.Validate(); err != nil {
+		t.Fatalf("development http console rejected: %v", err)
+	}
+	production.Environment = Production
+	if err := production.Validate(); err == nil || !strings.Contains(err.Error(), "production console URL must use https") {
+		t.Fatalf("production http console: error=%v", err)
+	}
+}
+
 func TestChatDefaultsAndBounds(t *testing.T) {
 	clearAuthEnvironment(t)
 	cfg, err := Load()

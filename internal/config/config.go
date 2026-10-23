@@ -112,6 +112,11 @@ type Config struct {
 	BrandAssetsDir      string `env:"BRAND_ASSETS_DIR" envDefault:""`
 	SourceURL           string `env:"SOURCE_URL" envDefault:"https://github.com/beewii/chat"`
 
+	// ConsoleURL, when set, turns the sidebar head into an application
+	// switcher that links to the management console, named ConsoleName.
+	ConsoleURL  string `env:"CONSOLE_URL" envDefault:""`
+	ConsoleName string `env:"CONSOLE_NAME" envDefault:"Console"`
+
 	// XoloAuth selects the gateway credential: api_token, the static
 	// XoloAPIToken, which enables the chat when set, or delegated, the
 	// signed-in member's access token issued for the gateway's audience, sent
@@ -638,8 +643,27 @@ func (c Config) validateBrand() []error {
 	if err != nil || source.Scheme != "https" || source.Host == "" || source.User != nil || source.Fragment != "" {
 		errs = append(errs, errors.New("source URL must be an absolute https URL without credentials or fragment"))
 	}
+	if c.ConsoleURL != "" {
+		console, err := url.Parse(c.ConsoleURL)
+		switch {
+		case len(c.ConsoleURL) > maxConsoleURLLength:
+			errs = append(errs, fmt.Errorf("console URL must be at most %d characters", maxConsoleURLLength))
+		case err != nil || !console.IsAbs() || console.Host == "" || (console.Scheme != "http" && console.Scheme != "https"):
+			errs = append(errs, errors.New("console URL must be an absolute http or https URL"))
+		case console.User != nil || console.RawQuery != "" || console.ForceQuery || console.Fragment != "" || strings.Contains(c.ConsoleURL, "#"):
+			errs = append(errs, errors.New("console URL must not contain credentials, a query or a fragment"))
+		case c.Environment == Production && console.Scheme != "https":
+			errs = append(errs, errors.New("production console URL must use https"))
+		}
+	}
+	if !validBrandText(c.ConsoleName, 1, 40) {
+		errs = append(errs, errors.New("console name must be 1 to 40 characters without surrounding spaces or control characters"))
+	}
 	return errs
 }
+
+// maxConsoleURLLength bounds the console link the sidebar renders.
+const maxConsoleURLLength = 2048
 
 func validBrandText(value string, minimum, maximum int) bool {
 	length := utf8.RuneCountInString(value)
