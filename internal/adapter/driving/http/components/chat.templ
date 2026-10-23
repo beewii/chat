@@ -44,10 +44,18 @@ templ ChatMessage(m chatdomain.Message, view MessageView) {
 						@DocumentChips(m.Documents)
 					}
 					if len(m.Replacements) > 0 {
-						<p class="m-0 flex items-center gap-1.5 text-[12px] text-muted-foreground">
-							@icon.ShieldCheck(icon.Props{Size: 14, Class: "flex-none", Attributes: templ.Attributes{"aria-hidden": "true"}})
-							{ DetectedCount(len(m.Replacements)) }
-						</p>
+						// The replacements are kept with the message, so the
+						// member can review them once it is sent.
+						<details class="group w-full max-w-[min(85%,620px)] text-[12px] text-muted-foreground" data-sent-replacements>
+							<summary class={ "ml-auto flex w-max max-w-full cursor-pointer list-none items-center gap-1.5 rounded-md px-1 py-0.5 hover:text-foreground [&::-webkit-details-marker]:hidden " + focusOutline }>
+								@icon.ShieldCheck(icon.Props{Size: 14, Class: "flex-none", Attributes: templ.Attributes{"aria-hidden": "true"}})
+								{ DetectedCount(len(m.Replacements)) }
+								@icon.ChevronDown(icon.Props{Size: 14, Class: "flex-none transition-transform group-open:rotate-180", Attributes: templ.Attributes{"aria-hidden": "true"}})
+							</summary>
+							<div class="mt-2 rounded-xl border border-border bg-card p-2 text-foreground">
+								@ReplacementValues(m.Replacements, "Valeurs détectées dans votre message")
+							</div>
+						</details>
 					}
 					@message.Footer(message.FooterProps{Class: "px-0"}) {
 						@copyButton("Copier votre message")
@@ -191,6 +199,15 @@ templ ChatComposer(c Composer) {
 							}
 						}
 					}
+					if notices := c.pseudonymizations(labels); len(notices) > 0 {
+						// The status of the selected model shows, next to the
+						// model it qualifies; chat.js follows the model select.
+						<span id="composer-pseudonymization" aria-live="polite" class="inline-flex min-w-0">
+							for _, notice := range notices {
+								@pseudonymizationStatus(notice)
+							}
+						</span>
+					}
 					<span class="flex-1"></span>
 					if c.StopPath != "" {
 						@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Attributes: templ.Attributes{"formaction": c.StopPath + "/stop", "formenctype": "application/x-www-form-urlencoded", "formnovalidate": true}}) {
@@ -205,18 +222,6 @@ templ ChatComposer(c Composer) {
 					}
 				</div>
 			</div>
-			if notices := c.pseudonymizations(labels); len(notices) > 0 {
-				// The notice of the selected model shows; chat.js follows the
-				// model select. Each notice names its model.
-				<div id="composer-pseudonymization" aria-live="polite" class="flex justify-center">
-					for _, notice := range notices {
-						<p data-model-pseudonymization={ notice.Model } hidden?={ !notice.Selected } class="m-0 inline-flex items-center gap-1.5 text-[12px] text-muted-foreground">
-							@pseudonymizationIcon(notice.Tone)
-							{ notice.Text }
-						</p>
-					}
-				</div>
-			}
 			<p id="composer-help" class="m-0 text-center text-[12px] text-pretty text-muted-foreground">
 				if c.Help != "" {
 					{ c.Help }
@@ -226,6 +231,36 @@ templ ChatComposer(c Composer) {
 			</p>
 		</div>
 	</form>
+}
+
+// pseudonymizationStatus is the status chip of one model: the icon carries
+// the tone and the label stays grey, since it is context, not an alert. It
+// opens a detail that names the model, explains the status and says whether
+// a preview comes before sending; a details element, so it opens without
+// JavaScript. Below md the chip is a 40 px icon whose label names the model.
+templ pseudonymizationStatus(notice pseudonymizationNotice) {
+	<details data-model-pseudonymization={ notice.Model } hidden?={ !notice.Selected } class="group relative min-w-0">
+		<summary aria-label={ notice.Text + ". Afficher le détail" } title={ notice.Label } class={ "inline-flex h-8 max-w-full cursor-pointer list-none items-center gap-1.5 rounded-full px-2.5 text-[12px] text-muted-foreground hover:bg-hover group-open:bg-hover max-md:size-10 max-md:justify-center max-md:px-0 [&::-webkit-details-marker]:hidden " + focusOutline }>
+			@pseudonymizationIcon(notice.Tone)
+			<span class="truncate max-md:sr-text">{ notice.Label }</span>
+		</summary>
+		<div class="absolute bottom-full left-0 z-(--z-popover) mb-2 grid w-[min(320px,calc(100vw-32px))] gap-2 rounded-xl bg-popover p-3 text-[13px] text-popover-foreground shadow-md">
+			<p class="m-0 flex items-start gap-2">
+				@pseudonymizationIcon(notice.Tone)
+				<span class="grid">
+					<span class="font-semibold">{ notice.Label }</span>
+					<span class="text-[12px] text-muted-foreground">{ notice.ModelName }</span>
+				</span>
+			</p>
+			<p class="m-0 text-pretty">{ notice.Detail }</p>
+			if notice.Note != "" {
+				<p class="m-0 flex gap-1.5 text-pretty text-muted-foreground">
+					@icon.Eye(icon.Props{Size: 14, Class: "mt-0.5 flex-none", Attributes: templ.Attributes{"aria-hidden": "true"}})
+					<span>{ notice.Note }</span>
+				</p>
+			}
+		</div>
+	</details>
 }
 
 // pseudonymizationIcon marks what the gateway does with personal values.
@@ -270,17 +305,15 @@ templ ModelList(models []chatdomain.Model, profiles map[string]chatdomain.ModelP
 							<dt class="text-muted-foreground">{ row.Label }</dt>
 							<dd class="m-0">{ row.Value }</dd>
 						}
-						if pseudonymization, ok := Pseudonymization(profiles, model.ID); ok {
-							<dt class="text-muted-foreground">Pseudonymisation</dt>
-							<dd class="m-0 grid gap-0.5">
-								<span class="inline-flex items-center gap-1.5">
-									@pseudonymizationIcon(pseudonymization.Tone)
-									{ pseudonymization.Label }
-								</span>
-								<span class="text-pretty text-muted-foreground">{ pseudonymization.Detail }</span>
-							</dd>
-						}
 					</dl>
+					// Choosing the model of a sensitive task includes what
+					// the gateway does with its messages.
+					if pseudonymization, ok := Pseudonymization(profiles, model.ID); ok {
+						<span class="inline-flex items-center gap-1.5 text-[13px] text-muted-foreground" data-model-status>
+							@pseudonymizationIcon(pseudonymization.Tone)
+							{ pseudonymization.Label }
+						</span>
+					}
 				</li>
 			}
 		</ul>

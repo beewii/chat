@@ -81,8 +81,10 @@
 // promises the result: the gateway passes a message through as typed when
 // its pseudonymizer fails. A new conversation renders the notice of every
 // offered model, only the selected one visible, and chat.js follows the
-// model select; the model list shows each model's notice with its
-// explanation. The model select, the model list and each composer notice
+// model select. Each notice is a chip after the model, a details element
+// whose detail explains the status and, with Options.PseudonymizationPreview,
+// says whether a preview comes before sending; the model list shows each
+// model's status line. The model select, the model list and each composer notice
 // name a model alike, by its ID when another offered model has the same
 // name, so without JavaScript, where the notice of the model selected when
 // the page rendered stays, it never describes another. No route is added.
@@ -141,16 +143,22 @@
 // behind an Annuler toast and posts it when the toast closes, or when the
 // page is left, with HX-Request: the server then answers 204, so a redirect
 // to sign in is never taken for a deletion.
-// A held message renders in the thread as its review: the message as written
-// beside its pseudonymized version, each document in a disclosure, the values
-// detected, and two forms, POST .../messages/{messageID}/confirm, which sends
+// A held message renders in the thread as its review, on a neutral card: a
+// summary that names the model and counts the values per kind, the message
+// as written beside its pseudonymized version, each document in a
+// disclosure, the values detected in a folded table (the first twelve, the
+// others in a second disclosure), and, in a footer that stays in view, two
+// forms, POST .../messages/{messageID}/confirm, which sends
 // it and redirects to the conversation, and .../edit, which withdraws it and
 // renders the conversation, or the new conversation page with its model when
 // it was the only message, with the draft and the documents to attach again.
 // A message no longer held redirects to the conversation. The composer is
 // disabled while a message is held, and a message sent meanwhile is refused
 // with its draft (409). Sent messages show the count of the values the
-// preview detected. The export leaves the held message out.
+// preview detected, a disclosure of the same table. Without JavaScript the
+// versions show side by side; chat.js turns them into one pane with a
+// segmented choice below md, links a value to its pseudonym on hover and
+// focus, and moves the focus to the review's title. The export leaves the held message out.
 //
 // GET .../export downloads the conversation as Markdown with a file name
 // reduced to letters, digits, spaces, hyphens and underscores; it lists the

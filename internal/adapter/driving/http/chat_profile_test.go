@@ -31,10 +31,10 @@ func TestNewChatTellsWhetherTheGatewayPseudonymizesEachModel(t *testing.T) {
 	for _, body := range []string{full, fragment} {
 		assertContains(t, body,
 			`id="composer-pseudonymization" aria-live="polite"`,
-			`<p data-model-pseudonymization="acme/large" class=`, "Large : pseudonymisation configurée par la passerelle",
-			`<p data-model-pseudonymization="acme/small" hidden class=`, "Small : configuration de pseudonymisation indisponible",
+			`<details data-model-pseudonymization="acme/large" class=`, `aria-label="Large : pseudonymisation configurée par la passerelle. Afficher le détail"`,
+			`<details data-model-pseudonymization="acme/small" hidden class=`, `aria-label="Small : configuration de pseudonymisation indisponible. Afficher le détail"`,
 			"Pseudonymisation configurée par la passerelle", "Configuration de pseudonymisation indisponible",
-			"<dt class=\"text-muted-foreground\">Pseudonymisation</dt>",
+			`<span class="truncate max-md:sr-text">`, "max-md:size-10", "data-model-status",
 			"La passerelle est configurée pour remplacer les valeurs personnelles qu&#39;elle détecte avant de les transmettre au modèle. Si ce traitement échoue, elle transmet le message tel quel.",
 			"La configuration de la passerelle pour ce modèle n&#39;a pas pu être lue ou vérifiée entièrement.",
 		)
@@ -59,10 +59,27 @@ func TestConversationTellsWhetherTheGatewayPseudonymizesItsModel(t *testing.T) {
 			path := f.start(t, "Bonjour")
 			full, fragment := pageBodies(t, f.handler, path)
 			for _, body := range []string{full, fragment} {
-				assertContains(t, body, `<p data-model-pseudonymization="acme/small" class=`, tt.label)
+				assertContains(t, body, `<details data-model-pseudonymization="acme/small" class=`, tt.label)
 				refuteContains(t, body, `data-model-pseudonymization="acme/large"`, tt.unexpected)
 			}
 		})
+	}
+}
+
+func TestPseudonymizationDetailAnnouncesThePreview(t *testing.T) {
+	const preview = "Si votre message contient des valeurs que la passerelle remplace, un aperçu vous les montre avant l&#39;envoi."
+	const direct = "Vos messages sont envoyés sans aperçu."
+	withPreview := newChatFixtureWithPreview(t, fakeProfiles{"acme/large": pseudonymizing}, reviewPseudonymizer{})
+	full, fragment := pageBodies(t, withPreview.handler, "/o/main/chat")
+	for _, body := range []string{full, fragment} {
+		assertContains(t, body, preview, direct)
+	}
+
+	without := newChatFixtureWithProfiles(t, fakeProfiles{"acme/large": pseudonymizing})
+	full, fragment = pageBodies(t, without.handler, "/o/main/chat")
+	for _, body := range []string{full, fragment} {
+		assertContains(t, body, "Pseudonymisation configurée par la passerelle")
+		refuteContains(t, body, preview, direct)
 	}
 }
 

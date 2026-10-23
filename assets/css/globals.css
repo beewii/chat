@@ -317,6 +317,21 @@ input[aria-hidden="true"][tabindex="-1"],
   border: 0;
 }
 
+/* Below md, chat.js turns the review comparison into one pane with a
+   segmented choice of version; without it both panes show. */
+@media (width < 48rem) {
+  [data-review][data-review-showing="pseudonymized"] [data-review-pane="written"],
+  [data-review][data-review-showing="written"] [data-review-pane="pseudonymized"] {
+    display: none;
+  }
+}
+
+/* Hovering a value, its pseudonym or its row marks them all. */
+[data-pseudonym].is-linked {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+
 /* Progress bars, such as the budget gauges, fill with the brand color. */
 [data-slot="progress-indicator"] {
   background: var(--brand);

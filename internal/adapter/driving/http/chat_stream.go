@@ -95,7 +95,7 @@ func (h *handler) streamReply(w http.ResponseWriter, r *http.Request) {
 	}()
 
 	access := organizationAccessFromRequest(r)
-	state := conversationState{Organization: access.Organization, AttachLimit: h.maxAttachmentBytes}
+	state := conversationState{Organization: access.Organization, AttachLimit: h.maxAttachmentBytes, Preview: h.preview}
 	// Failures answer with "done" as well: an HTTP error would make the
 	// client reconnect.
 	var err error

@@ -385,7 +385,10 @@ serves the `llm-models` and `personal-models` provisioning families (Xolo
 #174); an older one leaves every profile unavailable. The composer of a new conversation then
 says whether the gateway is configured to pseudonymize the messages of the
 selected model, and the model list says it for each model; an open
-conversation says it for its model. The notice describes the configuration,
+conversation says it for its model. The status is a chip next to the model
+in the composer, a disclosure that explains it and says whether a preview
+comes before sending; below 768 px it is a 40 px icon whose label names the
+model. The notice describes the configuration,
 never a guarantee: when its pseudonymizer fails, Xolo passes the message
 through as typed. The first consumer of these profiles is the pseudonymization preview;
 another consumer reads the steps of its own plugin the same way.
@@ -441,7 +444,12 @@ them itself. One message at a time is in flight per conversation, held or
 awaiting its reply. A model without a pseudonymizer step, or whose steps
 Xolo cannot use, sends at once; an unreadable profile or a preview that fails
 sends without a preview and logs the error only, never the text. Sent messages
-keep the count of the values detected.
+keep the values detected: their count unfolds into the table of the review.
+The review is a card in place of the message: a summary naming the model with
+the values counted per kind, the two versions (side by side, or one at a
+time with a segmented choice below 768 px when JavaScript runs), each document
+folded with its count, the values folded after the first twelve, and the two
+actions in a footer that stays in view.
 
 The preview runs go-anon (GPL-3.0) in the chat with the configuration of each
 pseudonymizer step of the model's profile, decoded and refused as Xolo's

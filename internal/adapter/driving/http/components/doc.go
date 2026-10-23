@@ -18,5 +18,7 @@
 // SVG gauge for a limited period (drawn with attributes, which the CSP
 // allows), the pace of the month and the ModelTariffs of the offered models,
 // and UsageToday, the sidebar's preview of the day; amounts are written the
-// French way and dates in the server's time zone.
+// French way and dates in the server's time zone. pseudonymization.templ
+// holds ReviewCard, the review of a held message, and ReplacementValues, the
+// table of the values detected that a sent message unfolds.
 package components
