@@ -1,0 +1,136 @@
+package components
+
+import (
+	"github.com/beewii/chat/internal/adapter/driving/http/ui/alertdialog"
+	"github.com/beewii/chat/internal/adapter/driving/http/ui/button"
+	"github.com/beewii/chat/internal/adapter/driving/http/ui/dialog"
+	"github.com/beewii/chat/internal/adapter/driving/http/ui/dropdownmenu"
+	"github.com/beewii/chat/internal/adapter/driving/http/ui/icon"
+	"github.com/beewii/chat/internal/adapter/driving/http/ui/kbd"
+	"github.com/beewii/chat/internal/adapter/driving/http/ui/tooltip"
+)
+
+// DeleteDialogID names the dialog that confirms a deletion.
+const DeleteDialogID = "delete-dialog"
+
+// SearchDialogID names the dialog that searches the conversations, and
+// SearchDialogResultsID the region its results replace.
+const (
+	SearchDialogID        = "search-dialog"
+	SearchDialogResultsID = "search-dialog-results"
+)
+
+// ConversationActions rename, export or delete a conversation through the
+// routes that also serve browsers without JavaScript; chat.js renames in
+// place and confirms a deletion in the dialog.
+templ ConversationActions(conversation ConversationLink) {
+	@dropdownmenu.Item(dropdownmenu.ItemProps{Href: conversation.Href + "/rename", Class: menuItem, Attributes: templ.Attributes{"data-rename-conversation": conversation.ID}}) {
+		@icon.Pencil(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
+		Renommer
+	}
+	@dropdownmenu.Item(dropdownmenu.ItemProps{Href: conversation.Href + "/export", Class: menuItem, Attributes: templ.Attributes{"download": true, "hx-boost": "false"}}) {
+		@icon.Download(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
+		Exporter en Markdown
+	}
+	@dropdownmenu.Separator(dropdownmenu.SeparatorProps{Class: menuSeparator})
+	@dropdownmenu.Item(dropdownmenu.ItemProps{Href: conversation.Href + "/delete", Variant: dropdownmenu.ItemVariantDestructive, Class: menuItem, Attributes: templ.Attributes{"data-delete-conversation": conversation.Href, "data-title": conversation.Title}}) {
+		@icon.Trash2(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
+		Supprimer
+	}
+}
+
+// ConversationMenu is the "..." menu of the conversation in its header.
+templ ConversationMenu(conversation ConversationLink) {
+	@dropdownmenu.DropdownMenu(dropdownmenu.Props{ID: "conversation-actions"}) {
+		@button.Button(button.Props{Variant: button.VariantGhost, Class: iconButton, Attributes: mergeAttributes(dropdownmenu.Trigger(ctx), templ.Attributes{"aria-label": "Actions sur la conversation", "title": "Actions sur la conversation"})}) {
+			@icon.Ellipsis(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
+		}
+		@dropdownmenu.Content(dropdownmenu.ContentProps{Align: dropdownmenu.AlignEnd, SideOffset: 4, Class: menuContent + " min-w-[220px] rounded-xl border-0 bg-popover", Attributes: templ.Attributes{"aria-label": "Actions sur la conversation"}}) {
+			@ConversationActions(conversation)
+		}
+	}
+}
+
+// TooltipButton is an icon button whose label is its accessible name and
+// its tooltip.
+templ TooltipButton(label string, props button.Props) {
+	@tooltip.Tooltip() {
+		{{ props.Attributes = mergeAttributes(tooltip.Trigger(ctx), props.Attributes, templ.Attributes{"aria-label": label}) }}
+		@button.Button(props) {
+			{ children... }
+		}
+		@tooltip.Content() {
+			{ label }
+		}
+	}
+}
+
+// deleteDialog confirms a deletion: chat.js names the conversation and sets
+// the form before it opens, and defers the post so it can be undone. A page
+// opened on .../delete opens it with its conversation.
+templ deleteDialog(target *ConversationLink) {
+	{{ title, action := "Supprimer cette conversation ?", "" }}
+	if target != nil {
+		{{ title, action = "Supprimer « "+target.Title+" » ?", target.Href+"/delete" }}
+	}
+	@alertdialog.AlertDialog(alertdialog.Props{ID: DeleteDialogID, DefaultOpen: target != nil}) {
+		<button hidden { alertdialog.Trigger(ctx)... } data-delete-dialog-trigger></button>
+		@alertdialog.Content(alertdialog.ContentProps{Class: "max-w-[min(400px,calc(100vw-32px))]! gap-4 rounded-2xl p-5 shadow-lg ring-0", Attributes: templ.Attributes{"aria-labelledby": "delete-dialog-title", "aria-describedby": "delete-dialog-description"}}) {
+			@alertdialog.Header(alertdialog.HeaderProps{Class: "place-items-start text-left"}) {
+				@alertdialog.Title(alertdialog.TitleProps{ID: "delete-dialog-title", Class: "text-[18px] leading-[26px] font-semibold", Attributes: templ.Attributes{"data-delete-dialog-title": true}}) {
+					{ title }
+				}
+				@alertdialog.Description(alertdialog.DescriptionProps{ID: "delete-dialog-description", Class: "text-[14px] text-muted-foreground"}) {
+					La conversation et tous ses messages seront supprimés définitivement.
+				}
+			}
+			<form method="post" action={ templ.SafeURL(action) } hx-boost="false" data-delete-form class="flex flex-wrap justify-end gap-2">
+				@alertdialog.Cancel(alertdialog.CancelProps{Variant: button.VariantSecondary}) {
+					Annuler
+				}
+				@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantDestructive, Class: "bg-destructive text-destructive-foreground hover:bg-destructive-hover"}) {
+					Supprimer
+				}
+			</form>
+		}
+	}
+}
+
+// searchDialog searches the titles of the member's conversations from any
+// page, Ctrl K or the sidebar link opening it; results follow the typing
+// and Enter opens the first one. The search page stays for browsers
+// without JavaScript and direct links.
+templ searchDialog(shell Shell) {
+	@dialog.Dialog(dialog.Props{ID: SearchDialogID}) {
+		<button hidden { dialog.Trigger(ctx)... } data-search-dialog-trigger></button>
+		@dialog.Content(dialog.ContentProps{HideCloseButton: true, Class: "top-[12vh] max-w-[min(600px,calc(100vw-32px))]! translate-y-0 gap-0 overflow-hidden rounded-2xl p-0 shadow-lg ring-0", Attributes: templ.Attributes{"aria-label": "Rechercher une conversation"}}) {
+			<form method="get" action={ templ.SafeURL(shell.SearchHref) } role="search" class="flex items-center gap-2 border-b border-border px-4" data-search-dialog-form>
+				@icon.Search(icon.Props{Size: 16, Class: "flex-none text-muted-foreground", Attributes: templ.Attributes{"aria-hidden": "true"}})
+				<label for="search-dialog-query" class="sr-text">Rechercher dans les titres des conversations</label>
+				<input
+					id="search-dialog-query"
+					name="q"
+					type="search"
+					placeholder="Rechercher dans les titres"
+					maxlength="200"
+					autocomplete="off"
+					hx-get={ shell.SearchHref }
+					hx-trigger="input changed delay:250ms, search"
+					hx-target={ "#" + SearchDialogResultsID }
+					hx-sync="this:replace"
+					aria-controls={ SearchDialogResultsID }
+					class="h-12 min-w-0 flex-1 bg-transparent text-[16px] leading-[26px] outline-none placeholder:text-muted-foreground"
+				/>
+				@kbd.Kbd(kbd.Props{Class: "rounded-sm border border-border bg-raised", Attributes: templ.Attributes{"aria-hidden": "true"}}) {
+					Échap
+				}
+			</form>
+			<div id={ SearchDialogResultsID } aria-live="polite" aria-label="Résultats de la recherche" class="grid max-h-[60vh] gap-0.5 overflow-y-auto p-2">
+				<p class="m-0 px-2.5 py-1.5 text-[13px] text-muted-foreground">Saisissez un mot du titre d'une conversation.</p>
+			</div>
+			if shell.OrganizationName != "" {
+				<p class="m-0 border-t border-border px-4 py-2.5 text-[12px] text-muted-foreground">{ "Recherche dans les titres de toutes vos conversations " + ofName(shell.OrganizationName) }</p>
+			}
+		}
+	}
+}

@@ -138,9 +138,14 @@
 // to the rename, export and delete routes below. GET .../chat/search
 // finds conversations by title: its field refreshes only the results region
 // (HX-Target search-results) as the member types, and the page works as a
-// plain GET form. Rename and delete are modes of the conversation page
-// (GET .../rename, GET .../delete) with forms that post without htmx, so a
-// refused title renders with its 422. chat.js defers a confirmed deletion
+// plain GET form; the search dialog of every chat page asks the same route
+// for the list alone (HX-Target search-dialog-results). Rename and delete
+// are modes of the conversation page (GET .../rename, GET .../delete) with
+// forms that post without htmx, so a refused title renders with its 422;
+// chat.js renames in place through the same POST, reading a refusal from
+// that page, and confirms a deletion in the shell's alert dialog, which
+// GET .../delete opens. A conversation not found renders inside the shell
+// (conversationNotFound) with its 404. chat.js defers a confirmed deletion
 // behind an Annuler toast and posts it when the toast closes, or when the
 // page is left, with HX-Request: the server then answers 204, so a redirect
 // to sign in is never taken for a deletion.

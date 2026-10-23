@@ -54,6 +54,10 @@ templ AppShell(shell Shell) {
 			{ children... }
 		}
 	}
+	if shell.SearchHref != "" {
+		@searchDialog(shell)
+		@deleteDialog(shell.DeleteTarget)
+	}
 	@LiveRegions()
 }
 
@@ -257,27 +261,9 @@ templ conversationLink(conversation ConversationLink, current bool) {
 				@icon.Ellipsis(icon.Props{Size: 16, Attributes: templ.Attributes{"aria-hidden": "true"}})
 			}
 			@dropdownmenu.Content(dropdownmenu.ContentProps{SideOffset: 4, Class: menuContent + " min-w-[220px] rounded-xl border-0 bg-popover", Attributes: templ.Attributes{"aria-label": "Actions sur « " + conversation.Title + " »"}}) {
-				@conversationActions(conversation.Href)
+				@ConversationActions(conversation)
 			}
 		}
-	}
-}
-
-// conversationActions rename, export or delete a conversation through the
-// routes that also serve browsers without JavaScript.
-templ conversationActions(href string) {
-	@dropdownmenu.Item(dropdownmenu.ItemProps{Href: href + "/rename", Class: menuItem}) {
-		@icon.Pencil(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
-		Renommer
-	}
-	@dropdownmenu.Item(dropdownmenu.ItemProps{Href: href + "/export", Class: menuItem, Attributes: templ.Attributes{"download": true, "hx-boost": "false"}}) {
-		@icon.Download(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
-		Exporter en Markdown
-	}
-	@dropdownmenu.Separator(dropdownmenu.SeparatorProps{Class: menuSeparator})
-	@dropdownmenu.Item(dropdownmenu.ItemProps{Href: href + "/delete", Variant: dropdownmenu.ItemVariantDestructive, Class: menuItem}) {
-		@icon.Trash2(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
-		Supprimer
 	}
 }
 

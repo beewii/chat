@@ -5,7 +5,9 @@ import (
 	"strings"
 
 	"github.com/beewii/chat/internal/adapter/driving/http/ui/alert"
+	"github.com/beewii/chat/internal/adapter/driving/http/ui/badge"
 	"github.com/beewii/chat/internal/adapter/driving/http/ui/button"
+	"github.com/beewii/chat/internal/adapter/driving/http/ui/empty"
 	"github.com/beewii/chat/internal/adapter/driving/http/ui/icon"
 	"github.com/beewii/chat/internal/adapter/driving/http/ui/input"
 
@@ -143,42 +145,30 @@ templ conversationHeading(state conversationState, label string) {
 			}
 		</form>
 	} else {
-		@chatHeading(state.Conversation.Title, label)
-		<nav aria-label="Actions sur la conversation" class="flex flex-none items-center gap-0.5">
-			@conversationAction(path+"/rename", "Renommer", false) {
-				@icon.Pencil(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
+		<div class="mx-1 flex min-w-0 flex-1 items-center gap-2 max-md:flex-col max-md:items-start max-md:gap-0.5">
+			<h1 id="page-heading" title={ state.Conversation.Title } data-conversation-heading={ state.Conversation.ID } class="m-0 min-w-0 truncate text-[14px] leading-5 font-semibold max-md:max-w-full">{ state.Conversation.Title }</h1>
+			if label != "" {
+				@badge.Badge(badge.Props{Variant: badge.VariantSecondary, Class: "max-w-[40%] flex-none rounded-full text-[12px] font-medium text-muted-foreground max-md:max-w-full"}) {
+					<span class="truncate">{ label }</span>
+				}
 			}
-			@conversationAction(path+"/export", "Exporter en Markdown", true) {
-				@icon.Download(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
-			}
-			@conversationAction(path+"/delete", "Supprimer", false) {
-				@icon.Trash2(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
-			}
-		</nav>
+		</div>
+		@appcomponents.ConversationMenu(appcomponents.ConversationLink{ID: state.Conversation.ID, Href: path, Title: state.Conversation.Title})
 	}
 }
 
-// conversationAction is an icon link to one action on the conversation. A
-// download is a plain link: htmx would swap the file into the page.
-templ conversationAction(href, label string, download bool) {
-	<a
-		href={ templ.SafeURL(href) }
-		aria-label={ label }
-		title={ label }
-		if download {
-			download
-			hx-boost="false"
-		}
-		class={ "inline-flex size-9 items-center justify-center rounded-[8px] text-muted-foreground hover:bg-accent hover:text-foreground [&_svg]:size-[17px] " + appcomponents.FocusOutline }
-	>
-		{ children... }
-	</a>
-}
-
-// deleteConfirmation asks before deleting the conversation. chat.js defers
-// the deletion so that it can be undone for a few seconds.
+// deleteConfirmation asks before deleting the conversation, for browsers
+// without JavaScript; with it, the page opens the deletion dialog of the
+// shell. chat.js defers the deletion so that it can be undone for a few
+// seconds.
 templ deleteConfirmation(state conversationState) {
 	{{ path := conversationPath(state.Organization.Slug, state.Conversation.ID) }}
+	<noscript>
+		@deleteBanner(state, path)
+	</noscript>
+}
+
+templ deleteBanner(state conversationState, path string) {
 	<section role="alertdialog" aria-labelledby="delete-title" aria-describedby="delete-description" class="flex flex-none flex-wrap items-center gap-x-4 gap-y-2.5 border-b border-destructive-border bg-destructive-soft px-[clamp(12px,3vw,24px)] py-3">
 		<div class="grid min-w-[220px] flex-1 gap-0.5">
 			<h2 id="delete-title" class="m-0 text-[15px] font-semibold">{ "Supprimer « " + state.Conversation.Title + " » ?" }</h2>
@@ -244,24 +234,38 @@ templ searchMain(state searchState) {
 // announces their count.
 templ searchResults(state searchState) {
 	<section id={ searchResultsID } aria-live="polite" aria-label="Résultats de la recherche" class="grid gap-2">
-		if !state.Searched {
-			<p class="m-0 text-[14px] text-pretty text-muted-foreground">Saisissez un mot du titre d'une conversation.</p>
-		} else if len(state.Results) == 0 {
-			<p class="m-0 text-[14px] text-pretty text-muted-foreground">{ "Aucune conversation ne correspond à « " + strings.TrimSpace(state.Query) + " »." }</p>
-		} else {
-			<p class="m-0 text-[13px] text-muted-foreground">{ searchCount(len(state.Results)) }</p>
-			<ul class="m-0 grid list-none gap-1 p-0">
-				for _, result := range state.Results {
-					<li>
-						<a href={ templ.SafeURL(result.Href) } class={ "flex flex-wrap items-baseline justify-between gap-x-3 rounded-[8px] px-3 py-2.5 hover:bg-accent " + appcomponents.FocusOutline }>
-							<span class="min-w-0 font-semibold [overflow-wrap:anywhere]">{ result.Title }</span>
-							<span class="text-[13px] text-muted-foreground">{ result.Date }</span>
-						</a>
-					</li>
-				}
-			</ul>
-		}
+		@searchResultsBody(state)
 	</section>
+}
+
+// searchResultsBody is the count and the list of the conversations found,
+// the words searched highlighted; the search dialog swaps it in.
+templ searchResultsBody(state searchState) {
+	if !state.Searched {
+		<p class="m-0 text-[14px] text-pretty text-muted-foreground">Saisissez un mot du titre d'une conversation.</p>
+	} else if len(state.Results) == 0 {
+		<p class="m-0 text-[14px] text-pretty text-muted-foreground">{ "Aucune conversation ne correspond à « " + strings.TrimSpace(state.Query) + " »." }</p>
+	} else {
+		<p class="m-0 text-[13px] text-muted-foreground">{ searchCount(len(state.Results)) }</p>
+		<ul class="m-0 grid list-none gap-1 p-0">
+			for _, result := range state.Results {
+				<li>
+					<a href={ templ.SafeURL(result.Href) } data-search-result class={ "flex flex-wrap items-baseline justify-between gap-x-3 rounded-lg px-3 py-2.5 hover:bg-accent " + appcomponents.FocusOutline }>
+						<span class="min-w-0 font-medium [overflow-wrap:anywhere]">
+							for _, part := range titleParts(result.Title, state.Query) {
+								if part.match {
+									<mark class="rounded-[3px] bg-highlight text-highlight-foreground">{ part.text }</mark>
+								} else {
+									{ part.text }
+								}
+							}
+						</span>
+						<span class="text-[13px] text-muted-foreground">{ result.Date }</span>
+					</a>
+				</li>
+			}
+		</ul>
+	}
 }
 
 // chatComposerHelp says why the composer refuses input; empty when it takes
@@ -316,6 +320,52 @@ templ usageMain(state usageState) {
 					<p class="m-0 text-[14px] text-pretty text-muted-foreground">{ state.Problem }</p>
 				}
 			</section>
+		</div>
+	}
+}
+
+templ conversationNotFoundPage(state notFoundState) {
+	@layout("Conversation introuvable - " + state.Organization.Name) {
+		@conversationNotFoundMain(state)
+	}
+}
+
+// conversationNotFoundMain is the empty state of a conversation that does
+// not exist or is gone, inside the shell.
+templ conversationNotFoundMain(state notFoundState) {
+	<title>{ appcomponents.PageTitle(ctx, "Conversation introuvable - "+state.Organization.Name) }</title>
+	@appcomponents.AppShell(state.Shell) {
+		<div class="flex h-full min-h-0 flex-col">
+			<header class="flex min-h-[52px] flex-none items-center gap-1.5 px-[clamp(8px,2vw,16px)] py-1.5">
+				@appcomponents.SidebarOpenButton()
+			</header>
+			@empty.Empty(empty.Props{Class: "flex-1 border-0"}) {
+				@empty.Header() {
+					@empty.Media(empty.MediaProps{Variant: empty.MediaVariantIcon, Class: "rounded-xl bg-tint-slate-soft text-tint-slate-strong"}) {
+						@icon.MessageSquareX(icon.Props{Size: 20, Attributes: templ.Attributes{"aria-hidden": "true"}})
+					}
+					@empty.Title(empty.TitleProps{Class: "text-[18px] leading-[26px] font-semibold"}) {
+						<h1 id="page-heading" class="m-0 text-inherit">Conversation introuvable</h1>
+					}
+					@empty.Description() {
+						Cette conversation n'existe pas ou n'est plus disponible. Elle a peut-être été supprimée.
+					}
+				}
+				if state.Shell.ChatHref != "" {
+					@empty.Content(empty.ContentProps{Class: "flex-row flex-wrap justify-center"}) {
+						@appcomponents.LinkButton(button.Props{Href: state.Shell.ChatHref}) {
+							@icon.SquarePen(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
+							Nouvelle conversation
+						}
+						if state.Shell.SearchHref != "" {
+							@appcomponents.LinkButton(button.Props{Href: state.Shell.SearchHref, Variant: button.VariantSecondary}) {
+								@icon.Search(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
+								Rechercher
+							}
+						}
+					}
+				}
+			}
 		</div>
 	}
 }

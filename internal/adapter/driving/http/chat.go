@@ -273,6 +273,9 @@ func (h *handler) renderConversationMode(w http.ResponseWriter, r *http.Request,
 	if mode == conversationRename && title.Error == "" {
 		state.Title.Draft = conversation.Title
 	}
+	if mode == conversationDelete {
+		state.Shell.DeleteTarget = &appcomponents.ConversationLink{ID: conversation.ID, Href: conversationPath(access.Organization.Slug, conversation.ID), Title: conversation.Title}
+	}
 	state.Shell.ActiveConversation = conversationPath(access.Organization.Slug, conversation.ID)
 	// The served models only name the model and mark one that is gone; the
 	// conversation stays readable when the gateway cannot list them.
@@ -449,7 +452,7 @@ func messageIDFrom(r *http.Request) (int64, bool) {
 
 func (h *handler) chatFailure(w http.ResponseWriter, r *http.Request, operation string, err error) {
 	if errors.Is(err, chatdomain.ErrNotFound) {
-		h.notFound(w, r)
+		h.conversationNotFound(w, r)
 		return
 	}
 	h.logger.ErrorContext(r.Context(), operation, "error", err)
@@ -607,4 +610,17 @@ func (h *handler) usageToday(w http.ResponseWriter, r *http.Request) {
 	}
 	budget := appcomponents.UsageBudget{Quota: quota, Now: time.Now()}
 	h.render(w, r, http.StatusOK, appcomponents.UsageToday(budget.Today(), usagePath(slug), r.URL.Query().Has("current")))
+}
+
+// conversationNotFound keeps the navigation around a conversation that does
+// not exist or is gone, with the way to start or find another.
+func (h *handler) conversationNotFound(w http.ResponseWriter, r *http.Request) {
+	access := organizationAccessFromRequest(r)
+	state := notFoundState{Organization: access.Organization, Shell: h.shell(r, access)}
+	h.renderPageOrFragment(w, r, http.StatusNotFound, conversationNotFoundPage(state), conversationNotFoundMain(state))
+}
+
+type notFoundState struct {
+	Organization tenantdomain.Organization
+	Shell        appcomponents.Shell
 }

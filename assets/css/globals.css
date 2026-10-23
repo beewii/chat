@@ -8,6 +8,7 @@
 
 @source "../../internal/**/*.templ";
 @source "../../internal/adapter/driving/http/components/*.go";
+@source "../js/chat.js";
 
 @custom-variant dark (&:where(.dark, .dark *));
 

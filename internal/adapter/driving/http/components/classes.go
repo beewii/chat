@@ -35,3 +35,16 @@ const navItemClass = "h-auto min-h-[34px] gap-2 rounded-lg px-2.5 py-0 text-[14p
 // FocusOutline is the focus indicator of the design system, for the links the
 // pages style themselves.
 const FocusOutline = focusOutline
+
+// messageAction is the 32 px icon button under a message, 44 px below md.
+const messageAction = buttonReset + " size-8 rounded-lg bg-transparent p-0 text-muted-foreground hover:bg-hover hover:text-foreground max-md:size-11 [&_svg]:size-4"
+
+// messageActions shows the actions of a message on hover and focus, except
+// those of the latest reply and below md, where nothing hovers.
+func messageActions(latest bool) string {
+	actions := "-ml-1.5 flex-wrap gap-0.5 px-0"
+	if latest {
+		return actions
+	}
+	return actions + " md:opacity-0 md:group-hover/turn:opacity-100 md:group-focus-within/turn:opacity-100 transition-opacity duration-(--duration-base)"
+}

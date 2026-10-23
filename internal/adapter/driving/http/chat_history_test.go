@@ -78,7 +78,8 @@ func TestSearchFindsConversationsByTitle(t *testing.T) {
 	full, fragment = pageBodies(t, f.handler, "/o/main/chat/search?q="+url.QueryEscape("  BUDGET "))
 	for _, body := range []string{full, fragment} {
 		results := body[strings.Index(body, `id="search-results"`):]
-		assertContains(t, results, "1 conversation trouvée", `href="`+budget+`"`, "Budget &lt;b&gt;2026&lt;/b&gt;", "Aujourd&#39;hui, ")
+		// The words searched are highlighted, whatever their case.
+		assertContains(t, results, "1 conversation trouvée", `href="`+budget+`"`, `<mark class="rounded-[3px] bg-highlight text-highlight-foreground">Budget</mark> &lt;b&gt;2026&lt;/b&gt;`, "Aujourd&#39;hui, ")
 		refuteContains(t, results, "Recette de crêpes")
 		assertContains(t, body, `value="  BUDGET "`)
 		refuteContains(t, body, "<b>2026</b>")
@@ -97,6 +98,19 @@ func TestSearchFindsConversationsByTitle(t *testing.T) {
 	}
 	assertContains(t, body, "Aucune conversation ne correspond à « absent ».")
 	refuteContains(t, body, "<title>", `role="search"`)
+
+	// The search dialog of every page asks for the list alone.
+	req = httptest.NewRequest(http.MethodGet, "http://demo.localhost/o/main/chat/search?q=budget", nil)
+	req.AddCookie(session())
+	req.Header.Set("HX-Request", "true")
+	req.Header.Set("HX-Target", "search-dialog-results")
+	rec = httptest.NewRecorder()
+	f.handler.ServeHTTP(rec, req)
+	body = rec.Body.String()
+	if rec.Code != http.StatusOK || strings.Contains(body, `id="search-results"`) || strings.Contains(body, "<title>") {
+		t.Fatalf("dialog results status=%d body=%s", rec.Code, body)
+	}
+	assertContains(t, body, "1 conversation trouvée", `data-search-result`, `href="`+budget+`"`, ">Budget</mark>")
 
 	// Another member's conversations are never found.
 	f.store.mu.Lock()
@@ -134,6 +148,64 @@ func TestSidebarEntriesOfferTheirActions(t *testing.T) {
 
 // currentAction matches the data-current attribute, not the class variant.
 var currentAction = regexp.MustCompile(`\sdata-current[\s>]`)
+
+func TestConversationHeaderNamesTheModelOnceAndGroupsItsActions(t *testing.T) {
+	f := newChatFixture(t)
+	path := f.start(t, "Bonjour")
+	f.settle(t, path)
+	full, fragment := pageBodies(t, f.handler, path)
+	for _, body := range []string{full, fragment} {
+		assertContains(t, body,
+			`data-conversation-heading="`, `title="Bonjour"`, `data-slot="badge"`, `<span class="truncate">Small</span>`,
+			`aria-label="Actions sur la conversation"`, `data-rename-conversation="`, `data-delete-conversation="`+path+`"`, `data-title="Bonjour"`,
+			`aria-label="Réponse de Small"`, `aria-label="Copier la réponse"`, `aria-label="Régénérer la réponse"`, `data-slot="tooltip-content"`,
+			`class="group/turn"`, "md:group-hover/turn:opacity-100",
+			// Every page of the chat carries the search and deletion dialogs.
+			`id="search-dialog"`, `id="search-dialog-query"`, `hx-target="#search-dialog-results"`, "Échap",
+			"Recherche dans les titres de toutes vos conversations de Main",
+			`id="delete-dialog"`, `role="alertdialog"`, "data-delete-dialog-trigger", "La conversation et tous ses messages seront supprimés définitivement.",
+		)
+		// The model is no longer named above each reply.
+		refuteContains(t, body, `data-slot="message-header"`, "data-templ-default-open")
+	}
+}
+
+func TestDeletePageOpensTheDialog(t *testing.T) {
+	f := newChatFixture(t)
+	path := f.start(t, "Bonjour")
+	full, fragment := pageBodies(t, f.handler, path+"/delete")
+	for _, body := range []string{full, fragment} {
+		dialog := body[strings.Index(body, `id="delete-dialog"`)-400:]
+		assertContains(t, dialog, "data-templ-default-open", "Supprimer « Bonjour » ?", `action="`+path+`/delete"`, "data-delete-form")
+		// Without JavaScript the confirmation stays in the page.
+		assertContains(t, body, "<noscript><section role=\"alertdialog\"", `id="delete-title"`)
+	}
+}
+
+func TestMissingConversationKeepsTheShell(t *testing.T) {
+	f := newChatFixture(t)
+	for _, htmx := range []bool{false, true} {
+		rec := pageRequest(t, f.handler, "/o/main/chat/00000000-0000-0000-0000-000000000999", htmx)
+		body := rec.Body.String()
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("status=%d", rec.Code)
+		}
+		assertContains(t, body, `id="app-sidebar"`, `data-slot="empty"`, "Conversation introuvable",
+			"Cette conversation n'existe pas ou n'est plus disponible. Elle a peut-être été supprimée.",
+			`href="/o/main/chat"`, `href="/o/main/chat/search"`)
+	}
+}
+
+func TestTitlePartsMarkTheWordsSearched(t *testing.T) {
+	got := titleParts("Budget du budget", " BUDGET ")
+	want := []titlePart{{"Budget", true}, {" du ", false}, {"budget", true}}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("titleParts = %v, want %v", got, want)
+	}
+	if got := titleParts("a.b", "."); fmt.Sprint(got) != fmt.Sprint([]titlePart{{"a", false}, {".", true}, {"b", false}}) {
+		t.Fatalf("a dot is literal: %v", got)
+	}
+}
 
 func TestRenameConversation(t *testing.T) {
 	f := newChatFixture(t)
