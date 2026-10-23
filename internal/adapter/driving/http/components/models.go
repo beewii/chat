@@ -2,22 +2,55 @@ package components
 
 import (
 	"math"
+	"regexp"
 	"strconv"
 	"strings"
 
 	chatdomain "github.com/beewii/chat/internal/core/chat/domain"
 )
 
-// modelCapability is a capability the model menu shows as a badge.
+// modelCapability is a capability the model dialog shows as a badge and
+// filters on, by Key.
 type modelCapability struct {
-	Label string
-	has   func(chatdomain.ModelCapabilities) bool
+	Key, Label string
+	has        func(chatdomain.ModelCapabilities) bool
 }
 
 var modelCapabilities = []modelCapability{
-	{"Lit les images", func(c chatdomain.ModelCapabilities) bool { return c.Vision }},
-	{"Utilise des outils", func(c chatdomain.ModelCapabilities) bool { return c.Tools }},
-	{"Raisonnement", func(c chatdomain.ModelCapabilities) bool { return c.Reasoning }},
+	{"vision", "Lit les images", func(c chatdomain.ModelCapabilities) bool { return c.Vision }},
+	{"tools", "Utilise des outils", func(c chatdomain.ModelCapabilities) bool { return c.Tools }},
+	{"reasoning", "Raisonnement", func(c chatdomain.ModelCapabilities) bool { return c.Reasoning }},
+}
+
+// capabilityKeys lists the declared capabilities of a model for the
+// dialog's filters, empty when the gateway declares none.
+func capabilityKeys(model chatdomain.Model) string {
+	if model.Capabilities == nil {
+		return ""
+	}
+	var keys []string
+	for _, capability := range modelCapabilities {
+		if capability.has(*model.Capabilities) {
+			keys = append(keys, capability.Key)
+		}
+	}
+	return strings.Join(keys, " ")
+}
+
+// modelCount says how many models the member may choose from.
+func modelCount(count int) string {
+	if count == 1 {
+		return "1 modèle disponible"
+	}
+	return strconv.Itoa(count) + " modèles disponibles"
+}
+
+// optionUnsafe matches what an element ID of a model option cannot hold.
+var optionUnsafe = regexp.MustCompile(`[^A-Za-z0-9_-]`)
+
+// optionID turns a model ID, such as "acme/team/large", into an element ID.
+func optionID(model string) string {
+	return optionUnsafe.ReplaceAllString(model, "-")
 }
 
 // ModelBadges names the declared capabilities of a model; nil when the gateway
@@ -94,48 +127,26 @@ func groupDigits(n int64) string {
 	return grouped.String()
 }
 
-// PseudonymizationTone sorts what the gateway does with the personal values
-// a model receives.
-type PseudonymizationTone int
-
-const (
-	// PseudonymizationUnavailable means the gateway's configuration of the
-	// model could not be read or confirmed entirely, such as a personal
-	// model's, which the provisioning API does not serve.
-	PseudonymizationUnavailable PseudonymizationTone = iota
-	PseudonymizationActive
-	// PseudonymizationPossible means a pseudonymizing rule may apply, which
-	// the configuration read cannot confirm.
-	PseudonymizationPossible
-	PseudonymizationNone
-)
-
-// ModelPseudonymization says whether the gateway is configured to
-// pseudonymize the messages sent to a model.
+// ModelPseudonymization says whether the gateway exposes a pseudonymizer
+// for the messages sent to a model: Active when a step of its profile, from
+// a middleware around the model or a plugin of its virtual model, is one.
 type ModelPseudonymization struct {
-	Tone          PseudonymizationTone
-	Label, Detail string
+	Active bool
+	Label  string
 }
 
 // Pseudonymization describes the profile of model among profiles. ok is
-// false when the chat does not read the gateway's configuration at all.
+// false when the chat does not read the gateway's configuration at all. A
+// model whose profile could not be read shows no pseudonymizer, since none
+// was detected.
 func Pseudonymization(profiles map[string]chatdomain.ModelProfile, model string) (ModelPseudonymization, bool) {
 	if profiles == nil {
 		return ModelPseudonymization{}, false
 	}
-	profile, read := profiles[model]
-	steps := len(profile.StepsOf(chatdomain.PluginPseudonymizer)) > 0
-	switch {
-	case read && steps && profile.Exact:
-		// The gateway passes a message through as typed when its pseudonymizer
-		// fails: the chat only knows the configuration.
-		return ModelPseudonymization{PseudonymizationActive, "Pseudonymisation configurée par la passerelle", "La passerelle est configurée pour remplacer les valeurs personnelles qu'elle détecte avant de les transmettre au modèle. Si ce traitement échoue, elle transmet le message tel quel."}, true
-	case read && steps:
-		return ModelPseudonymization{PseudonymizationPossible, "Pseudonymisation possible", "Une règle de la passerelle peut pseudonymiser vos messages pour ce modèle, sans que cela ait pu être vérifié."}, true
-	case read && profile.Exact:
-		return ModelPseudonymization{PseudonymizationNone, "Sans pseudonymisation", "Aucune pseudonymisation n'est configurée par la passerelle pour ce modèle."}, true
+	if len(profiles[model].StepsOf(chatdomain.PluginPseudonymizer)) > 0 {
+		return ModelPseudonymization{Active: true, Label: "Pseudonymisation"}, true
 	}
-	return ModelPseudonymization{PseudonymizationUnavailable, "Configuration de pseudonymisation indisponible", "La configuration de la passerelle pour ce modèle n'a pas pu être lue ou vérifiée entièrement."}, true
+	return ModelPseudonymization{Label: "Sans pseudonymisation"}, true
 }
 
 // OfferedModels are the models a new conversation offers: each model once,

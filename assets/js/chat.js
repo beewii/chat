@@ -379,8 +379,8 @@
     }
   });
 
-  // The search link and Ctrl K open the search dialog of the page; Enter in
-  // it opens the first result. The link stays for direct use.
+  // The search link and Ctrl K open the search dialog of the page. The click
+  // is caught before htmx boosts the link; the link stays for direct use.
   document.addEventListener("click", function (event) {
     var link = event.target instanceof Element && event.target.closest("[data-open-search]");
     var trigger = document.querySelector("[data-search-dialog-trigger]");
@@ -388,24 +388,67 @@
       return;
     }
     event.preventDefault();
+    event.stopPropagation();
     trigger.click();
+  }, true);
+
+  // A conversation picked in the dialog opens; Enter without a match, or
+  // the footer link, searches all titles with what was typed.
+  function searchAllHref(dialog) {
+    var link = dialog.querySelector("[data-search-all]");
+    return link ? link.getAttribute("href") : null;
+  }
+
+  // The dialog closes first, so its focus trap and scroll lock end before
+  // the boosted navigation swaps the page.
+  function leaveSearch(dialog, href) {
+    var close = dialog.querySelector("[data-search-dialog-close]");
+    if (close) {
+      close.click();
+    }
     window.setTimeout(function () {
-      var field = document.getElementById("search-dialog-query");
-      if (field) {
-        field.focus();
-        field.select();
-      }
-    }, 50);
+      navigate(href);
+    }, 0);
+  }
+
+  document.addEventListener("command-select", function (event) {
+    var item = event.target.closest && event.target.closest("[data-search-href]");
+    var dialog = item && item.closest("[data-search-dialog]");
+    if (dialog) {
+      leaveSearch(dialog, item.getAttribute("data-search-href"));
+    }
+  });
+
+  document.addEventListener("click", function (event) {
+    var link = event.target instanceof Element && event.target.closest("[data-search-all]");
+    if (link && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+      event.preventDefault();
+      event.stopPropagation();
+      leaveSearch(link.closest("[data-search-dialog]"), link.getAttribute("href"));
+    }
+  }, true);
+
+  document.addEventListener("input", function (event) {
+    if (event.target.id !== "search-dialog-query") {
+      return;
+    }
+    var dialog = event.target.closest("[data-search-dialog]");
+    var link = dialog && dialog.querySelector("[data-search-all]");
+    if (link) {
+      var base = link.getAttribute("href").split("?")[0];
+      var query = event.target.value.trim();
+      link.setAttribute("href", query ? base + "?q=" + encodeURIComponent(query) : base);
+    }
   });
 
   document.addEventListener("keydown", function (event) {
     if (event.key !== "Enter" || event.target.id !== "search-dialog-query" || event.isComposing) {
       return;
     }
-    var first = document.querySelector("#search-dialog-results [data-search-result]");
-    if (first) {
+    var dialog = event.target.closest("[data-search-dialog]");
+    if (dialog && !dialog.querySelector("[cmdk-item]:not([hidden])")) {
       event.preventDefault();
-      first.click();
+      leaveSearch(dialog, searchAllHref(dialog));
     }
   });
 
@@ -629,12 +672,11 @@
     sendDelete(true);
   });
 
-  // The model menu replaces the native select, which stays in the form: a
-  // choice in the menu sets it, so the status chips follow as they do.
+  // The model pill replaces the native select, which stays in the form: a
+  // choice in the dialog sets it, so the status chips follow as they do.
   function setupModelMenus(root) {
-    root.querySelectorAll("[data-model-menu-trigger][hidden]").forEach(function (trigger) {
-      var form = trigger.closest("form");
-      var select = form && form.querySelector("[data-model-select]");
+    root.querySelectorAll("[data-model-trigger][hidden]").forEach(function (trigger) {
+      var select = trigger.parentElement.querySelector("[data-model-select]");
       if (!select) {
         return;
       }
@@ -643,24 +685,87 @@
     });
   }
 
-  document.addEventListener("click", function (event) {
-    var option = event.target instanceof Element && event.target.closest("[data-model-option]");
+  function chooseModel(popup, option) {
     var select = document.getElementById("composer-model");
-    if (!option || !select) {
+    if (!select || !option) {
       return;
     }
-    select.value = option.getAttribute("data-model-option");
-    select.dispatchEvent(new Event("change", { bubbles: true }));
+    var model = option.getAttribute("data-model-option");
     var label = option.getAttribute("data-model-label");
-    var trigger = document.querySelector("[data-model-menu-trigger]");
+    select.value = model;
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    popup.setAttribute("data-current-model", model);
+    popup.querySelectorAll("[data-model-option]").forEach(function (item) {
+      item.querySelector("[data-model-used]").hidden = item !== option;
+    });
+    var trigger = document.querySelector("[data-model-trigger]");
     if (trigger) {
-      trigger.setAttribute("aria-label", "Modèle : " + label);
-      trigger.querySelector("[data-model-menu-label]").textContent = label;
+      trigger.setAttribute("aria-label", "Modèle : " + label + ". Changer de modèle");
+      trigger.querySelector("[data-model-trigger-label]").textContent = label;
     }
     var composer = document.getElementById("composer");
     if (composer) {
       composer.labels.forEach(function (text) {
         text.textContent = "Votre message à " + label;
+      });
+    }
+    var close = popup.querySelector("[data-templ-dialog-close]");
+    if (close) {
+      close.click();
+    }
+  }
+
+  document.addEventListener("command-select", function (event) {
+    var popup = event.target.closest && event.target.closest("[data-model-dialog]");
+    if (popup) {
+      chooseModel(popup, event.target.closest("[data-model-option]"));
+    }
+  });
+
+  // The capability filters keep the models that declare every capability
+  // pressed; the search, run again, restores those a released filter hid.
+  function filterCapabilities(popup) {
+    var wanted = [];
+    popup.querySelectorAll('[data-capability-filter][aria-pressed="true"]').forEach(function (toggle) {
+      wanted.push(toggle.getAttribute("data-capability-filter"));
+    });
+    if (wanted.length > 0) {
+      popup.querySelectorAll("[data-model-option]").forEach(function (item) {
+        var declared = (item.getAttribute("data-capabilities") || "").split(" ");
+        if (!wanted.every(function (key) { return declared.indexOf(key) !== -1; })) {
+          item.hidden = true;
+        }
+      });
+    }
+    var first = popup.querySelector("[data-model-option]:not([hidden])");
+    popup.querySelectorAll("[cmdk-empty]").forEach(function (empty) {
+      empty.hidden = !!first;
+    });
+    var selected = popup.querySelector('[data-model-option][data-selected="true"]');
+    if (first && (!selected || selected.hidden)) {
+      first.dispatchEvent(new PointerEvent("pointermove", { bubbles: true }));
+    }
+  }
+
+  document.addEventListener("toggle-change", function (event) {
+    var popup = event.target.closest && event.target.closest("[data-model-dialog]");
+    if (!popup || !event.target.hasAttribute("data-capability-filter")) {
+      return;
+    }
+    // The toggle takes its new state once the event is dispatched.
+    queueMicrotask(function () {
+      var input = popup.querySelector("[cmdk-input]");
+      if (input) {
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+    });
+  });
+
+  document.addEventListener("input", function (event) {
+    var popup = event.target.closest && event.target.closest("[data-model-dialog]");
+    if (popup && event.target.hasAttribute("cmdk-input")) {
+      queueMicrotask(function () {
+        filterCapabilities(popup);
       });
     }
   });
@@ -692,8 +797,8 @@
   });
 
   // A held message: below md one version shows at a time, chosen with the
-  // segmented control, and hovering a value, its pseudonym or its row links
-  // them everywhere in the card, documents included.
+  // segmented control, and hovering a value or its pseudonym in the texts
+  // marks them everywhere in the card, documents included.
   function setupReviews(root) {
     root.querySelectorAll("[data-review]").forEach(function (card) {
       var tabs = card.querySelector("[data-review-tabs]");
@@ -718,7 +823,7 @@
 
   function linkPseudonym(event, on) {
     var value = event.target instanceof Element && event.target.closest("[data-pseudonym]");
-    var scope = value && value.closest("[data-review], [data-sent-replacements]");
+    var scope = value && value.closest("[data-review]");
     if (!scope) {
       return;
     }

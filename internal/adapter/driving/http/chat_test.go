@@ -416,7 +416,7 @@ func newChatFixtureWithPreview(t *testing.T, profiles chatdriven.ModelProfiles, 
 	handler := NewHandler(Options{
 		Logger: logger, Readiness: fakeReadiness{}, Auth: auth, Tenancy: tenancy, BaseURL: "http://app.localhost:8080",
 		SessionTTL: time.Hour, AuthRequestTTL: 10 * time.Minute, AuthHandoffTTL: time.Minute, AuthRateLimitPerClient: 30, AuthRateLimitGlobal: 100, Development: true,
-		Chat: chat, MaxAttachmentBytes: testAttachmentBytes, PseudonymizationPreview: pseudonymizer != nil,
+		Chat: chat, MaxAttachmentBytes: testAttachmentBytes,
 	})
 	return chatFixture{handler: handler, xolo: gateway, store: store, logs: logs}
 }
@@ -489,7 +489,9 @@ func TestNewChatOffersTheGatewayModels(t *testing.T) {
 			`action="/o/main/chat"`, `name="message"`, `name="model"`, `value="acme/small">Small</option>`, `value="acme/large" selected>Large</option>`,
 			// The menu shows the same data as the select, at the moment of
 			// the choice; chat.js reveals it.
-			"data-model-select", `data-model-menu-trigger`, `aria-label="Modèle : Large"`, `aria-label="Modèle de la conversation"`, `data-model-option="acme/small"`,
+			"data-model-select", "data-model-trigger", `aria-label="Modèle : Large. Changer de modèle"`, `aria-haspopup="dialog"`,
+			`id="model-dialog"`, "Choisir un modèle", `id="model-search"`, `data-capability-filter="vision"`, "2 modèles disponibles",
+			`data-model-option="acme/small"`, `data-capabilities="tools"`, "Aucun modèle ne correspond",
 			"Rapide et économe", "Utilise des outils", "Contexte 32 000 tokens", "0,10 € / 0,30 € par million de tokens (entrée / sortie)", "Non communiqué par la passerelle",
 			"Le modèle est fixé au premier message : pour en changer, démarrez une nouvelle conversation.",
 			`aria-label="Envoyer"`, `title="Envoyer (Entrée)"`, "rounded-4xl",

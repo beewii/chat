@@ -99,8 +99,6 @@ type chatState struct {
 	Shell        appcomponents.Shell
 	Choice       chatdomain.ModelChoice
 	Problem      chatProblem
-	// Preview tells that a pseudonymized message is reviewed before sending.
-	Preview bool
 }
 
 type conversationState struct {
@@ -113,11 +111,9 @@ type conversationState struct {
 	Conversation chatdomain.Conversation
 	Messages     []chatdomain.Message
 	// Models are the models the gateway serves; nil when it could not be
-	// asked. Profiles tell what the gateway applies to them; Preview that a
-	// pseudonymized message is reviewed before sending.
+	// asked. Profiles tell what the gateway applies to them.
 	Models   []chatdomain.Model
 	Profiles map[string]chatdomain.ModelProfile
-	Preview  bool
 }
 
 // modelUnavailable reports that the gateway no longer serves the
@@ -163,7 +159,7 @@ func (s conversationState) composer() appcomponents.Composer {
 	}
 	// A model the gateway no longer serves has no profile to tell.
 	if !s.modelUnavailable() {
-		composer.Profiles, composer.Preview = s.Profiles, s.Preview
+		composer.Profiles = s.Profiles
 	}
 	return composer
 }
@@ -192,7 +188,7 @@ func (h *handler) newChat(w http.ResponseWriter, r *http.Request) {
 // the member learns what is wrong and keeps the conversation history.
 func (h *handler) renderNewChat(w http.ResponseWriter, r *http.Request, status int, state chatState) {
 	access := organizationAccessFromRequest(r)
-	state.Organization, state.Shell, state.AttachLimit, state.Preview = access.Organization, h.shell(r, access), h.maxAttachmentBytes, h.preview
+	state.Organization, state.Shell, state.AttachLimit = access.Organization, h.shell(r, access), h.maxAttachmentBytes
 	switch {
 	case h.chat == nil:
 		state.Problem = chatProblemNotConfigured
@@ -269,7 +265,7 @@ func (h *handler) renderConversationMode(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	access := organizationAccessFromRequest(r)
-	state := conversationState{composerState: composer, AttachLimit: h.maxAttachmentBytes, Preview: h.preview, Mode: mode, Title: title, Organization: access.Organization, Shell: h.shell(r, access), Conversation: conversation, Messages: messages}
+	state := conversationState{composerState: composer, AttachLimit: h.maxAttachmentBytes, Mode: mode, Title: title, Organization: access.Organization, Shell: h.shell(r, access), Conversation: conversation, Messages: messages}
 	if mode == conversationRename && title.Error == "" {
 		state.Title.Draft = conversation.Title
 	}

@@ -98,7 +98,7 @@ func TestPseudonymizationNoticesTellModelsOfTheSameNameApart(t *testing.T) {
 	}
 	want := []string{
 		"acme/default : sans pseudonymisation",
-		"acme/team/default : pseudonymisation configurée par la passerelle",
+		"acme/team/default : pseudonymisation",
 		"Small : sans pseudonymisation",
 	}
 	if !slices.Equal(texts, want) {
@@ -109,7 +109,7 @@ func TestPseudonymizationNoticesTellModelsOfTheSameNameApart(t *testing.T) {
 	html := render(t, ChatComposer(composer))
 	for _, fragment := range []string{
 		`value="acme/default">acme/default</option>`, `value="acme/team/default" selected>acme/team/default</option>`, `value="acme/small">Small</option>`,
-		`<span class="col-start-1 font-semibold">acme/default</span>`, `<span class="col-start-1 font-semibold">acme/team/default</span>`, `<span class="col-start-1 font-semibold">Small</span>`,
+		`<span class="min-w-0 flex-1 truncate font-semibold">acme/default</span>`, `<span class="min-w-0 flex-1 truncate font-semibold">acme/team/default</span>`, `<span class="min-w-0 flex-1 truncate font-semibold">Small</span>`,
 	} {
 		if !strings.Contains(html, fragment) {
 			t.Errorf("composer and model menu miss %q", fragment)
@@ -120,5 +120,20 @@ func TestPseudonymizationNoticesTellModelsOfTheSameNameApart(t *testing.T) {
 func TestComposerOfOneModelShowsItsName(t *testing.T) {
 	html := render(t, ChatComposer(Composer{Action: "/o/main/chat", Models: []chatdomain.Model{declaredModel}, Selected: declaredModel.ID}))
 	assertHTML(t, html, `<input type="hidden" name="model" value="acme/gpt">`, ">gpt</span>")
-	refuteHTML(t, html, `id="composer-model"`, "data-model-menu-trigger")
+	refuteHTML(t, html, `id="composer-model"`, "data-model-trigger", `id="model-dialog"`)
+}
+
+func TestModelDialogHelpers(t *testing.T) {
+	if got := capabilityKeys(declaredModel); got != "vision reasoning" {
+		t.Errorf("capabilityKeys = %q", got)
+	}
+	if got := capabilityKeys(undeclaredModel); got != "" {
+		t.Errorf("undeclared capabilityKeys = %q", got)
+	}
+	if got := optionID("acme/team/large.v2"); got != "acme-team-large-v2" {
+		t.Errorf("optionID = %q", got)
+	}
+	if modelCount(1) != "1 modèle disponible" || modelCount(40) != "40 modèles disponibles" {
+		t.Error("modelCount wording")
+	}
 }

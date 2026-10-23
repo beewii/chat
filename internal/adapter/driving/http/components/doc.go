@@ -22,10 +22,13 @@
 // and UsageToday, the sidebar's preview of the day; amounts are written the
 // French way and dates in the server's time zone. pseudonymization.templ
 // holds ReviewCard, the review of a held message, and ReplacementValues, the
-// table of the values detected that a sent message unfolds.
+// values detected grouped by kind, each beside the short name of its
+// pseudonym, which a sent message unfolds.
 // chat.templ holds the Thread, wrapped in the message-scroller primitive, the
-// messages and the ChatComposer with its model menu, which chat.js swaps in
+// messages and the ChatComposer with its model dialog (a command list with
+// search and capability filters), whose pill chat.js swaps in
 // for the native select. conversation.templ holds the actions of a
 // conversation (ConversationActions, ConversationMenu), TooltipButton, and
-// the search and deletion dialogs the shell renders on every chat page.
+// the search (a command list of the recent conversations) and deletion
+// dialogs the shell renders on every chat page.
 package components

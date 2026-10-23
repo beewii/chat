@@ -50,10 +50,8 @@ type Composer struct {
 	Selected string
 	Model    string
 	// Profiles tell what the gateway applies to each model; nil when the
-	// chat does not read them. Preview tells that a message the gateway
-	// would pseudonymize is shown for review before it is sent.
+	// chat does not read them.
 	Profiles map[string]chatdomain.ModelProfile
-	Preview  bool
 	// Disabled refuses input; Help then says why.
 	Disabled bool
 	Help     string
@@ -96,7 +94,6 @@ func (c Composer) pseudonymizations(labels map[string]string) []pseudonymization
 			Model:                 model.id,
 			ModelName:             model.name,
 			Text:                  model.name + " : " + lowerFirst(notice.Label),
-			Note:                  previewNote(notice.Tone, c.Preview),
 			Selected:              len(c.Models) == 0 || model.id == c.Selected,
 		})
 	}
@@ -118,22 +115,7 @@ type pseudonymizationNotice struct {
 	Model     string
 	ModelName string
 	Text      string
-	Note      string
 	Selected  bool
-}
-
-// previewNote tells, in the detail of the status, whether a message is shown
-// for review before it leaves, so a held message is never a surprise.
-func previewNote(tone PseudonymizationTone, preview bool) string {
-	switch {
-	case !preview:
-		return ""
-	case tone == PseudonymizationActive || tone == PseudonymizationPossible:
-		return "Si votre message contient des valeurs que la passerelle remplace, un aperçu vous les montre avant l'envoi."
-	case tone == PseudonymizationUnavailable:
-		return "Vos messages sont envoyés sans aperçu."
-	}
-	return ""
 }
 
 // MessageView is how a message renders in its conversation.
@@ -170,7 +152,7 @@ func (c Composer) textarea() textarea.Props {
 		// While a reply generates, the draft stays editable rather than
 		// disabled, so Stop posts it; only sending waits for the end.
 		Disabled:   c.Disabled && c.StopPath == "",
-		Class:      "max-h-[260px] min-h-14 resize-none border-0 bg-transparent px-[18px] pt-3.5 pb-1 text-[16px] leading-[26px] shadow-none [field-sizing:content] focus-visible:ring-0 disabled:cursor-not-allowed dark:bg-transparent",
+		Class:      "max-h-[260px] min-h-14 resize-none border-0 bg-transparent px-[18px] pt-3.5 pb-1 text-[16px] leading-[26px] shadow-none [field-sizing:content] focus-visible:ring-0 disabled:cursor-not-allowed disabled:bg-transparent disabled:opacity-100 dark:bg-transparent dark:disabled:bg-transparent",
 		Attributes: attributes,
 	}
 }

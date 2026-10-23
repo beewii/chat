@@ -175,10 +175,10 @@ templ SourceNotice(class string) {
 	</p>
 }
 
-// SidebarOpenButton shows the navigation: it opens the sheet below md and
-// brings the hidden sidebar back on wider screens.
+// SidebarOpenButton opens the navigation sheet below md; on wider screens the
+// collapsed sidebar is a rail with its own button.
 templ SidebarOpenButton() {
-	@button.Button(button.Props{Variant: button.VariantGhost, Class: iconButton + " md:group-has-[[data-slot=sidebar][data-state=expanded]]/sidebar-wrapper:hidden", Attributes: templ.Attributes{"aria-label": "Afficher la navigation", "title": "Afficher la navigation", "data-templ-sidebar-trigger": SidebarID}}) {
+	@button.Button(button.Props{Variant: button.VariantGhost, Class: iconButton + " md:hidden", Attributes: templ.Attributes{"aria-label": "Afficher la navigation", "title": "Afficher la navigation", "data-templ-sidebar-trigger": SidebarID}}) {
 		@icon.PanelLeft(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
 	}
 }

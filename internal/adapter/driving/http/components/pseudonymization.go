@@ -3,6 +3,8 @@ package components
 import (
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	chatdomain "github.com/beewii/chat/internal/core/chat/domain"
 )
@@ -116,16 +118,93 @@ func distinctReplacements(spans []chatdomain.Span) int {
 	return len(seen)
 }
 
-// shownReplacements is how many values the review lists before the others
-// are folded, so the card keeps a stable height whatever the volume.
-const shownReplacements = 12
+// shownReplacements is how many values of one kind the list shows before
+// the others fold, and foldedReplacements the fewest worth folding: two or
+// three more values show at once rather than behind a button.
+const (
+	shownReplacements  = 5
+	foldedReplacements = 3
+)
 
-// moreReplacements unfolds the values past the first ones.
-func moreReplacements(count int) string {
-	if count == 1 {
-		return "Afficher l'autre valeur"
+// replacementGroup is the values of one kind the preview detected.
+type replacementGroup struct {
+	Kind  chatdomain.ReplacementKind
+	Label string
+	Items []replacementItem
+}
+
+// Shown and Folded split the values of a group: the first ones, then those a
+// disclosure holds, empty when they are too few to fold.
+func (g replacementGroup) Shown() []replacementItem {
+	if len(g.Items) < shownReplacements+foldedReplacements {
+		return g.Items
 	}
-	return "Afficher les " + strconv.Itoa(count) + " autres valeurs"
+	return g.Items[:shownReplacements]
+}
+
+func (g replacementGroup) Folded() []replacementItem {
+	return g.Items[len(g.Shown()):]
+}
+
+// replacementItem is one value and its replacement, named by Tag, the short
+// form of its pseudonym: "LOCATION_1" for "⟦LOCATION_1_4f2a9c⟧", with the
+// session suffix only when two pseudonyms of the list share the short form.
+type replacementItem struct {
+	Original  string
+	Masked    bool
+	Pseudonym string
+	Tag       string
+}
+
+// groupReplacements groups the values by kind, in the order the review
+// counts them, each in order of appearance.
+func groupReplacements(replacements []chatdomain.Replacement) []replacementGroup {
+	heads := make(map[string]int, len(replacements))
+	for _, replacement := range replacements {
+		head, _ := pseudonymParts(replacement.Replacement)
+		heads[head]++
+	}
+	byKind := make(map[chatdomain.ReplacementKind][]replacementItem, len(kindNames))
+	for _, replacement := range replacements {
+		kind := replacement.Kind
+		if ReplacementKindLabel(kind) == "Autre entité" {
+			kind = chatdomain.ReplacementOther
+		}
+		head, suffix := pseudonymParts(replacement.Replacement)
+		tag := head
+		if heads[head] > 1 {
+			tag += suffix
+		}
+		tag = strings.Trim(tag, "⟦⟧")
+		byKind[kind] = append(byKind[kind], replacementItem{
+			Original:  replacementOriginal(replacement),
+			Masked:    replacement.Original == "",
+			Pseudonym: replacement.Replacement,
+			Tag:       tag,
+		})
+	}
+	var groups []replacementGroup
+	for _, name := range kindNames {
+		if items := byKind[name.kind]; len(items) > 0 {
+			label := name.many
+			if len(items) == 1 {
+				label = name.one
+			}
+			groups = append(groups, replacementGroup{Kind: name.kind, Label: upperFirst(label), Items: items})
+		}
+	}
+	return groups
+}
+
+// upperFirst capitalizes the first letter of a kind's name.
+func upperFirst(s string) string {
+	first, size := utf8.DecodeRuneInString(s)
+	return string(unicode.ToUpper(first)) + s[size:]
+}
+
+// moreReplacements unfolds the values of a group past the first ones.
+func moreReplacements(count int) string {
+	return "Afficher les " + strconv.Itoa(count) + " autres"
 }
 
 // pseudonymParts splits a pseudonym such as "⟦PERSON_1_4f2a9c⟧" into the part

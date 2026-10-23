@@ -67,9 +67,6 @@ type Options struct {
 	// member's delegated token: a refusal then asks for a new sign-in, and
 	// the member's own budget can be read.
 	GatewayDelegated bool
-	// PseudonymizationPreview tells the composer that a message the gateway
-	// would pseudonymize is shown for review before it is sent.
-	PseudonymizationPreview bool
 	// ConsoleURL, when set, adds the management console, named ConsoleName,
 	// to the application switcher at the head of the sidebar.
 	ConsoleURL  string
@@ -99,7 +96,6 @@ type handler struct {
 	brand                 appcomponents.Brand
 	chat                  chatService
 	gatewayDelegated      bool
-	preview               bool
 	console               appcomponents.AppLink
 	replies               context.Context
 	// maxAttachmentBytes bounds the files of one message; uploads matches
@@ -143,7 +139,6 @@ func NewHandler(options Options) http.Handler {
 		brand:                 options.Brand.Brand(),
 		chat:                  options.Chat,
 		gatewayDelegated:      options.GatewayDelegated,
-		preview:               options.PseudonymizationPreview,
 		console:               appcomponents.AppLink{Href: options.ConsoleURL, Name: options.ConsoleName},
 		replies:               options.Replies,
 		maxAttachmentBytes:    options.MaxAttachmentBytes,
