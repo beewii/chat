@@ -45,9 +45,12 @@
 // the engine's topological order; a plugin node without a configuration has
 // the empty object. A model fallback ends the chain, in a middleware as in a
 // virtual model: its candidates are real models, so neither the next
-// middlewares nor any virtual model's pipeline run after it. A pipeline
-// names no model qualified with a team, which the gateway refuses, and a
-// model of another organization runs no pipeline.
+// middlewares nor any virtual model's pipeline run after it. In a middleware,
+// any other model node wraps the requested model whatever its data, which is
+// therefore not read: the reasons below for an inexact model node concern
+// virtual models. A pipeline names no model qualified with a team, which the
+// gateway refuses, and a model of another organization runs no pipeline. A
+// middleware target of a kind other than llm or virtual never matches.
 //
 // The profile is not exact (Exact false) when the gateway may apply a step
 // the snapshot cannot place: a middleware targeting LLM models wraps an LLM

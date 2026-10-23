@@ -3,7 +3,9 @@ package httpadapter
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	chatdomain "github.com/beewii/chat/internal/core/chat/domain"
@@ -72,5 +74,25 @@ func TestConversationOfAModelGoneTellsNoPseudonymization(t *testing.T) {
 	for _, body := range []string{full, fragment} {
 		assertContains(t, body, "Le modèle de cette conversation n'est plus disponible.</strong>")
 		refuteContains(t, body, "data-model-pseudonymization", "Pseudonymisation")
+	}
+}
+
+// countedProfiles counts the profiles read.
+type countedProfiles struct{ reads atomic.Int32 }
+
+func (p *countedProfiles) ModelProfile(context.Context, string, string) (chatdomain.ModelProfile, error) {
+	p.reads.Add(1)
+	return pseudonymizing, nil
+}
+
+func TestExportReadsNoProfile(t *testing.T) {
+	profiles := &countedProfiles{}
+	f := newChatFixtureWithProfiles(t, profiles)
+	path := f.start(t, "Bonjour")
+	if rec := pageRequest(t, f.handler, path+"/export", false); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Bonjour") {
+		t.Fatalf("export status=%d", rec.Code)
+	}
+	if reads := profiles.reads.Load(); reads != 0 {
+		t.Errorf("the export read %d profiles, want none", reads)
 	}
 }

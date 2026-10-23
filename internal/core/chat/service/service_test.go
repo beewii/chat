@@ -1262,3 +1262,16 @@ func TestModelChoiceBoundsTheProfileReads(t *testing.T) {
 		}
 	}
 }
+
+func TestModelsReadsNoProfile(t *testing.T) {
+	profiles := &fakeProfiles{}
+	service := New(fakeCatalog{models: models}, &fakeCompleter{}, newFakeStore(), Options{Profiles: profiles})
+	listed, err := service.Models(context.Background(), "tenant", "")
+	if err != nil || len(listed) != 2 || len(profiles.tenants) != 0 {
+		t.Fatalf("Models() = %+v, %v, %d profile reads, want the models without profiles", listed, err, len(profiles.tenants))
+	}
+	down := New(fakeCatalog{err: domain.ErrGatewayUnavailable}, &fakeCompleter{}, newFakeStore(), Options{})
+	if _, err := down.Models(context.Background(), "tenant", ""); !errors.Is(err, domain.ErrGatewayUnavailable) {
+		t.Fatalf("unavailable catalog error = %v", err)
+	}
+}

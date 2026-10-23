@@ -343,3 +343,61 @@ func TestModelProfileNamesTheMalformedCollection(t *testing.T) {
 		t.Errorf("malformed teams error = %v, want ErrProfileUnavailable naming the collection without identifiers", err)
 	}
 }
+
+// serveCollections answers the organization lookup, then every collection
+// with collection.
+func serveCollections(t *testing.T, collection func(w http.ResponseWriter, r *http.Request)) *httptest.Server {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/organizations") {
+			_, _ = w.Write([]byte(`{"items":[{"id":"` + orgID + `"}]}`))
+			return
+		}
+		collection(w, r)
+	}))
+	t.Cleanup(server.Close)
+	return server
+}
+
+func TestModelProfileRefusesEndlessOrBrokenPages(t *testing.T) {
+	var pages sync.Map
+	endless := serveCollections(t, func(w http.ResponseWriter, r *http.Request) {
+		count, _ := pages.LoadOrStore(r.URL.Path, new(int))
+		*count.(*int)++
+		_, _ = w.Write([]byte(`{"items":[],"next_cursor":"more"}`))
+	})
+	_, err := New(endless.URL, endless.Client(), time.Minute, "").ModelProfile(context.Background(), tenantID, "acme/gpt")
+	if !errors.Is(err, domain.ErrProfileUnavailable) || !strings.Contains(err.Error(), fmt.Sprintf("more than %d pages", maxPages)) {
+		t.Errorf("endless collection error = %v, want the page bound", err)
+	}
+	pages.Range(func(path, count any) bool {
+		if *count.(*int) > maxPages {
+			t.Errorf("%s read %d pages, want at most %d", path, *count.(*int), maxPages)
+		}
+		return true
+	})
+
+	empty := serveCollections(t, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"items":[],"next_cursor":""}`))
+	})
+	if _, err := New(empty.URL, empty.Client(), time.Minute, "").ModelProfile(context.Background(), tenantID, "acme/gpt"); !errors.Is(err, errMalformed) {
+		t.Errorf("empty cursor error = %v, want a malformed configuration", err)
+	}
+}
+
+func TestModelProfileOfAnUnprovisionedTenant(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/xolo/tenants" {
+			t.Errorf("unexpected request %s", r.URL)
+		}
+		_, _ = w.Write([]byte(`{"items":[],"page":1,"limit":1,"total":0}`))
+	}))
+	defer server.Close()
+	client := New(server.URL, server.Client(), time.Minute, "missing")
+	if _, err := client.ModelProfile(context.Background(), "chat-tenant", "acme/gpt"); !errors.Is(err, domain.ErrProfileUnavailable) || !strings.Contains(err.Error(), "tenant not provisioned") {
+		t.Errorf("unprovisioned tenant error = %v", err)
+	}
+	if client.tenantID != "" {
+		t.Errorf("tenant ID %q kept from a failed lookup", client.tenantID)
+	}
+}

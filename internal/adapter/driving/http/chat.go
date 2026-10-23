@@ -24,6 +24,7 @@ const chatStreamHeartbeat = 15 * time.Second
 
 type chatService interface {
 	ModelChoice(ctx context.Context, tenantID, gatewayToken string) (chatdomain.ModelChoice, error)
+	Models(ctx context.Context, tenantID, gatewayToken string) ([]chatdomain.Model, error)
 	Quota(ctx context.Context, owner chatdomain.Owner, gatewayToken string) (chatdomain.Quota, error)
 	ListConversations(context.Context, chatdomain.Owner) ([]chatdomain.Conversation, error)
 	SearchConversations(ctx context.Context, owner chatdomain.Owner, query string) ([]chatdomain.Conversation, error)

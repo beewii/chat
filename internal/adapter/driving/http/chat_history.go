@@ -141,7 +141,11 @@ func (h *handler) exportConversation(w http.ResponseWriter, r *http.Request) {
 		h.chatFailure(w, r, "export conversation", err)
 		return
 	}
-	models, _ := h.servedModels(r)
+	// The export only names the model: it reads no profile.
+	models, err := h.chat.Models(r.Context(), tenantFromRequest(r).ID, gatewayToken(r))
+	if err != nil {
+		h.logger.WarnContext(r.Context(), "list chat models", "error", err)
+	}
 	label := appcomponents.ModelLabel(conversation.Model, models)
 	parts := []string{"# " + conversation.Title}
 	for _, message := range messages {

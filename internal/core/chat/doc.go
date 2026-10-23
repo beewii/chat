@@ -39,7 +39,8 @@
 // PluginPseudonymizer, and interpret its configuration in their own adapter.
 // A profile that cannot be read (domain.ErrProfileUnavailable), or not within
 // three seconds for the whole list, is left out and logged without content;
-// it never fails or holds up the model list.
+// it never fails or holds up the model list. Models lists the models alone,
+// for the pages that only name one.
 //
 // Conversations are private to one member of one organization (Owner). The
 // gateway is stateless: every turn sends the full history of complete messages

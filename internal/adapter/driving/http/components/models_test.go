@@ -2,6 +2,7 @@ package components
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	chatdomain "github.com/beewii/chat/internal/core/chat/domain"
@@ -109,5 +110,16 @@ func TestPseudonymizationNoticesTellModelsOfTheSameNameApart(t *testing.T) {
 	}
 	if !slices.Equal(texts, want) {
 		t.Errorf("notices = %q, want %q", texts, want)
+	}
+
+	// The model select and the model list name the models as the notices do.
+	html := render(t, ChatComposer(composer)) + render(t, ModelList(composer.Models, composer.Profiles))
+	for _, fragment := range []string{
+		`value="acme/default">acme/default</option>`, `value="acme/team/default" selected>acme/team/default</option>`, `value="acme/small">Small</option>`,
+		`<span class="font-semibold">acme/default</span>`, `<span class="font-semibold">acme/team/default</span>`, `<span class="font-semibold">Small</span>`,
+	} {
+		if !strings.Contains(html, fragment) {
+			t.Errorf("composer and model list miss %q", fragment)
+		}
 	}
 }

@@ -92,7 +92,10 @@ func (s *snapshot) profile(rest string) domain.ModelProfile {
 	vm, virtual := s.virtualModels[local]
 	r := resolution{snapshot: s, exact: true}
 	for _, mw := range s.applicable(vm, virtual, team, &r.exact) {
-		// A fallback resolves real models at once: neither the next
+		// In a middleware, every model node wraps the requested model,
+		// whatever its data (ForcePassthrough in
+		// xolo/internal/adapter/proxy/plugin_hook_adapter.go), so its data is
+		// not read. A fallback resolves real models at once: neither the next
 		// middlewares nor the virtual model's pipeline run.
 		if terminal, ok := r.walk(mw.Graph, domain.OriginMiddleware, mw.Name); ok && terminal.Type == nodeModelFallback {
 			return domain.ModelProfile{Steps: r.steps, Exact: r.exact}
@@ -120,6 +123,9 @@ func (s *snapshot) applicable(vm virtualModel, virtual bool, team string, exact 
 		case !virtual && slices.ContainsFunc(mw.Targets, func(t target) bool { return t.Kind == "llm" }):
 			uncertain[mw.ID] = true
 		default:
+			// The gateway matches a target by kind and ID: an LLM target never
+			// wraps a virtual model, nor does a kind it does not know, which
+			// its provisioning API refuses anyway.
 			continue
 		}
 		matching = append(matching, mw)

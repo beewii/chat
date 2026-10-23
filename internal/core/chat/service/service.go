@@ -201,6 +201,17 @@ func (s *Service) ModelChoice(ctx context.Context, tenantID, gatewayToken string
 	return choice, nil
 }
 
+// Models lists the models of the gateway of tenantID, reached with the
+// member's gatewayToken in delegated mode, without their profiles, for the
+// pages that only name a model.
+func (s *Service) Models(ctx context.Context, tenantID, gatewayToken string) ([]domain.Model, error) {
+	models, err := s.listModels(ctx, tenantID, gatewayToken)
+	if err != nil {
+		return nil, fmt.Errorf("list chat models: %w", err)
+	}
+	return models, nil
+}
+
 // profiles reads the profile of each model, best effort: a model whose
 // profile cannot be read within profileBudget has none, and only the first
 // failure is logged, so an unreachable configuration never fails or holds up

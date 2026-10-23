@@ -207,3 +207,27 @@ func TestProfileIsNotExactWhenSeveralModelNodesAreReady(t *testing.T) {
 		t.Errorf("profile(inner) = %+v, want an exact one", profile)
 	}
 }
+
+func TestProfileReadsNoModelDataInAMiddleware(t *testing.T) {
+	// The gateway runs every model node of a middleware as a passthrough, and
+	// matches targets by kind: neither the node's data nor an unknown kind
+	// makes the profile uncertain.
+	dynamic := pipeline(`{"proxyName":"acme/other"}`, domain.PluginPseudonymizer)
+	dynamic.Nodes = append(dynamic.Nodes, node{ID: "ref", Type: "model_ref", Data: json.RawMessage(`{"proxyName":"acme/other"}`)})
+	dynamic.Edges = append(dynamic.Edges, edge{Source: "ref", Target: "model", TargetPort: modelNamePort})
+	s := &snapshot{
+		slug: "acme",
+		middlewares: []middleware{
+			{ID: "mw-unreadable", Name: "a", Enabled: true, AppliesToAll: true, Graph: pipeline(`{"proxyName":42}`, "audit")},
+			{ID: "mw-dynamic", Name: "b", Enabled: true, AppliesToAll: true, Graph: dynamic},
+			{ID: "mw-unknown", Name: "c", Enabled: true, Targets: []target{{Kind: "team", ID: "vm"}}, Graph: pipeline(passthrough, "unknown")},
+		},
+		virtualModels: map[string]virtualModel{"vm": {ID: "vm", Name: "vm", Graph: pipeline(`{"proxyName":"acme/gpt"}`)}},
+	}
+	for _, model := range []string{"vm", "gpt"} {
+		profile := s.profile(model)
+		if got := plugins(profile); !slices.Equal(got, []string{"a:audit", "b:pseudonymizer"}) || !profile.Exact {
+			t.Errorf("profile(%q) = %v, exact %v, want both middlewares exactly, without the unknown kind", model, got, profile.Exact)
+		}
+	}
+}

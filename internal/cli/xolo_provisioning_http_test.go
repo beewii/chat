@@ -114,6 +114,9 @@ func TestXoloProvisioningHTTPClientPresentsItsCertificate(t *testing.T) {
 	if transport.Proxy != nil || transport.TLSClientConfig.MinVersion != tls.VersionTLS13 {
 		t.Fatal("Xolo provisioning client uses an ambient proxy or accepts TLS older than 1.3")
 	}
+	if transport.MaxConnsPerHost != xoloProvisioningConns {
+		t.Errorf("Xolo provisioning client allows %d connections, want %d", transport.MaxConnsPerHost, xoloProvisioningConns)
+	}
 }
 
 func TestXoloProvisioningHTTPClientRefusesBadMaterial(t *testing.T) {

@@ -35,7 +35,7 @@
 // When CHAT_XOLO_PROVISIONING_URL is set, serve loads the client certificate,
 // key and CA once, failing at startup on bad material, and hands the chat the
 // Xolo provisioning adapter over a TLS 1.3 client that refuses redirects and
-// ambient proxies; delegated mode reads the gateway tenant of the chat
+// ambient proxies and keeps at most four requests in flight; delegated mode reads the gateway tenant of the chat
 // tenant's ID, api_token mode the configured tenant slug.
 // A third concrete worker loop purges acknowledged, expired resources in both
 // modes through the dedicated maintenance connection, never owner credentials.

@@ -112,7 +112,10 @@ func (c *Client) snapshot(ctx context.Context, key entryKey) (*snapshot, time.Ti
 	}
 	if c.now().Before(e.expires) || (e.loading != nil && e.snapshot != nil) {
 		defer c.mu.Unlock()
-		return e.snapshot, e.readAt, e.err
+		if e.snapshot != nil {
+			return e.snapshot, e.readAt, nil
+		}
+		return nil, time.Time{}, e.err
 	}
 	loading := e.loading
 	if loading == nil {

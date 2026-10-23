@@ -81,10 +81,10 @@
 // its pseudonymizer fails. A new conversation renders the notice of every
 // offered model, only the selected one visible, and chat.js follows the
 // model select; the model list shows each model's notice with its
-// explanation. Each composer notice names its model, by its ID when another
-// offered model has the same name, so without JavaScript, where the notice
-// of the model selected when the page rendered stays, it never describes
-// another. No route is added.
+// explanation. The model select, the model list and each composer notice
+// name a model alike, by its ID when another offered model has the same
+// name, so without JavaScript, where the notice of the model selected when
+// the page rendered stays, it never describes another. No route is added.
 //
 // Every chat call carries the session's Identity.GatewayToken, empty outside
 // delegated mode. With Options.GatewayDelegated, a tenant without an active
@@ -137,7 +137,8 @@
 // page is left, with HX-Request: the server then answers 204, so a redirect
 // to sign in is never taken for a deletion.
 // GET .../export downloads the conversation as Markdown with a file name
-// reduced to letters, digits, spaces, hyphens and underscores. chat.js keeps
+// reduced to letters, digits, spaces, hyphens and underscores; it lists the
+// models to name the conversation's, without reading their profiles. chat.js keeps
 // unsent drafts in localStorage by account (data-account on the shell) and
 // composer action, removes one only when its post redirects with the #sent
 // fragment, which the server adds once it stored the message, clears them all

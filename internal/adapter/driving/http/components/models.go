@@ -174,6 +174,20 @@ func ModelLabel(id string, models []chatdomain.Model) string {
 	return id[strings.LastIndex(id, "/")+1:]
 }
 
+// OfferedLabel names a model among the offered ones: its label, or its ID
+// when another offered model has the same label, as a team and its
+// organization may offer models of the same name, to which the gateway
+// applies different middlewares.
+func OfferedLabel(id string, offered []chatdomain.Model) string {
+	label := ModelLabel(id, offered)
+	for _, model := range offered {
+		if model.ID != id && ModelLabel(model.ID, offered) == label {
+			return id
+		}
+	}
+	return label
+}
+
 // FirstName is the first word of a display name, used to greet the member.
 func FirstName(name string) string {
 	first, _, _ := strings.Cut(strings.TrimSpace(name), " ")
