@@ -29,7 +29,10 @@
 // BrandTagline at most 60, both without surrounding spaces or control
 // characters; brand file paths follow the WebhookCAFile rule. The HTTP adapter
 // reads and validates the files when the server starts. SourceURL must be
-// https.
+// https. ConsoleURL is empty by default, which leaves the sidebar head static;
+// set, it must be an absolute URL of at most 2048 characters, without
+// credentials, query or fragment, and https in production. ConsoleName,
+// default Console, follows the BrandName rule.
 // XoloAuth is api_token (default) or delegated. With api_token, a non-empty
 // XoloAPIToken enables the chat (ChatEnabled); XoloBaseURL is then required,
 // absolute, without credentials, query or fragment, and https in production.

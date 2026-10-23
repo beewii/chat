@@ -20,7 +20,7 @@ templ AppShell(shell Shell) {
 			Class:       "border-r border-border [--sidebar:var(--muted)] group-data-[side=left]:border-r",
 			Attributes:  templ.Attributes{"role": "navigation", "aria-label": "Navigation et compte"},
 		}) {
-			@sidebarBrand()
+			@sidebarBrand(shell.Console)
 			if shell.OrganizationSlug != "" {
 				@organizationSwitcher(shell)
 			}
@@ -62,9 +62,13 @@ templ LiveRegions() {
 	</div>
 }
 
-templ sidebarBrand() {
-	<div class="flex items-center gap-2.5 pt-3 pr-2.5 pb-2 pl-4">
-		@BrandName()
+templ sidebarBrand(console AppLink) {
+	<div class={ "flex items-center gap-2.5 pt-3 pr-2.5 pb-2", templ.KV("pl-4", console.Href == ""), templ.KV("relative pl-2", console.Href != "") }>
+		if console.Href != "" {
+			@applicationSwitcher(console)
+		} else {
+			@BrandName()
+		}
 		@button.Button(button.Props{Variant: button.VariantGhost, Class: iconButton + " max-md:hidden", Attributes: templ.Attributes{"aria-label": "Masquer la barre latérale", "title": "Masquer la barre latérale", "data-templ-sidebar-trigger": SidebarID}}) {
 			@icon.PanelLeftClose(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
 		}
@@ -72,6 +76,43 @@ templ sidebarBrand() {
 			@icon.X(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
 		}
 	</div>
+}
+
+// applicationSwitcher turns the brand into the trigger of the applications
+// menu: the chat first, current, then the management console, a plain link
+// opened in the same tab.
+templ applicationSwitcher(console AppLink) {
+	{{ brand := BrandFrom(ctx) }}
+	@dropdownmenu.DropdownMenu(dropdownmenu.Props{ID: "application-menu"}) {
+		<button
+			{ dropdownmenu.Trigger(ctx)... }
+			type="button"
+			aria-label={ "Changer d'application. Application actuelle : " + brand.Name }
+			data-application-switcher
+			class={ "flex min-h-10 min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1 text-left hover:bg-sidebar-accent aria-expanded:bg-sidebar-accent max-md:min-h-11 " + focusOutline }
+		>
+			@BrandName()
+			@icon.ChevronsUpDown(icon.Props{Size: 16, Class: "text-muted-foreground", Attributes: templ.Attributes{"aria-hidden": "true"}})
+		</button>
+		@dropdownmenu.Content(dropdownmenu.ContentProps{SideOffset: 6, Class: menuContent + " w-[280px] rounded-xl border-0 bg-popover", Attributes: templ.Attributes{"aria-label": "Applications"}}) {
+			@dropdownmenu.Label(dropdownmenu.LabelProps{Class: "px-2.5 pt-2 pb-1 text-[12px] leading-4"}) {
+				Applications
+			}
+			@dropdownmenu.Item(dropdownmenu.ItemProps{Href: "/", Class: menuItem + " min-h-[52px] gap-3 bg-selected focus:bg-selected", Attributes: templ.Attributes{"aria-current": "page"}}) {
+				<span aria-hidden="true" class="grid size-7 flex-none place-items-center rounded-lg bg-tint-blue-soft text-tint-blue-strong">
+					@icon.MessageSquare(icon.Props{Size: 16})
+				</span>
+				<span class="min-w-0 flex-1 truncate font-semibold text-selected-foreground">{ brand.Name }</span>
+				@icon.Check(icon.Props{Size: 16, Class: "text-brand", Attributes: templ.Attributes{"aria-hidden": "true"}})
+			}
+			@dropdownmenu.Item(dropdownmenu.ItemProps{Href: console.Href, Class: menuItem + " min-h-[52px] gap-3", Attributes: templ.Attributes{"data-console-link": true, "hx-boost": "false"}}) {
+				<span aria-hidden="true" class="grid size-7 flex-none place-items-center rounded-lg bg-tint-slate-soft text-tint-slate-strong">
+					@icon.LayoutGrid(icon.Props{Size: 16})
+				</span>
+				<span class="min-w-0 flex-1 truncate font-semibold">{ console.Name }</span>
+			}
+		}
+	}
 }
 
 // BrandName shows the configured brand: its logo, which is decorative since
@@ -316,6 +357,9 @@ templ accountFallback(shell Shell) {
 		<li><a href="/organizations">Changer d'organisation</a></li>
 		if shell.User.TenantConsole {
 			<li><a href="/admin">Console du tenant</a></li>
+		}
+		if shell.Console.Href != "" {
+			<li><a href={ templ.SafeURL(shell.Console.Href) } hx-boost="false">{ shell.Console.Name }</a></li>
 		}
 		<li>
 			<form method="post" action="/sign-out" hx-boost="false">

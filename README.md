@@ -468,8 +468,12 @@ and stylesheet with content-hashed URLs. The stylesheet loads after
 `output.css` and overrides the `--palette-*` variables; it must stay within
 the same-origin CSP, so fonts and images it uses come from the assets
 directory through relative URLs. `CHAT_SOURCE_URL` is the source link shown on
-every page. See [Branding](docs/branding.md) for the variables, the theme
-variables and the BeeWii brand pack.
+every page. `CHAT_CONSOLE_URL` turns the sidebar head into an application
+switcher that lists the chat, then a plain link to the management console
+named by `CHAT_CONSOLE_NAME`; the link carries no token or conversation and is
+repeated in the navigation shown without JavaScript. See
+[Branding](docs/branding.md) for the variables, the theme variables and the
+BeeWii brand pack.
 
 ## Database roles and configuration
 
@@ -534,6 +538,8 @@ Important variables:
 | `CHAT_BRAND_STYLESHEET_FILE` | empty; CSS, at most 64 KiB |
 | `CHAT_BRAND_ASSETS_DIR` | empty; flat directory of fonts and images |
 | `CHAT_SOURCE_URL` | `https://github.com/beewii/chat`; `https` only |
+| `CHAT_CONSOLE_URL` | empty (no application switcher); absolute URL without credentials, query or fragment, at most 2048 characters, `https` in production |
+| `CHAT_CONSOLE_NAME` | `Console`; 1 to 40 characters |
 | `CHAT_XOLO_API_TOKEN` | empty (chat disabled); no whitespace; empty in `delegated` mode |
 | `CHAT_XOLO_BASE_URL` | empty; required with a token, `https` in production; empty in `delegated` mode |
 | `CHAT_XOLO_AUTH` | `api_token`; or `delegated`: managed mode, the generic OIDC provider alone, each tenant's provisioned service binding |

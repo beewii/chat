@@ -33,7 +33,17 @@ type Shell struct {
 	ActiveConversation string
 	SearchHref         string
 	Collapsed          bool
-	User               UserMenu
+	// Console is the management console of the application switcher; its
+	// empty Href leaves the sidebar head static.
+	Console AppLink
+	User    UserMenu
+}
+
+// AppLink is another application of the deployment, reached by a plain
+// link that carries no token or conversation.
+type AppLink struct {
+	Href string
+	Name string
 }
 
 // ConversationLink is one conversation of the sidebar.
