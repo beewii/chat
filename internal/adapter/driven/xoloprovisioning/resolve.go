@@ -92,7 +92,11 @@ func (s *snapshot) profile(rest string) domain.ModelProfile {
 	vm, virtual := s.virtualModels[local]
 	r := resolution{snapshot: s, exact: true}
 	for _, mw := range s.applicable(vm, virtual, team, &r.exact) {
-		r.walk(mw.Graph, domain.OriginMiddleware, mw.Name)
+		// A fallback resolves real models at once: neither the next
+		// middlewares nor the virtual model's pipeline run.
+		if terminal, ok := r.walk(mw.Graph, domain.OriginMiddleware, mw.Name); ok && terminal.Type == nodeModelFallback {
+			return domain.ModelProfile{Steps: r.steps, Exact: r.exact}
+		}
 	}
 	if virtual {
 		r.virtual(vm, map[string]bool{}, 0)
@@ -156,7 +160,10 @@ type resolution struct {
 }
 
 // virtual adds the steps of a virtual model's pipeline, then follows the
-// virtual model its first model node names, as the engine recurses into it.
+// virtual model its model node names, as the engine recurses into it. A
+// fallback ends the chain: its candidates are real models, and the engine
+// never runs a virtual model's pipeline from it
+// (xolo/internal/pipeline/model_fallback_executor.go).
 func (r *resolution) virtual(vm virtualModel, visited map[string]bool, depth int) {
 	if visited[vm.ID] || depth >= maxModelDepth {
 		r.exact = false
@@ -164,51 +171,43 @@ func (r *resolution) virtual(vm virtualModel, visited map[string]bool, depth int
 	}
 	visited[vm.ID] = true
 	terminal, ok := r.walk(vm.Graph, domain.OriginVirtualModel, vm.Name)
-	if !ok {
+	if !ok || terminal.Type == nodeModelFallback {
 		return
 	}
-	var names []string
-	switch terminal.Type {
-	case nodeModel:
-		var data struct {
-			ProxyName   string `json:"proxyName"`
-			Passthrough bool   `json:"passthrough"`
-		}
-		_ = json.Unmarshal(terminal.Data, &data)
-		if data.Passthrough {
-			return
-		}
-		// A connected model_name port names the model at run time.
-		if slices.ContainsFunc(vm.Graph.Edges, func(e edge) bool { return e.Target == terminal.ID && e.TargetPort == modelNamePort }) {
-			r.exact = false
-			return
-		}
-		names = []string{data.ProxyName}
-	case nodeModelFallback:
-		var data struct {
-			Models []string `json:"models"`
-		}
-		_ = json.Unmarshal(terminal.Data, &data)
-		names = data.Models
+	var data struct {
+		ProxyName   string `json:"proxyName"`
+		Passthrough bool   `json:"passthrough"`
 	}
-	for i, name := range names {
-		next, virtual, known := r.snapshot.named(name)
-		switch {
-		case !known:
-			r.exact = false
-		case !virtual:
-		case i == 0:
-			r.virtual(next, visited, depth+1)
-		default:
-			// A fallback runs only when the models before it fail.
-			r.exact = false
-		}
+	if len(terminal.Data) > 0 && json.Unmarshal(terminal.Data, &data) != nil {
+		r.exact = false
+		return
+	}
+	if data.Passthrough {
+		return
+	}
+	// A connected model_name port names the model at run time, and the
+	// gateway refuses a model node naming no model.
+	if data.ProxyName == "" || slices.ContainsFunc(vm.Graph.Edges, func(e edge) bool { return e.Target == terminal.ID && e.TargetPort == modelNamePort }) {
+		r.exact = false
+		return
+	}
+	next, virtual, known := r.snapshot.named(data.ProxyName)
+	switch {
+	case !known:
+		r.exact = false
+	case virtual:
+		r.virtual(next, visited, depth+1)
 	}
 }
 
 // named resolves a model name a pipeline holds: a virtual model of the
 // organization, another model, or a name it cannot tell, such as a personal
-// model.
+// model. The gateway refuses a pipeline naming a model qualified with a team
+// (ErrTeamQualifiedReference in xolo/internal/http/handler/api/teams.go and
+// the provisioning API), and a model node recurses only into the virtual
+// models of the request's organization (resolveByName in
+// xolo/internal/pipeline/model_executor.go): a name of another organization
+// is a plain model, whose pipeline never runs.
 func (s *snapshot) named(name string) (vm virtualModel, virtual, known bool) {
 	org, local, qualified := strings.Cut(name, "/")
 	switch {

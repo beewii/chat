@@ -2,7 +2,8 @@ package components
 
 import (
 	"strconv"
-	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/a-h/templ"
 
@@ -87,11 +88,21 @@ func (c Composer) pseudonymizations() []pseudonymizationNotice {
 		notices = append(notices, pseudonymizationNotice{
 			Tone:     notice.Tone,
 			Model:    model.id,
-			Text:     model.name + " : " + strings.ToLower(notice.Label[:1]) + notice.Label[1:],
+			Text:     model.name + " : " + lowerFirst(notice.Label),
 			Selected: len(c.Models) == 0 || model.id == c.Selected,
 		})
 	}
 	return notices
+}
+
+// lowerFirst lowers the first letter of s, which a notice continues after
+// the model name.
+func lowerFirst(s string) string {
+	if s == "" {
+		return s
+	}
+	first, size := utf8.DecodeRuneInString(s)
+	return string(unicode.ToLower(first)) + s[size:]
 }
 
 type pseudonymizationNotice struct {

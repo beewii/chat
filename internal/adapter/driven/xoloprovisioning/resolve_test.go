@@ -122,19 +122,16 @@ func TestProfileIsNotExactWhenTheModelIsChosenAtRunTime(t *testing.T) {
 	dynamic := pipeline(`{"proxyName":"acme/inner"}`)
 	dynamic.Nodes = append(dynamic.Nodes, node{ID: "ref", Type: "model_ref", Data: json.RawMessage(`{"proxyName":"acme/inner"}`)})
 	dynamic.Edges = append(dynamic.Edges, edge{Source: "ref", Target: "model", TargetPort: modelNamePort})
-	fallback := graph{
-		Nodes: []node{{ID: "gen", Type: "generator"}, {ID: "fallback", Type: nodeModelFallback, Data: json.RawMessage(`{"models":["acme/gpt","acme/inner"]}`)}},
-		Edges: []edge{{Source: "gen", Target: "fallback"}},
-	}
 	s := &snapshot{slug: "acme", virtualModels: map[string]virtualModel{
-		"dynamic":  {ID: "dynamic", Name: "dynamic", Graph: dynamic},
-		"fallback": {ID: "fallback", Name: "fallback", Graph: fallback},
-		"personal": {ID: "personal", Name: "personal", Graph: pipeline(`{"proxyName":"~/mine"}`)},
-		"foreign":  {ID: "foreign", Name: "foreign", Graph: pipeline(`{"proxyName":"other/gpt"}`)},
-		"broken":   {ID: "broken", Name: "broken", Graph: graph{Nodes: []node{{ID: "gen", Type: "generator"}}}},
-		"inner":    {ID: "inner", Name: "inner", Graph: pipeline(`{"proxyName":"acme/gpt"}`, "pseudonymizer")},
+		"dynamic":    {ID: "dynamic", Name: "dynamic", Graph: dynamic},
+		"personal":   {ID: "personal", Name: "personal", Graph: pipeline(`{"proxyName":"~/mine"}`)},
+		"foreign":    {ID: "foreign", Name: "foreign", Graph: pipeline(`{"proxyName":"other/gpt"}`)},
+		"broken":     {ID: "broken", Name: "broken", Graph: graph{Nodes: []node{{ID: "gen", Type: "generator"}}}},
+		"unnamed":    {ID: "unnamed", Name: "unnamed", Graph: pipeline(`{}`)},
+		"unreadable": {ID: "unreadable", Name: "unreadable", Graph: pipeline(`{"proxyName":42}`)},
+		"inner":      {ID: "inner", Name: "inner", Graph: pipeline(`{"proxyName":"acme/gpt"}`, "pseudonymizer")},
 	}}
-	for model, exact := range map[string]bool{"dynamic": false, "fallback": false, "personal": false, "broken": false, "foreign": true} {
+	for model, exact := range map[string]bool{"dynamic": false, "personal": false, "broken": false, "unnamed": false, "unreadable": false, "foreign": true} {
 		if profile := s.profile(model); profile.Exact != exact || len(profile.Steps) != 0 {
 			t.Errorf("profile(%q) = %+v, want no step and exact %v", model, profile, exact)
 		}
@@ -155,6 +152,40 @@ func TestProfileIgnoresTheLLMMiddlewaresOfOtherTeams(t *testing.T) {
 		profile := s.profile(model)
 		if got := plugins(profile); !slices.Equal(got, []string{"compliance:pseudonymizer"}) || !profile.Exact {
 			t.Errorf("profile(%q) = %v, exact %v, want the organization middleware alone, exactly", model, got, profile.Exact)
+		}
+	}
+}
+
+func TestProfileEndsAtAModelFallback(t *testing.T) {
+	// The fallback's candidates are real models: the engine runs neither a
+	// candidate's pipeline nor, from a middleware, the rest of the chain.
+	fallback := func(models string, plugins ...string) graph {
+		g := pipeline(`{}`, plugins...)
+		g.Nodes[1] = node{ID: "model", Type: nodeModelFallback, Data: json.RawMessage(`{"models":` + models + `}`)}
+		return g
+	}
+	s := &snapshot{
+		slug: "acme",
+		middlewares: []middleware{
+			{ID: "mw-first", Name: "first", Enabled: true, Priority: 0, Targets: []target{{Kind: "virtual", ID: "routed"}}, Graph: fallback(`["acme/gpt"]`, "guard")},
+			{ID: "mw-next", Name: "next", Enabled: true, Priority: 10, Targets: []target{{Kind: "virtual", ID: "routed"}}, Graph: pipeline(passthrough, "audit")},
+		},
+		virtualModels: map[string]virtualModel{
+			"inner":   {ID: "inner", Name: "inner", Graph: pipeline(`{"proxyName":"acme/gpt"}`, domain.PluginPseudonymizer)},
+			"primary": {ID: "primary", Name: "primary", Graph: fallback(`["acme/inner","acme/gpt"]`, "outer")},
+			"backup":  {ID: "backup", Name: "backup", Graph: fallback(`["acme/gpt","acme/inner"]`)},
+			"routed":  {ID: "routed", Name: "routed", Graph: pipeline(`{"proxyName":"acme/inner"}`, "routed")},
+		},
+	}
+	tests := map[string][]string{
+		"primary": {"primary:outer"},
+		"backup":  nil,
+		"routed":  {"first:guard"},
+	}
+	for model, want := range tests {
+		profile := s.profile(model)
+		if got := plugins(profile); !slices.Equal(got, want) || !profile.Exact {
+			t.Errorf("profile(%q) = %v, exact %v, want %v exactly", model, got, profile.Exact, want)
 		}
 	}
 }

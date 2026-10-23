@@ -34,18 +34,22 @@
 // middlewares with a pipeline that apply to all models or target the virtual
 // model run first, by priority then name, the organization's (attached to no
 // team) before the team's, and the middlewares of other teams never run;
-// then the virtual model's pipeline runs, and the virtual model its first
-// model node names, at most four deep. In each pipeline, the steps are the
-// plugin nodes the engine runs before the first model or model fallback
-// node, in the engine's topological order; a plugin node without a
-// configuration has the empty object.
+// then the virtual model's pipeline runs, and the virtual model its model
+// node names, at most four deep. In each pipeline, the steps are the plugin
+// nodes the engine runs before the first model or model fallback node, in
+// the engine's topological order; a plugin node without a configuration has
+// the empty object. A model fallback ends the chain, in a middleware as in a
+// virtual model: its candidates are real models, so neither the next
+// middlewares nor any virtual model's pipeline run after it. A pipeline
+// names no model qualified with a team, which the gateway refuses, and a
+// model of another organization runs no pipeline.
 //
 // The profile is not exact (Exact false) when the gateway may apply a step
 // the snapshot cannot place: a middleware targeting LLM models wraps an LLM
 // model of unknown ID (the API does not list them) and counts as applying, a
-// model named at run time through a model_name port, a fallback model that is
-// a virtual model, a personal model, a cycle, a pipeline four virtual models
-// deep or without a model node, or a plugin node naming no plugin. Models
+// model named at run time through a model_name port, a model node whose
+// model cannot be read, a personal model, a cycle, a pipeline four virtual
+// models deep or without a model node, or a plugin node naming no plugin. Models
 // outside an organization (unqualified or personal) get an empty, inexact
 // profile without a read. The order of independent nodes follows the API's
 // order, by ID, which the gateway's stored order may not.

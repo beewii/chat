@@ -81,3 +81,11 @@ func TestOfferedModelsKeepTheSelectedAlias(t *testing.T) {
 		t.Errorf("offered with a selected alias = %v", got)
 	}
 }
+
+func TestLowerFirstKeepsTheFirstRuneWhole(t *testing.T) {
+	for in, want := range map[string]string{"Sans pseudonymisation": "sans pseudonymisation", "État inconnu": "état inconnu", "": ""} {
+		if got := lowerFirst(in); got != want {
+			t.Errorf("lowerFirst(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

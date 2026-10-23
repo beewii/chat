@@ -384,11 +384,12 @@ is `CHAT_XOLO_PROVISIONING_TENANT`.
 
 The chat resolves the chain as Xolo does: the organization's middlewares, then
 those of the model's team, each by priority then name, then the virtual
-model's pipeline and the virtual model it names. Xolo's provisioning API does
+model's pipeline and the virtual model it names; a model fallback ends the
+chain, since Xolo tries real models from it. Xolo's provisioning API does
 not list the LLM models, so a middleware targeting LLM models may or may not
 wrap an LLM model: the chat counts it and says that the pseudonymization is
-only possible. Personal models, models named at run time, fallback virtual
-models and cycles are not resolved either.
+only possible. Personal models, models named at run time and cycles are not
+resolved either.
 
 ## Branding
 
