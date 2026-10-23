@@ -11,6 +11,10 @@
 // and the error code of the API's envelope, never a body or a credential.
 // Every failure is domain.ErrProfileUnavailable.
 //
+// The API is that of the one Xolo instance serving the chat's requests: in
+// delegated mode, every tenant's binding reaches it through the tenant's own
+// host, which the configuration cannot check.
+//
 // A model ID is "<org>/<name>" or "<org>/<team>/<name>", as GET /models lists
 // it. The tenant is the chat's own tenant ID in delegated mode, since the
 // control plane provisions the chat and the gateway under the same IDs, or

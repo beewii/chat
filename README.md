@@ -359,9 +359,11 @@ With `CHAT_XOLO_PROVISIONING_URL` set, the chat reads what Xolo applies to the
 requests of each model it lists: the plugin steps of the middlewares wrapping
 the model and of its virtual model pipeline, in the order they run, with their
 configuration (never their secrets). The composer of a new conversation then
-says whether the gateway pseudonymizes the messages of the selected model, and
-the model list says it for each model; an open conversation says it for its
-model. The first consumer of these profiles is the pseudonymization preview;
+says whether the gateway is configured to pseudonymize the messages of the
+selected model, and the model list says it for each model; an open
+conversation says it for its model. The notice describes the configuration,
+never a guarantee: when its pseudonymizer fails, Xolo passes the message
+through as typed. The first consumer of these profiles is the pseudonymization preview;
 another consumer reads the steps of its own plugin the same way.
 
 The chat reads Xolo's provisioning API (its own listener, mutual TLS 1.3 only)
@@ -382,7 +384,11 @@ A configuration no read confirmed for twice `CHAT_XOLO_PROFILE_TTL` never
 states that the gateway pseudonymizes: the notice then says it only may.
 In `delegated` mode the gateway tenant has the chat tenant's ID, as the
 control plane provisions both; in `api_token` mode it is the tenant whose slug
-is `CHAT_XOLO_PROVISIONING_TENANT`.
+is `CHAT_XOLO_PROVISIONING_TENANT`. The provisioning API must belong to the
+Xolo instance that serves the chat's requests: the one `CHAT_XOLO_BASE_URL`
+names, or in `delegated` mode the one every `CHAT_XOLO_SERVICE` binding
+reaches, each tenant through its own host. A binding to another Xolo instance
+would show the configuration of the wrong gateway.
 
 The chat resolves the chain as Xolo does: the organization's middlewares, then
 those of the model's team, each by priority then name, then the virtual

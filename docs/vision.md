@@ -42,9 +42,9 @@ and reaches one Xolo with a static token.
   never stored.
 - Model profiles: the chat reads what the gateway applies to the selected
   model, the plugins of its middlewares and of its pipeline with their
-  configuration, and tells the member whether their messages are
-  pseudonymized. Features that depend on a gateway plugin build on these
-  profiles.
+  configuration, and tells the member whether the gateway is configured to
+  pseudonymize their messages. Features that depend on a gateway plugin build
+  on these profiles.
 - Pseudonymization preview: before sending, the chat shows which values Xolo
   would replace, with the rules the gateway applies to the model, side by
   side, and holds the message until the member confirms, edits or withdraws

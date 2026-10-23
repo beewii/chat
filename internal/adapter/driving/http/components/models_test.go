@@ -89,3 +89,25 @@ func TestLowerFirstKeepsTheFirstRuneWhole(t *testing.T) {
 		}
 	}
 }
+
+func TestPseudonymizationNoticesTellModelsOfTheSameNameApart(t *testing.T) {
+	models := []chatdomain.Model{{ID: "acme/default", Name: "default"}, {ID: "acme/team/default", Name: "default", Alias: true}, {ID: "acme/small", Name: "Small"}}
+	pseudonymizing := chatdomain.ModelProfile{Steps: []chatdomain.PluginStep{{Plugin: chatdomain.PluginPseudonymizer}}, Exact: true}
+	composer := Composer{
+		Models:   OfferedModels(models, "acme/team/default"),
+		Selected: "acme/team/default",
+		Profiles: map[string]chatdomain.ModelProfile{"acme/default": {Exact: true}, "acme/team/default": pseudonymizing, "acme/small": {Exact: true}},
+	}
+	var texts []string
+	for _, notice := range composer.pseudonymizations() {
+		texts = append(texts, notice.Text)
+	}
+	want := []string{
+		"acme/default : sans pseudonymisation",
+		"acme/team/default : pseudonymisation configurée par la passerelle",
+		"Small : sans pseudonymisation",
+	}
+	if !slices.Equal(texts, want) {
+		t.Errorf("notices = %q, want %q", texts, want)
+	}
+}

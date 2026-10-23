@@ -44,7 +44,9 @@
 // MaxMessageBytes is 1024 to 65536, MaxAttachmentBytes 64 KiB to 50 MiB and
 // MaxDocumentTextBytes 4 KiB to 1 MiB, the bound of the stored text.
 // XoloProvisioningURL, empty by default, reads what the gateway applies to
-// each model from Xolo's provisioning API (ModelProfilesEnabled): it requires
+// each model from Xolo's provisioning API (ModelProfilesEnabled), which must
+// belong to the one Xolo instance the base URL or every tenant's binding
+// reaches: it requires
 // an enabled chat, an absolute https URL without credentials, query or
 // fragment, and the client certificate, key and CA files, which are refused
 // without it. XoloProvisioningTenant, default "default", is the slug of the

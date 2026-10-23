@@ -123,8 +123,8 @@ const (
 	PseudonymizationNone
 )
 
-// ModelPseudonymization says whether the gateway pseudonymizes the messages
-// sent to a model.
+// ModelPseudonymization says whether the gateway is configured to
+// pseudonymize the messages sent to a model.
 type ModelPseudonymization struct {
 	Tone          PseudonymizationTone
 	Label, Detail string
@@ -140,7 +140,9 @@ func Pseudonymization(profiles map[string]chatdomain.ModelProfile, model string)
 	steps := len(profile.StepsOf(chatdomain.PluginPseudonymizer)) > 0
 	switch {
 	case read && steps && profile.Exact:
-		return ModelPseudonymization{PseudonymizationActive, "Pseudonymisation par la passerelle", "Les valeurs personnelles détectées sont remplacées avant d'être transmises au modèle."}, true
+		// The gateway passes a message through as typed when its pseudonymizer
+		// fails: the chat only knows the configuration.
+		return ModelPseudonymization{PseudonymizationActive, "Pseudonymisation configurée par la passerelle", "La passerelle est configurée pour remplacer les valeurs personnelles qu'elle détecte avant de les transmettre au modèle. Si ce traitement échoue, elle transmet le message tel quel."}, true
 	case read && steps:
 		return ModelPseudonymization{PseudonymizationPossible, "Pseudonymisation possible", "Une règle de la passerelle peut pseudonymiser vos messages pour ce modèle, sans que cela ait pu être vérifié."}, true
 	case read && profile.Exact:

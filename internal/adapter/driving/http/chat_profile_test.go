@@ -29,11 +29,11 @@ func TestNewChatTellsWhetherTheGatewayPseudonymizesEachModel(t *testing.T) {
 	for _, body := range []string{full, fragment} {
 		assertContains(t, body,
 			`id="composer-pseudonymization" aria-live="polite"`,
-			`<p data-model-pseudonymization="acme/large" class=`, "Large : pseudonymisation par la passerelle",
+			`<p data-model-pseudonymization="acme/large" class=`, "Large : pseudonymisation configurée par la passerelle",
 			`<p data-model-pseudonymization="acme/small" hidden class=`, "Small : configuration de pseudonymisation indisponible",
-			"Pseudonymisation par la passerelle", "Configuration de pseudonymisation indisponible",
+			"Pseudonymisation configurée par la passerelle", "Configuration de pseudonymisation indisponible",
 			"<dt class=\"text-muted-foreground\">Pseudonymisation</dt>",
-			"Les valeurs personnelles détectées sont remplacées avant d&#39;être transmises au modèle.",
+			"La passerelle est configurée pour remplacer les valeurs personnelles qu&#39;elle détecte avant de les transmettre au modèle. Si ce traitement échoue, elle transmet le message tel quel.",
 			"La configuration de la passerelle pour ce modèle n&#39;a pas pu être lue entièrement.",
 		)
 	}
@@ -48,7 +48,7 @@ func TestConversationTellsWhetherTheGatewayPseudonymizesItsModel(t *testing.T) {
 		label      string
 		unexpected string
 	}{
-		"none":     {chatdomain.ModelProfile{Exact: true}, "Small : sans pseudonymisation", "pseudonymisation par la passerelle"},
+		"none":     {chatdomain.ModelProfile{Exact: true}, "Small : sans pseudonymisation", "pseudonymisation configurée par la passerelle"},
 		"possible": {chatdomain.ModelProfile{Steps: pseudonymizing.Steps}, "Small : pseudonymisation possible", "sans pseudonymisation"},
 		"unknown":  {chatdomain.ModelProfile{}, "Small : configuration de pseudonymisation indisponible", "sans pseudonymisation"},
 	} {

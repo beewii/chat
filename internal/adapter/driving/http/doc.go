@@ -74,14 +74,17 @@
 // htmx.
 //
 // When the chat reads the models' profiles, the composer says whether the
-// gateway pseudonymizes the messages of the model they go to: by the
-// gateway, possibly (a rule may apply, unconfirmed), not at all, or unknown
-// when the configuration could not be read entirely. A new conversation
-// renders the notice of every offered model, only the selected one visible,
-// and chat.js follows the model select; the model list shows each model's
-// notice with its explanation. Each composer notice names its model, so
-// without JavaScript, where the notice of the model selected when the page
-// rendered stays, it never describes another. No route is added.
+// gateway is configured to pseudonymize the messages of the model they go
+// to: configured, possibly (a rule may apply, unconfirmed), not at all, or
+// unknown when the configuration could not be read entirely. It never
+// promises the result: the gateway passes a message through as typed when
+// its pseudonymizer fails. A new conversation renders the notice of every
+// offered model, only the selected one visible, and chat.js follows the
+// model select; the model list shows each model's notice with its
+// explanation. Each composer notice names its model, by its ID when another
+// offered model has the same name, so without JavaScript, where the notice
+// of the model selected when the page rendered stays, it never describes
+// another. No route is added.
 //
 // Every chat call carries the session's Identity.GatewayToken, empty outside
 // delegated mode. With Options.GatewayDelegated, a tenant without an active
