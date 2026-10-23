@@ -54,10 +54,12 @@ type Client struct {
 
 type entryKey struct{ tenant, organization string }
 
-// entry holds the last snapshot of an organization, or the failure of its
-// last read when it has none. loading is closed when the running read ends.
+// entry holds the last snapshot of an organization, read at readAt, or the
+// failure of its last read when it has none. loading is closed when the
+// running read ends.
 type entry struct {
 	snapshot *snapshot
+	readAt   time.Time
 	err      error
 	expires  time.Time
 	loading  chan struct{}
@@ -80,26 +82,37 @@ func (c *Client) ModelProfile(ctx context.Context, tenantID, model string) (doma
 	if c.tenantSlug != "" {
 		tenantID = ""
 	}
-	s, err := c.snapshot(ctx, entryKey{tenant: tenantID, organization: org})
+	s, readAt, err := c.snapshot(ctx, entryKey{tenant: tenantID, organization: org})
 	if err != nil {
 		return domain.ModelProfile{}, err
 	}
-	return s.profile(rest), nil
+	profile := s.profile(rest)
+	// A snapshot no read confirmed for twice its time to live, while the API
+	// fails or after a long idle time, only hints at what the gateway does.
+	if c.now().Sub(readAt) > 2*c.ttl {
+		profile.Exact = false
+	}
+	return profile, nil
 }
 
-// snapshot returns the configuration of an organization, read again once its
-// time to live passed. A read runs on its own, detached from the request that
-// starts it and bounded by readTimeout, so a caller who stops waiting never
-// cuts it short and its result serves the next requests. While it runs, the
-// previous snapshot serves at once; without one, the caller waits for it as
-// long as its context allows. A failed read keeps the previous snapshot, or
-// its failure when there is none, and is retried after retryDelay.
-func (c *Client) snapshot(ctx context.Context, key entryKey) (*snapshot, error) {
+// snapshot returns the configuration of an organization and when it was
+// read, read again once its time to live passed. A read runs on its own,
+// detached from the request that starts it and bounded by readTimeout, so a
+// caller who stops waiting never cuts it short and its result serves the
+// next requests. While it runs, the previous snapshot serves at once;
+// without one, the caller waits for it as long as its context allows. A
+// failed read keeps the previous snapshot, or its failure when there is
+// none, and is retried after retryDelay.
+func (c *Client) snapshot(ctx context.Context, key entryKey) (*snapshot, time.Time, error) {
 	c.mu.Lock()
-	e := c.entry(key)
+	e, ok := c.entry(key)
+	if !ok {
+		c.mu.Unlock()
+		return nil, time.Time{}, errCacheFull
+	}
 	if c.now().Before(e.expires) || (e.loading != nil && e.snapshot != nil) {
 		defer c.mu.Unlock()
-		return e.snapshot, e.err
+		return e.snapshot, e.readAt, e.err
 	}
 	loading := e.loading
 	if loading == nil {
@@ -109,25 +122,27 @@ func (c *Client) snapshot(ctx context.Context, key entryKey) (*snapshot, error) 
 		go c.load(context.WithoutCancel(ctx), key, e)
 		if e.snapshot != nil {
 			defer c.mu.Unlock()
-			return e.snapshot, nil
+			return e.snapshot, e.readAt, nil
 		}
 	}
 	c.mu.Unlock()
 	select {
 	case <-loading:
 	case <-ctx.Done():
-		return nil, fmt.Errorf("%w: %w", domain.ErrProfileUnavailable, ctx.Err())
+		return nil, time.Time{}, fmt.Errorf("%w: %w", domain.ErrProfileUnavailable, ctx.Err())
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return e.snapshot, e.err
+	return e.snapshot, e.readAt, e.err
 }
 
+var errCacheFull = fmt.Errorf("%w: every cached organization is being read", domain.ErrProfileUnavailable)
+
 // entry returns the entry of key, adding it. A full cache is emptied first,
-// except for the entries being read.
-func (c *Client) entry(key entryKey) *entry {
+// except for the entries being read; ok is false when they fill it.
+func (c *Client) entry(key entryKey) (e *entry, ok bool) {
 	if e := c.entries[key]; e != nil {
-		return e
+		return e, true
 	}
 	if len(c.entries) >= maxEntries {
 		for k, old := range c.entries {
@@ -135,10 +150,13 @@ func (c *Client) entry(key entryKey) *entry {
 				delete(c.entries, k)
 			}
 		}
+		if len(c.entries) >= maxEntries {
+			return nil, false
+		}
 	}
-	e := &entry{}
+	e = &entry{}
 	c.entries[key] = e
-	return e
+	return e, true
 }
 
 // load reads the organization of key into e, then wakes the callers awaiting
@@ -153,7 +171,7 @@ func (c *Client) load(ctx context.Context, key entryKey, e *entry) {
 	defer c.mu.Unlock()
 	switch {
 	case err == nil:
-		e.snapshot, e.err, e.expires = s, nil, c.now().Add(c.ttl)
+		e.snapshot, e.readAt, e.err, e.expires = s, c.now(), nil, c.now().Add(c.ttl)
 	case e.snapshot != nil:
 		e.expires = c.now().Add(min(retryDelay, c.ttl))
 	default:
@@ -285,8 +303,17 @@ func (c *Client) tenant(ctx context.Context, tenantID string) (string, error) {
 
 var errMalformed = fmt.Errorf("%w: malformed configuration", domain.ErrProfileUnavailable)
 
-// list reads every page of a collection of the common contract.
+// list reads every page of a collection of the common contract; its errors
+// name the collection.
 func (c *Client) list(ctx context.Context, path string, visit func(item) error) error {
+	if err := c.pages(ctx, path, visit); err != nil {
+		// The collection's name, such as middlewares, carries no identifier.
+		return fmt.Errorf("read %s: %w", path[strings.LastIndex(path, "/")+1:], err)
+	}
+	return nil
+}
+
+func (c *Client) pages(ctx context.Context, path string, visit func(item) error) error {
 	cursor := ""
 	for range maxPages {
 		query := url.Values{"limit": {strconv.Itoa(pageLimit)}}

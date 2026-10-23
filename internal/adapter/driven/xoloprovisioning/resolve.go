@@ -252,6 +252,11 @@ func (r *resolution) walk(g graph, origin domain.StepOrigin, source string) (nod
 		current := byID[queue[pick]]
 		queue = slices.Delete(queue, pick, pick+1)
 		if terminal(current.Type) {
+			// Among model nodes ready at once, the engine takes the first in
+			// its stored order, which the API does not give.
+			if slices.ContainsFunc(queue, func(id string) bool { return terminal(byID[id].Type) }) {
+				r.exact = false
+			}
 			return current, true
 		}
 		if current.Type == nodePlugin {

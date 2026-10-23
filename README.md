@@ -378,6 +378,8 @@ most for the profiles of its models; a read it stops waiting for goes on in
 the background for the next pages. While a read is running, the previous
 configuration serves; a failed read keeps it and is retried after ten
 seconds, and a model whose configuration was never read is shown as unknown.
+A configuration no read confirmed for twice `CHAT_XOLO_PROFILE_TTL` never
+states that the gateway pseudonymizes: the notice then says it only may.
 In `delegated` mode the gateway tenant has the chat tenant's ID, as the
 control plane provisions both; in `api_token` mode it is the tenant whose slug
 is `CHAT_XOLO_PROVISIONING_TENANT`.

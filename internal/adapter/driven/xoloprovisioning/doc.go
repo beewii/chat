@@ -19,7 +19,8 @@
 // segment (GET /v1/xolo/tenants/{tid}/organizations?slug=), then one
 // snapshot reads its teams, team settings, middlewares and virtual models,
 // every page of each, within fifteen seconds. Snapshots are kept per tenant
-// and organization for the configured time to live, at most 1024 of them. A
+// and organization for the configured time to live, at most 1024 of them; a
+// new organization is refused while 1024 others are being read. A
 // read runs in a goroutine of its own, detached from the request that
 // started it, and one at a time per organization: a caller waits for it only
 // while it has no snapshot, and only as long as its own context allows, so a
@@ -48,8 +49,12 @@
 // the snapshot cannot place: a middleware targeting LLM models wraps an LLM
 // model of unknown ID (the API does not list them) and counts as applying, a
 // model named at run time through a model_name port, a model node whose
-// model cannot be read, a personal model, a cycle, a pipeline four virtual
-// models deep or without a model node, or a plugin node naming no plugin. Models
+// model cannot be read, several model nodes ready at once (the engine takes
+// the first in its stored order, which the API does not give), a personal
+// model, a cycle, a pipeline four virtual models deep or without a model
+// node, or a plugin node naming no plugin. A snapshot no read confirmed for
+// twice the time to live, because reads fail or nothing asked for it, still
+// gives its steps, never an exact profile. Models
 // outside an organization (unqualified or personal) get an empty, inexact
 // profile without a read. The order of independent nodes follows the API's
 // order, by ID, which the gateway's stored order may not.

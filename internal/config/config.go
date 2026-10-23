@@ -126,8 +126,9 @@ type Config struct {
 	// XoloProvisioningURL, when set, reads what the gateway applies to each
 	// model from Xolo's provisioning API, over mutual TLS with the client
 	// certificate, key and CA files. XoloProvisioningTenant is the slug of
-	// the gateway tenant read with the static token; delegated mode reads the
-	// tenant of the same ID. XoloProfileTTL is how long a read is used.
+	// the gateway tenant read in api_token mode; delegated mode reads the
+	// tenant of the chat tenant's ID. XoloProfileTTL is how long a read is
+	// used.
 	XoloProvisioningURL      string        `env:"XOLO_PROVISIONING_URL" envDefault:""`
 	XoloProvisioningCertFile string        `env:"XOLO_PROVISIONING_CERT_FILE" envDefault:""`
 	XoloProvisioningKeyFile  string        `env:"XOLO_PROVISIONING_KEY_FILE" envDefault:""`

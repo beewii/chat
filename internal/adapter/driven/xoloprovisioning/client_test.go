@@ -3,6 +3,7 @@ package xoloprovisioning
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -274,5 +275,71 @@ func TestModelProfileStopsWaitingWithItsCaller(t *testing.T) {
 	reads := g.count()
 	if profile, err := client.ModelProfile(context.Background(), tenantID, "acme/gpt"); err != nil || len(profile.Steps) != 1 || g.count() != reads {
 		t.Errorf("after the detached read: %+v, %v, %d requests after %d, want its snapshot without a new read", profile, err, g.count(), reads)
+	}
+}
+
+func TestModelProfileStopsClaimingAfterTwiceTheTimeToLive(t *testing.T) {
+	client, g, now := newClient(t, "")
+	ctx := context.Background()
+	if profile, err := client.ModelProfile(ctx, tenantID, "acme/gpt"); err != nil || !profile.Exact {
+		t.Fatalf("first profile = %+v, %v, want an exact one", profile, err)
+	}
+	g.mu.Lock()
+	g.fail = true
+	g.mu.Unlock()
+
+	*now = now.Add(2 * time.Minute)
+	if profile, err := client.ModelProfile(ctx, tenantID, "acme/gpt"); err != nil || !profile.Exact {
+		t.Errorf("profile at twice the time to live = %+v, %v, want the snapshot, exact", profile, err)
+	}
+	client.loads.Wait()
+	*now = now.Add(time.Second)
+	profile, err := client.ModelProfile(ctx, tenantID, "acme/gpt")
+	if err != nil || profile.Exact || len(profile.StepsOf(domain.PluginPseudonymizer)) != 1 {
+		t.Errorf("profile past twice the time to live after failed reads = %+v, %v, want its steps, not exact", profile, err)
+	}
+
+	g.mu.Lock()
+	g.fail = false
+	g.mu.Unlock()
+	*now = now.Add(retryDelay)
+	if profile, err := client.ModelProfile(ctx, tenantID, "acme/gpt"); err != nil || profile.Exact {
+		t.Errorf("profile while it is read again = %+v, %v, want the old snapshot, not exact", profile, err)
+	}
+	client.loads.Wait()
+	if profile, err := client.ModelProfile(ctx, tenantID, "acme/gpt"); err != nil || !profile.Exact {
+		t.Errorf("profile after a successful read = %+v, %v, want an exact one", profile, err)
+	}
+}
+
+func TestModelProfileRefusesAnOrganizationWhenTheCacheIsFullOfReads(t *testing.T) {
+	client, g, _ := newClient(t, "")
+	for i := range maxEntries {
+		client.entries[entryKey{tenant: tenantID, organization: fmt.Sprint("org-", i)}] = &entry{loading: make(chan struct{})}
+	}
+	if _, err := client.ModelProfile(context.Background(), tenantID, "acme/gpt"); !errors.Is(err, errCacheFull) || len(client.entries) != maxEntries || g.count() != 0 {
+		t.Fatalf("full cache: error %v, %d entries, %d requests, want a refusal without a read", err, len(client.entries), g.count())
+	}
+	client.entries[entryKey{tenant: tenantID, organization: "org-0"}].loading = nil
+	if _, err := client.ModelProfile(context.Background(), tenantID, "acme/gpt"); err != nil {
+		t.Fatalf("ModelProfile() once an entry is free: %v", err)
+	}
+	if len(client.entries) > maxEntries {
+		t.Errorf("%d entries, want at most %d", len(client.entries), maxEntries)
+	}
+}
+
+func TestModelProfileNamesTheMalformedCollection(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/organizations") {
+			_, _ = w.Write([]byte(`{"items":[{"id":"` + orgID + `"}]}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"items":[{"key":{},"representation":{}}],"next_cursor":null}`))
+	}))
+	defer server.Close()
+	_, err := New(server.URL, server.Client(), time.Minute, "").ModelProfile(context.Background(), tenantID, "acme/gpt")
+	if !errors.Is(err, domain.ErrProfileUnavailable) || !strings.Contains(err.Error(), "read teams: ") || strings.Contains(err.Error(), orgID) {
+		t.Errorf("malformed teams error = %v, want ErrProfileUnavailable naming the collection without identifiers", err)
 	}
 }

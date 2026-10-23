@@ -189,3 +189,21 @@ func TestProfileEndsAtAModelFallback(t *testing.T) {
 		}
 	}
 }
+
+func TestProfileIsNotExactWhenSeveralModelNodesAreReady(t *testing.T) {
+	// The engine takes the first ready model node in its stored order, which
+	// the API sorts by ID instead.
+	g := pipeline(`{"proxyName":"acme/inner"}`)
+	g.Nodes = append(g.Nodes, node{ID: "other", Type: nodeModel, Data: json.RawMessage(`{"proxyName":"acme/gpt"}`)})
+	g.Edges = append(g.Edges, edge{Source: "gen", Target: "other"})
+	s := &snapshot{slug: "acme", virtualModels: map[string]virtualModel{
+		"router": {ID: "router", Name: "router", Graph: g},
+		"inner":  {ID: "inner", Name: "inner", Graph: pipeline(`{"proxyName":"acme/gpt"}`, domain.PluginPseudonymizer)},
+	}}
+	if profile := s.profile("router"); profile.Exact {
+		t.Errorf("profile(router) = %+v, want it not exact", profile)
+	}
+	if profile := s.profile("inner"); !profile.Exact {
+		t.Errorf("profile(inner) = %+v, want an exact one", profile)
+	}
+}
