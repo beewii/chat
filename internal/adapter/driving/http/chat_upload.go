@@ -1,12 +1,12 @@
 package httpadapter
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"mime"
 	"net/http"
-	"strconv"
 	"time"
 
 	appcomponents "github.com/beewii/chat/internal/adapter/driving/http/components"
@@ -161,36 +161,35 @@ func uploadError(refused, err error) error {
 
 // composerRefusal explains why the composer was refused, with its status;
 // ok is false for a failure that is no refusal.
-func (h *handler) composerRefusal(err error) (status int, message string, ok bool) {
+func (h *handler) composerRefusal(ctx context.Context, err error) (status int, message string, ok bool) {
 	var validation *chatdomain.ValidationError
 	var document *chatdomain.DocumentError
 	switch {
 	case errors.Is(err, errAttachmentsTooLarge):
-		return http.StatusRequestEntityTooLarge, "Les documents joints dépassent " + appcomponents.FileSize(h.maxAttachmentBytes) + " au total. Retirez-en, puis réessayez.", true
+		return http.StatusRequestEntityTooLarge, t(ctx, "upload.too_large", appcomponents.FileSize(ctx, h.maxAttachmentBytes)), true
 	case errors.Is(err, chatdomain.ErrTooManyDocuments):
-		return http.StatusUnprocessableEntity, "Vous pouvez joindre " + strconv.Itoa(chatdomain.MaxDocuments) + " documents au plus. Retirez-en, puis réessayez.", true
+		return http.StatusUnprocessableEntity, t(ctx, "upload.too_many", chatdomain.MaxDocuments), true
 	case errors.As(err, &validation):
-		return http.StatusUnprocessableEntity, messageError(validation), true
+		return http.StatusUnprocessableEntity, messageError(ctx, validation), true
 	case errors.As(err, &document):
-		return http.StatusUnprocessableEntity, documentError(document), true
+		return http.StatusUnprocessableEntity, documentError(ctx, document), true
 	case errors.Is(err, chatdomain.ErrTooManyReplies):
-		return http.StatusTooManyRequests, tooManyReplies, true
+		return http.StatusTooManyRequests, t(ctx, tooManyReplies), true
 	}
 	return 0, "", false
 }
 
-func documentError(err *chatdomain.DocumentError) string {
-	name := "« " + err.Name + " »"
+func documentError(ctx context.Context, err *chatdomain.DocumentError) string {
 	switch {
 	case errors.Is(err, chatdomain.ErrUnsupportedDocument):
-		return "Le document " + name + " n'est pas pris en charge : joignez un fichier texte, Markdown, CSV, Word, OpenDocument ou PDF."
+		return t(ctx, "upload.unsupported", err.Name)
 	case errors.Is(err, chatdomain.ErrScannedDocument):
-		return "Le document " + name + " est un document numérisé : la reconnaissance de caractères n'est pas disponible."
+		return t(ctx, "upload.scanned", err.Name)
 	case errors.Is(err, chatdomain.ErrEmptyDocument):
-		return "Le document " + name + " est vide."
+		return t(ctx, "upload.empty", err.Name)
 	case errors.Is(err, chatdomain.ErrDocumentTooLarge):
-		return "Le texte du document " + name + " est trop long. Raccourcissez-le ou découpez-le, puis réessayez."
+		return t(ctx, "upload.too_long", err.Name)
 	default:
-		return "Le document " + name + " n'a pas pu être lu : il est peut-être endommagé, protégé par un mot de passe ou enregistré dans un autre encodage que UTF-8."
+		return t(ctx, "upload.unreadable", err.Name)
 	}
 }

@@ -1,6 +1,8 @@
 package components
 
 import (
+	"context"
+	"strconv"
 	"time"
 
 	chatdomain "github.com/beewii/chat/internal/core/chat/domain"
@@ -17,12 +19,12 @@ type ConversationGroup struct {
 // GroupConversations splits conversations, most recent first, into today,
 // the previous seven days and older ones, by calendar day in now's location.
 // Empty groups are left out.
-func GroupConversations(conversations []chatdomain.Conversation, now time.Time, href func(id string) string) []ConversationGroup {
+func GroupConversations(ctx context.Context, conversations []chatdomain.Conversation, now time.Time, href func(id string) string) []ConversationGroup {
 	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
 	groups := []ConversationGroup{
-		{Key: "today", Label: "Aujourd'hui"},
-		{Key: "week", Label: "7 derniers jours"},
-		{Key: "older", Label: "Plus anciennes"},
+		{Key: "today", Label: t(ctx, "history.group.today")},
+		{Key: "week", Label: t(ctx, "history.group.week")},
+		{Key: "older", Label: t(ctx, "history.group.older")},
 	}
 	for _, conversation := range conversations {
 		group := &groups[2]
@@ -43,22 +45,45 @@ func GroupConversations(conversations []chatdomain.Conversation, now time.Time, 
 	return kept
 }
 
+// weekdayKeys and monthKeys are the message keys of the day and month names,
+// indexed by time.Weekday and by time.Month minus one.
 var (
-	frenchWeekdays = [...]string{"Dimanche", "Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi"}
-	frenchMonths   = [...]string{"janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"}
+	weekdayKeys = [...]string{"history.weekday.sunday", "history.weekday.monday", "history.weekday.tuesday", "history.weekday.wednesday",
+		"history.weekday.thursday", "history.weekday.friday", "history.weekday.saturday"}
+	monthKeys = [...]string{"history.month.january", "history.month.february", "history.month.march", "history.month.april",
+		"history.month.may", "history.month.june", "history.month.july", "history.month.august", "history.month.september",
+		"history.month.october", "history.month.november", "history.month.december"}
 )
+
+// monthName names the month of at in the request language.
+func monthName(ctx context.Context, at time.Time) string {
+	return t(ctx, monthKeys[at.Month()-1])
+}
+
+// localDate names a day such as "1er novembre" in French, with the year when
+// it is not the current one.
+func localDate(ctx context.Context, at, now time.Time) string {
+	day := strconv.Itoa(at.Day())
+	if at.Day() == 1 {
+		day = t(ctx, "history.date.first_day")
+	}
+	if at.Year() != now.Year() {
+		return t(ctx, "history.date.with_year", day, monthName(ctx, at), strconv.Itoa(at.Year()))
+	}
+	return t(ctx, "history.date", day, monthName(ctx, at))
+}
 
 // ConversationDate tells when a conversation was last active, in now's
 // location: the time today, the weekday within the previous six days, then
 // the date, with its year when it is not now's.
-func ConversationDate(at, now time.Time) string {
+func ConversationDate(ctx context.Context, at, now time.Time) string {
 	at = at.In(now.Location())
 	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
 	switch {
 	case !at.Before(today):
-		return "Aujourd'hui, " + at.Format("15:04")
+		return t(ctx, "history.today_at", at.Format("15:04"))
 	case !at.Before(today.AddDate(0, 0, -6)):
-		return frenchWeekdays[at.Weekday()] + ", " + at.Format("15:04")
+		return t(ctx, "history.weekday_at", t(ctx, weekdayKeys[at.Weekday()]), at.Format("15:04"))
 	}
-	return frenchDate(at, now)
+	return localDate(ctx, at, now)
 }

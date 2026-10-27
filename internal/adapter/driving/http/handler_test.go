@@ -239,11 +239,11 @@ func newTestHandler(auth *fakeAuth, tenancy *fakeTenancy, development bool) http
 	return newTestHandlerWithConsole(auth, tenancy, development, true)
 }
 func newTestHandlerWithConsole(auth *fakeAuth, tenancy *fakeTenancy, development, consoleWrites bool) http.Handler {
-	return NewHandler(Options{Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Readiness: fakeReadiness{}, Auth: auth, Tenancy: tenancy, BaseURL: "http://app.localhost:8080", SessionTTL: time.Hour, AuthRequestTTL: 10 * time.Minute, AuthHandoffTTL: time.Minute, AuthRateLimitPerClient: 30, AuthRateLimitGlobal: 100, TenantConsoleWrites: consoleWrites, Development: development})
+	return NewHandler(Options{DefaultLocale: "fr", Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Readiness: fakeReadiness{}, Auth: auth, Tenancy: tenancy, BaseURL: "http://app.localhost:8080", SessionTTL: time.Hour, AuthRequestTTL: 10 * time.Minute, AuthHandoffTTL: time.Minute, AuthRateLimitPerClient: 30, AuthRateLimitGlobal: 100, TenantConsoleWrites: consoleWrites, Development: development})
 }
 
 func newStandaloneTestHandler(auth *fakeAuth, tenancy *fakeTenancy, platform platformManager) http.Handler {
-	return NewHandler(Options{
+	return NewHandler(Options{DefaultLocale: "fr",
 		Logger:                 slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Readiness:              fakeReadiness{},
 		Auth:                   auth,
@@ -557,7 +557,7 @@ func TestSharedOriginContinuationHandlesInternalFailureWithoutCookie(t *testing.
 
 func TestSharedOriginContinuationIsRateLimitedAndOldPOSTIsRejected(t *testing.T) {
 	auth, tenancy := defaultFakes()
-	handler := NewHandler(Options{
+	handler := NewHandler(Options{DefaultLocale: "fr",
 		Logger:                 slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Readiness:              fakeReadiness{},
 		Auth:                   auth,
@@ -653,7 +653,10 @@ func TestOrganizationLandingBehaviorAndIndistinguishableNotFound(t *testing.T) {
 	missing := request(t, handler, http.MethodGet, "http://demo.localhost/o/missing/", nil, session)
 	tenancy.resolveErr = tenantdomain.ErrNotFound
 	inaccessible := request(t, handler, http.MethodGet, "http://demo.localhost/o/main/", nil, session)
-	if missing.Code != http.StatusNotFound || missing.Body.String() != inaccessible.Body.String() {
+	// The language switch returns to the requested path, which the client
+	// already knows; the rest of the page must not differ.
+	missingBody := strings.ReplaceAll(missing.Body.String(), `value="/o/missing/"`, `value="/o/main/"`)
+	if missing.Code != http.StatusNotFound || missingBody != inaccessible.Body.String() {
 		t.Fatal("missing and inaccessible responses differ")
 	}
 }
@@ -760,7 +763,7 @@ func TestCrossOriginPOSTIsRejected(t *testing.T) {
 
 func TestContentSecurityPolicyAllowsAuthenticationRedirectOrigins(t *testing.T) {
 	auth, tenancy := defaultFakes()
-	handler := NewHandler(Options{
+	handler := NewHandler(Options{DefaultLocale: "fr",
 		Logger:                 slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Readiness:              fakeReadiness{},
 		Auth:                   auth,

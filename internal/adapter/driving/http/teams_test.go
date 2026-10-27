@@ -61,7 +61,7 @@ func (f *fakeTeams) RemoveTeamMembership(_ context.Context, _ tenantdomain.Actor
 }
 
 func newTeamTestHandler(auth *fakeAuth, tenancy *fakeTenancy, teams *fakeTeams, ownership map[string]string) http.Handler {
-	return NewHandler(Options{Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Readiness: fakeReadiness{}, Auth: auth, Tenancy: tenancy, Teams: teams, Ownership: ownership, BaseURL: "http://app.localhost:8080", SessionTTL: time.Hour, AuthRequestTTL: 10 * time.Minute, AuthHandoffTTL: time.Minute, AuthRateLimitPerClient: 30, AuthRateLimitGlobal: 100, TenantConsoleWrites: true, Development: true})
+	return NewHandler(Options{DefaultLocale: "fr", Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Readiness: fakeReadiness{}, Auth: auth, Tenancy: tenancy, Teams: teams, Ownership: ownership, BaseURL: "http://app.localhost:8080", SessionTTL: time.Hour, AuthRequestTTL: 10 * time.Minute, AuthHandoffTTL: time.Minute, AuthRateLimitPerClient: 30, AuthRateLimitGlobal: 100, TenantConsoleWrites: true, Development: true})
 }
 
 func formRequest(t *testing.T, handler http.Handler, path, body string) *httptest.ResponseRecorder {
@@ -93,7 +93,7 @@ func TestTeamPagesRenderBothDocumentAndFragment(t *testing.T) {
 	handler := newTeamTestHandler(auth, tenancy, teams, nil)
 	for path, want := range map[string][]string{
 		"/o/main/teams": {"Platform team", `action="/o/main/teams"`, "Créer une équipe"},
-		"/o/main/teams/platform": {"ada@example.com", `action="/o/main/teams/platform/members"`, `action="/o/main/teams/platform/members/` + httpUserID + `/delete"`, "Renommer l'équipe", "Suspendre l'équipe",
+		"/o/main/teams/platform": {"ada@example.com", `action="/o/main/teams/platform/members"`, `action="/o/main/teams/platform/members/` + httpUserID + `/delete"`, "Renommer l&#39;équipe", "Suspendre l&#39;équipe",
 			`id="team-member"`, `name="user_id"`,
 			`value="00000000-0000-0000-0000-000000000105" selected>Grace Hopper (grace@example.com)</option>`,
 			`value="00000000-0000-0000-0000-000000000106">linus@example.com - Suspendu</option>`},
@@ -201,7 +201,7 @@ func TestControlPlaneOwnedTeamsAreReadOnly(t *testing.T) {
 	// Ownership is per family: local memberships stay writable on a managed team.
 	mixed := newTeamTestHandler(auth, tenancy, teams, map[string]string{"team": "control_plane", "team_membership": "local"})
 	body := request(t, mixed, http.MethodGet, "http://demo.localhost/o/main/teams/platform", nil, session()).Body.String()
-	if strings.Contains(body, "Renommer l'équipe") || !strings.Contains(body, "Ajouter le membre") || !strings.Contains(body, "grace@example.com") {
+	if strings.Contains(body, "Renommer l&#39;équipe") || !strings.Contains(body, "Ajouter le membre") || !strings.Contains(body, "grace@example.com") {
 		t.Fatal("mixed ownership rendered the wrong forms")
 	}
 }

@@ -113,7 +113,7 @@ func newDelegatedFixture(t *testing.T, gateways *staticGateways, token string) d
 	t.Cleanup(func() { _ = chat.Close(context.Background()) })
 	auth, tenancy := defaultFakes()
 	auth.identity.GatewayToken = token
-	handler := NewHandler(Options{
+	handler := NewHandler(Options{DefaultLocale: "fr",
 		Logger: logger, Readiness: fakeReadiness{}, Auth: auth, Tenancy: tenancy, BaseURL: "http://app.localhost:8080",
 		SessionTTL: time.Hour, AuthRequestTTL: 10 * time.Minute, AuthHandoffTTL: time.Minute, AuthRateLimitPerClient: 30, AuthRateLimitGlobal: 100, Development: true,
 		Chat: chat, MaxAttachmentBytes: testAttachmentBytes, GatewayDelegated: true,
@@ -179,8 +179,8 @@ func TestChatUsageShowsTheMemberBudget(t *testing.T) {
 	for _, body := range []string{full, fragment} {
 		assertContains(t, body,
 			"<title>Consommation - Main - Chat</title>", "Mon budget", "Budget personnel",
-			"Tel que la passerelle de modèles le communique à l'ouverture de la page.",
-			"Aujourd&#39;hui", "1,00 €", "sur 1,00 €", "</span> Limite atteinte</span>", "Les nouvelles demandes sont refusées jusqu'au renouvellement.",
+			"Tel que la passerelle de modèles le communique à l&#39;ouverture de la page.",
+			"Aujourd&#39;hui", "1,00 €", "sur 1,00 €", "</span> Limite atteinte</span>", "Les nouvelles demandes sont refusées jusqu&#39;au renouvellement.",
 			`aria-label="100 % du budget du jour utilisés"`, "stroke-destructive",
 			"1,50 €", "sur 5,00 €", `Reste <strong class="font-semibold tabular-nums">3,50 €</strong>`,
 			`aria-label="30 % du budget du mois utilisés"`, `stroke-dasharray="226.2"`, `stroke-dashoffset="158.3"`,
@@ -225,7 +225,7 @@ func TestSidebarPreviewsTheDayBudget(t *testing.T) {
 		t.Fatalf("today status=%d headers=%v body=%s", rec.Code, rec.Header(), body)
 	}
 	assertContains(t, body, `href="/o/main/chat/usage"`, "Budget du jour", "1,00 € / 1,00 €",
-		`aria-label="Budget du jour atteint : 1,00 € sur 1,00 €. Voir ma consommation"`, "Limite atteinte jusqu'au renouvellement", "fill-destructive")
+		`aria-label="Budget du jour atteint : 1,00 € sur 1,00 €. Voir ma consommation"`, "Limite atteinte jusqu&#39;au renouvellement", "fill-destructive")
 	refuteContains(t, body, `aria-current`, "style=")
 
 	// The rail shows the preview as an icon with the same label.

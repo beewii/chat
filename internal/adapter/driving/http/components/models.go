@@ -1,6 +1,7 @@
 package components
 
 import (
+	"context"
 	"math"
 	"regexp"
 	"strconv"
@@ -10,17 +11,21 @@ import (
 )
 
 // modelCapability is a capability the model dialog shows as a badge and
-// filters on, by Key.
+// filters on, by Key; labelKey is the message key of its name.
 type modelCapability struct {
-	Key, Label string
-	has        func(chatdomain.ModelCapabilities) bool
+	Key      string
+	labelKey string
+	has      func(chatdomain.ModelCapabilities) bool
 }
 
 var modelCapabilities = []modelCapability{
-	{"vision", "Lit les images", func(c chatdomain.ModelCapabilities) bool { return c.Vision }},
-	{"tools", "Utilise des outils", func(c chatdomain.ModelCapabilities) bool { return c.Tools }},
-	{"reasoning", "Raisonnement", func(c chatdomain.ModelCapabilities) bool { return c.Reasoning }},
+	{"vision", "models.capability.vision", func(c chatdomain.ModelCapabilities) bool { return c.Vision }},
+	{"tools", "models.capability.tools", func(c chatdomain.ModelCapabilities) bool { return c.Tools }},
+	{"reasoning", "models.capability.reasoning", func(c chatdomain.ModelCapabilities) bool { return c.Reasoning }},
 }
+
+// Label names the capability in the request language.
+func (c modelCapability) Label(ctx context.Context) string { return t(ctx, c.labelKey) }
 
 // capabilityKeys lists the declared capabilities of a model for the
 // dialog's filters, empty when the gateway declares none.
@@ -38,11 +43,8 @@ func capabilityKeys(model chatdomain.Model) string {
 }
 
 // modelCount says how many models the member may choose from.
-func modelCount(count int) string {
-	if count == 1 {
-		return "1 modèle disponible"
-	}
-	return strconv.Itoa(count) + " modèles disponibles"
+func modelCount(ctx context.Context, count int) string {
+	return t(ctx, "models.count", count)
 }
 
 // optionUnsafe matches what an element ID of a model option cannot hold.
@@ -55,14 +57,14 @@ func optionID(model string) string {
 
 // ModelBadges names the declared capabilities of a model; nil when the gateway
 // declares none.
-func ModelBadges(model chatdomain.Model) []string {
+func ModelBadges(ctx context.Context, model chatdomain.Model) []string {
 	if model.Capabilities == nil {
 		return nil
 	}
 	badges := []string{}
 	for _, capability := range modelCapabilities {
 		if capability.has(*model.Capabilities) {
-			badges = append(badges, capability.Label)
+			badges = append(badges, capability.Label(ctx))
 		}
 	}
 	return badges
@@ -70,35 +72,35 @@ func ModelBadges(model chatdomain.Model) []string {
 
 // modelMeta is the context and the price of a model, as the gateway
 // declares them, under its name in the model menu.
-func modelMeta(model chatdomain.Model) []string {
-	context := "Taille de contexte non déclarée"
+func modelMeta(ctx context.Context, model chatdomain.Model) []string {
+	size := t(ctx, "models.context_unknown")
 	if model.ContextLength > 0 {
-		context = "Contexte " + groupDigits(int64(model.ContextLength)) + " tokens"
+		size = t(ctx, "models.context", groupDigits(ctx, int64(model.ContextLength)))
 	}
-	return []string{context, modelPrice(model.Price)}
+	return []string{size, modelPrice(ctx, model.Price)}
 }
 
 // modelPrice writes a price per 1,000 tokens per million tokens, the unit
 // providers publish.
-func modelPrice(price *chatdomain.ModelPrice) string {
+func modelPrice(ctx context.Context, price *chatdomain.ModelPrice) string {
 	switch {
 	case price == nil:
-		return "Non communiqué par la passerelle"
+		return t(ctx, "models.price_unknown")
 	case price.Prompt == 0 && price.Completion == 0:
-		return "Gratuit"
+		return t(ctx, "models.free")
 	}
-	return perMillionTokens(price.Prompt, price.Currency) + " / " + perMillionTokens(price.Completion, price.Currency) + " par million de tokens (entrée / sortie)"
+	return t(ctx, "models.price", perMillionTokens(ctx, price.Prompt, price.Currency), perMillionTokens(ctx, price.Completion, price.Currency))
 }
 
 // perMillionTokens writes a price per 1,000 tokens as the amount of a million
 // tokens.
-func perMillionTokens(perThousand float64, currency string) string {
-	return formatAmount(int64(math.Round(perThousand*1e9)), currency)
+func perMillionTokens(ctx context.Context, perThousand float64, currency string) string {
+	return formatAmount(ctx, int64(math.Round(perThousand*1e9)), currency)
 }
 
-// formatAmount writes millionths of a currency unit rounded to the cent, in
-// French notation.
-func formatAmount(millionths int64, currency string) string {
+// formatAmount writes millionths of a currency unit rounded to the cent, with
+// the separators of the request language.
+func formatAmount(ctx context.Context, millionths int64, currency string) string {
 	symbol := currency
 	switch currency {
 	case "EUR":
@@ -107,20 +109,22 @@ func formatAmount(millionths int64, currency string) string {
 		symbol = "$"
 	}
 	if millionths > 0 && millionths < 10_000 {
-		return "moins de 0,01 " + symbol
+		return t(ctx, "models.amount_below", "0"+t(ctx, "models.number.decimal_separator")+"01 "+symbol)
 	}
 	cents := (millionths + 5_000) / 10_000
-	return groupDigits(cents/100) + "," + strconv.FormatInt(100+cents%100, 10)[1:] + " " + symbol
+	return groupDigits(ctx, cents/100) + t(ctx, "models.number.decimal_separator") + strconv.FormatInt(100+cents%100, 10)[1:] + " " + symbol
 }
 
-// groupDigits writes a non-negative integer with French thousands groups,
-// such as "128 000".
-func groupDigits(n int64) string {
+// groupDigits writes a non-negative integer in thousands groups, such as
+// "128 000" in French. The digits are not formatted by the printer, whose
+// grouping would differ from the catalog's separator.
+func groupDigits(ctx context.Context, n int64) string {
+	separator := t(ctx, "models.number.group_separator")
 	digits := strconv.FormatInt(n, 10)
 	var grouped strings.Builder
 	for i, digit := range digits {
 		if i > 0 && (len(digits)-i)%3 == 0 {
-			grouped.WriteByte(' ')
+			grouped.WriteString(separator)
 		}
 		grouped.WriteRune(digit)
 	}
@@ -139,14 +143,14 @@ type ModelPseudonymization struct {
 // false when the chat does not read the gateway's configuration at all. A
 // model whose profile could not be read shows no pseudonymizer, since none
 // was detected.
-func Pseudonymization(profiles map[string]chatdomain.ModelProfile, model string) (ModelPseudonymization, bool) {
+func Pseudonymization(ctx context.Context, profiles map[string]chatdomain.ModelProfile, model string) (ModelPseudonymization, bool) {
 	if profiles == nil {
 		return ModelPseudonymization{}, false
 	}
 	if len(profiles[model].StepsOf(chatdomain.PluginPseudonymizer)) > 0 {
-		return ModelPseudonymization{Active: true, Label: "Pseudonymisation"}, true
+		return ModelPseudonymization{Active: true, Label: t(ctx, "models.pseudonymization")}, true
 	}
-	return ModelPseudonymization{Label: "Sans pseudonymisation"}, true
+	return ModelPseudonymization{Label: t(ctx, "models.no_pseudonymization")}, true
 }
 
 // OfferedModels are the models a new conversation offers: each model once,

@@ -1,6 +1,7 @@
 package components
 
 import (
+	"context"
 	"math"
 	"strconv"
 	"time"
@@ -17,7 +18,7 @@ type UsageBudget struct {
 
 // UsagePeriod is one budget window of the usage page. A Limited period has a
 // Budget, what Remains of it, and the Percent of it spent, which its gauge
-// draws; Of names the period in the gauge's label ("du jour").
+// draws; Of names the period in the gauge's label ("du jour" in French).
 type UsagePeriod struct {
 	ID       string
 	Label    string
@@ -46,56 +47,58 @@ func (p UsagePeriod) RingDashoffset() string {
 }
 
 // RingLabel says what the gauge shows, such as "21 % du budget du jour
-// utilisés".
-func (p UsagePeriod) RingLabel() string {
-	return strconv.Itoa(p.Percent) + " % du budget " + p.Of + " utilisés"
+// utilisés" in French.
+func (p UsagePeriod) RingLabel(ctx context.Context) string {
+	return t(ctx, "usage.ring", p.Percent, p.Of)
 }
 
 // SourceLabel says where the budget comes from.
-func (b UsageBudget) SourceLabel() string {
+func (b UsageBudget) SourceLabel(ctx context.Context) string {
 	switch b.Quota.Source {
 	case chatdomain.QuotaPersonal:
-		return "Budget personnel"
+		return t(ctx, "usage.source.personal")
 	case chatdomain.QuotaShared:
-		return "Votre part du budget de l'organisation"
+		return t(ctx, "usage.source.shared")
 	default:
-		return "Aucun budget personnel"
+		return t(ctx, "usage.source.none")
 	}
 }
 
 // Periods are the day, month and year of the budget, in the server's time
 // zone.
-func (b UsageBudget) Periods() []UsagePeriod {
+func (b UsageBudget) Periods(ctx context.Context) []UsagePeriod {
 	quota := b.Quota
+	// The year is not formatted by the printer, which would group its digits.
 	entries := []struct {
 		id, label, of string
 		period        chatdomain.QuotaPeriod
 	}{
-		{"usage-day", "Aujourd'hui", "du jour", quota.Daily},
-		{"usage-month", "En " + frenchMonths[b.Now.Month()-1], "du mois", quota.Monthly},
-		{"usage-year", "En " + strconv.Itoa(b.Now.Year()), "de l'année", quota.Yearly},
+		{"usage-day", t(ctx, "usage.period.today"), t(ctx, "usage.period.of_day"), quota.Daily},
+		{"usage-month", t(ctx, "usage.period.month", monthName(ctx, b.Now)), t(ctx, "usage.period.of_month"), quota.Monthly},
+		{"usage-year", t(ctx, "usage.period.year", strconv.Itoa(b.Now.Year())), t(ctx, "usage.period.of_year"), quota.Yearly},
 	}
 	periods := make([]UsagePeriod, 0, len(entries))
 	for _, entry := range entries {
-		periods = append(periods, b.period(entry.id, entry.label, entry.of, entry.period))
+		periods = append(periods, b.period(ctx, entry.id, entry.label, entry.of, entry.period))
 	}
 	return periods
 }
 
 // Today is the day of the budget, which the sidebar previews.
-func (b UsageBudget) Today() UsagePeriod {
-	return b.period("usage-day", "Aujourd'hui", "du jour", b.Quota.Daily)
+func (b UsageBudget) Today(ctx context.Context) UsagePeriod {
+	return b.period(ctx, "usage-day", t(ctx, "usage.period.today"), t(ctx, "usage.period.of_day"), b.Quota.Daily)
 }
 
-func (b UsageBudget) period(id, label, of string, period chatdomain.QuotaPeriod) UsagePeriod {
+func (b UsageBudget) period(ctx context.Context, id, label, of string, period chatdomain.QuotaPeriod) UsagePeriod {
 	currency := b.Quota.Currency
-	view := UsagePeriod{ID: id, Label: label, Of: of, Spent: formatAmount(period.Spent, currency), Resets: "Renouvelé le " + frenchDate(period.ResetsAt.In(b.Now.Location()), b.Now)}
+	view := UsagePeriod{ID: id, Label: label, Of: of, Spent: formatAmount(ctx, period.Spent, currency),
+		Resets: t(ctx, "usage.period.resets", localDate(ctx, period.ResetsAt.In(b.Now.Location()), b.Now))}
 	if remaining, ok := period.Remaining(); ok {
 		budget := *period.Budget
 		view.Limited = true
 		view.Exceeded = remaining == 0
-		view.Budget = formatAmount(budget, currency)
-		view.Remains = formatAmount(remaining, currency)
+		view.Budget = formatAmount(ctx, budget, currency)
+		view.Remains = formatAmount(ctx, remaining, currency)
 		view.Percent = 100
 		if budget > 0 {
 			view.Percent = int(min(math.Round(float64(period.Spent)*100/float64(budget)), 100))
@@ -116,20 +119,16 @@ type UsagePace struct {
 }
 
 // Pace is the member's pace in the current month.
-func (b UsageBudget) Pace() UsagePace {
-	month := frenchMonths[b.Now.Month()-1]
+func (b UsageBudget) Pace(ctx context.Context) UsagePace {
+	month := monthName(ctx, b.Now)
 	resets := b.Quota.Monthly.ResetsAt.In(b.Now.Location())
 	days := max(int(math.Ceil(resets.Sub(b.Now).Hours()/24)), 1)
-	count := strconv.Itoa(days) + " jours"
-	if days == 1 {
-		count = "1 jour"
-	}
 	return UsagePace{
-		Title:   "Votre rythme en " + month,
-		Average: formatAmount(b.Quota.Monthly.Spent/int64(b.Now.Day()), b.Quota.Currency),
-		Since:   "par jour en moyenne depuis le 1er " + month,
-		Days:    count,
-		Until:   "avant le renouvellement du " + frenchDate(resets, b.Now),
+		Title:   t(ctx, "usage.pace.title", month),
+		Average: formatAmount(ctx, b.Quota.Monthly.Spent/int64(b.Now.Day()), b.Quota.Currency),
+		Since:   t(ctx, "usage.pace.since", month),
+		Days:    t(ctx, "usage.pace.days", days),
+		Until:   t(ctx, "usage.pace.until", localDate(ctx, resets, b.Now)),
 	}
 }
 
@@ -145,7 +144,7 @@ type ModelTariff struct {
 
 // ModelTariffs lists the prices of the models offered to the member, in the
 // gateway's order.
-func ModelTariffs(models []chatdomain.Model) []ModelTariff {
+func ModelTariffs(ctx context.Context, models []chatdomain.Model) []ModelTariff {
 	offered := OfferedModels(models, "")
 	labels := OfferedLabels(offered)
 	highest := 0.0
@@ -166,25 +165,11 @@ func ModelTariffs(models []chatdomain.Model) []ModelTariff {
 		if price := model.Price; price != nil {
 			tariff.Known = true
 			tariff.Free = price.Prompt == 0 && price.Completion == 0
-			tariff.Prompt = perMillionTokens(price.Prompt, price.Currency)
-			tariff.Completion = perMillionTokens(price.Completion, price.Currency)
+			tariff.Prompt = perMillionTokens(ctx, price.Prompt, price.Currency)
+			tariff.Completion = perMillionTokens(ctx, price.Completion, price.Currency)
 			tariff.PromptShare, tariff.CompletionShare = share(price.Prompt), share(price.Completion)
 		}
 		tariffs = append(tariffs, tariff)
 	}
 	return tariffs
-}
-
-// frenchDate names a day such as "1er novembre", with the year when it is
-// not the current one.
-func frenchDate(at, now time.Time) string {
-	day := strconv.Itoa(at.Day())
-	if at.Day() == 1 {
-		day = "1er"
-	}
-	date := day + " " + frenchMonths[at.Month()-1]
-	if at.Year() != now.Year() {
-		date += " " + strconv.Itoa(at.Year())
-	}
-	return date
 }

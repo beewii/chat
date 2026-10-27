@@ -152,6 +152,25 @@
     window.location.assign(href);
   }
 
+  // message reads a string from the page's client-messages block, once, and
+  // fills its {placeholders}; without the block it falls back to the key.
+  var messages = null;
+  function message(key, values) {
+    if (messages === null) {
+      var block = document.getElementById("client-messages");
+      try {
+        messages = block ? JSON.parse(block.textContent) || {} : {};
+      } catch (error) {
+        messages = {};
+      }
+    }
+    var text = Object.prototype.hasOwnProperty.call(messages, key) ? messages[key] : key;
+    Object.keys(values || {}).forEach(function (name) {
+      text = text.split("{" + name + "}").join(values[name]);
+    });
+    return text;
+  }
+
   function announce(text) {
     var region = document.querySelector("[data-live-polite]");
     if (region) {
@@ -162,15 +181,16 @@
     }
   }
 
-  // Sizes as the server names them: "820 o", "12 Ko", "1,5 Mo".
+  // Sizes as the server names them, in French "820 o", "12 Ko", "1,5 Mo".
   function fileSize(bytes) {
     if (bytes < 1024) {
-      return bytes + " o";
+      return message("client.chat.size_bytes", { size: String(bytes) });
     }
     if (bytes < 1048576) {
-      return Math.ceil(bytes / 1024) + " Ko";
+      return message("client.chat.size_kb", { size: String(Math.ceil(bytes / 1024)) });
     }
-    return (bytes / 1048576).toFixed(1).replace(/\.0$/, "").replace(".", ",") + " Mo";
+    var size = (bytes / 1048576).toFixed(1).replace(/\.0$/, "").replace(".", message("client.chat.decimal_separator"));
+    return message("client.chat.size_mb", { size: size });
   }
 
   // The chips list the files the input holds, from the server's template;
@@ -188,7 +208,7 @@
       chip.querySelector("[data-chip-name]").textContent = file.name;
       chip.querySelector("[data-chip-size]").textContent = fileSize(file.size);
       var remove = chip.querySelector("[data-chip-remove]");
-      remove.setAttribute("aria-label", "Retirer " + file.name);
+      remove.setAttribute("aria-label", message("client.chat.remove_document", { name: file.name }));
       remove.setAttribute("data-chip-remove", String(index));
       list.appendChild(chip);
     });
@@ -204,7 +224,7 @@
     });
     input.files = transfer.files;
     renderChips(input);
-    announce(removed.name + " retiré.");
+    announce(message("client.chat.document_removed", { name: removed.name }));
     var next = input.form.querySelectorAll("[data-attachment-chips] [data-chip-remove]")[Math.min(index, input.files.length - 1)];
     (next || input.form.querySelector("[data-attach-documents]")).focus();
   }
@@ -213,7 +233,7 @@
     if (event.target.matches("[data-composer-documents]")) {
       renderChips(event.target);
       var count = event.target.files.length;
-      announce(count === 1 ? "1 document joint." : count + " documents joints.");
+      announce(count === 1 ? message("client.chat.attached_one") : message("client.chat.attached_other", { count: String(count) }));
     }
   });
 
@@ -260,10 +280,10 @@
     }
     navigator.clipboard.writeText(copiedText(button)).then(
       function () {
-        announce("Copié dans le presse-papiers.");
+        announce(message("client.chat.copied"));
       },
       function () {
-        announce("La copie a échoué.");
+        announce(message("client.chat.copy_failed"));
       }
     );
   }
@@ -464,7 +484,7 @@
     }
     event.preventDefault();
     form.setAttribute("action", item.getAttribute("data-delete-conversation") + "/delete");
-    dialog.querySelector("[data-delete-dialog-title]").textContent = "Supprimer « " + item.getAttribute("data-title") + " » ?";
+    dialog.querySelector("[data-delete-dialog-title]").textContent = message("conversation.delete_named", { title: item.getAttribute("data-title") });
     trigger.click();
   });
 
@@ -496,7 +516,7 @@
     field.type = "text";
     field.maxLength = 80;
     field.value = previous;
-    field.setAttribute("aria-label", "Titre de la conversation");
+    field.setAttribute("aria-label", message("conversation.title_label"));
     field.className = "h-8 w-full min-w-0 rounded-md border border-ring bg-background px-2 text-[14px] outline-none ring-3 ring-ring-soft";
     var error = document.createElement("p");
     error.setAttribute("role", "alert");
@@ -539,19 +559,19 @@
             finish(heading ? heading.textContent : field.value.trim());
             return;
           }
-          var message = new DOMParser().parseFromString(html, "text/html").getElementById("conversation-title-error");
-          if (!message) {
+          var problem = new DOMParser().parseFromString(html, "text/html").getElementById("conversation-title-error");
+          if (!problem) {
             throw new Error(String(response.status));
           }
           done = false;
-          error.textContent = message.textContent;
+          error.textContent = problem.textContent;
           error.hidden = false;
           field.setAttribute("aria-invalid", "true");
           field.focus();
         });
       }).catch(function () {
         finish(previous);
-        toast("Le titre n'a pas pu être enregistré. Réessayez.");
+        toast(message("client.chat.rename_failed"));
       });
     }
 
@@ -615,7 +635,7 @@
       deletionItems(deletion).forEach(function (item) {
         item.hidden = false;
       });
-      toast("La conversation n'a pas pu être supprimée. Réessayez.");
+      toast(message("client.chat.delete_failed"));
     });
   }
 
@@ -638,7 +658,7 @@
     hidePendingDelete();
     navigate(conversation.replace(/\/[^/]+$/, ""));
     var undo = {
-      label: "Annuler",
+      label: message("client.chat.undo"),
       run: function () {
         if (pendingDelete !== deletion) {
           return;
@@ -657,7 +677,7 @@
         }
       }
     };
-    var shown = toast("Conversation supprimée", undo);
+    var shown = toast(message("client.chat.deleted"), undo);
     // Without a notice to undo from, the deletion waits UNDO_DELAY alone.
     if (!shown) {
       deletion.timer = window.setTimeout(function () {
@@ -700,13 +720,13 @@
     });
     var trigger = document.querySelector("[data-model-trigger]");
     if (trigger) {
-      trigger.setAttribute("aria-label", "Modèle : " + label + ". Changer de modèle");
+      trigger.setAttribute("aria-label", message("composer.model_trigger", { label: label }));
       trigger.querySelector("[data-model-trigger-label]").textContent = label;
     }
     var composer = document.getElementById("composer");
     if (composer) {
       composer.labels.forEach(function (text) {
-        text.textContent = "Votre message à " + label;
+        text.textContent = message("composer.message_label", { label: label });
       });
     }
     var close = popup.querySelector("[data-templ-dialog-close]");

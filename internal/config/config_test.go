@@ -64,6 +64,7 @@ func TestLoadDefaultsAllowNoProvider(t *testing.T) {
 	t.Setenv(Prefix+"SHUTDOWN_TIMEOUT", "")
 	t.Setenv(Prefix+"BASE_URL", "")
 	t.Setenv(Prefix+"SESSION_TTL", "")
+	t.Setenv(Prefix+"DEFAULT_LOCALE", "")
 
 	cfg, err := Load()
 	if err != nil {
@@ -79,7 +80,7 @@ func TestLoadDefaultsAllowNoProvider(t *testing.T) {
 	if cfg.DatabaseMaxConns != 0 || !cfg.Automigrate {
 		t.Errorf("unexpected database defaults: %+v", cfg)
 	}
-	if cfg.BaseURL != "http://localhost:8080" || cfg.SessionTTL != 336*time.Hour {
+	if cfg.BaseURL != "http://localhost:8080" || cfg.SessionTTL != 336*time.Hour || cfg.DefaultLocale != "fr" {
 		t.Errorf("unexpected HTTP/session defaults: %+v", cfg)
 	}
 	if cfg.GitHubEnabled() || cfg.GoogleEnabled() || cfg.OIDCEnabled() {
@@ -180,6 +181,7 @@ func TestLoadOverrides(t *testing.T) {
 	t.Setenv(Prefix+"SHUTDOWN_TIMEOUT", "25s")
 	t.Setenv(Prefix+"BASE_URL", "https://app.example.com/")
 	t.Setenv(Prefix+"SESSION_TTL", "24h")
+	t.Setenv(Prefix+"DEFAULT_LOCALE", "es")
 	t.Setenv(Prefix+"AUTH_OIDC_ISSUER_URL", "https://accounts.example.com")
 	t.Setenv(Prefix+"AUTH_OIDC_CLIENT_ID", "client-id")
 	t.Setenv(Prefix+"AUTH_OIDC_CLIENT_SECRET", "client-secret")
@@ -200,6 +202,9 @@ func TestLoadOverrides(t *testing.T) {
 	}
 	if cfg.ProvisioningRateLimitPerURI != 10 || cfg.ProvisioningRateLimitWindow != 2*time.Second {
 		t.Error("provisioning rate-limit overrides were not loaded")
+	}
+	if cfg.DefaultLocale != "es" {
+		t.Errorf("default locale=%q", cfg.DefaultLocale)
 	}
 	if cfg.Environment != Production || cfg.HTTPAddress != "127.0.0.1:9000" || cfg.Automigrate {
 		t.Fatalf("unexpected runtime config: %+v", cfg)
@@ -254,6 +259,8 @@ func TestLoadRejectsInvalidValues(t *testing.T) {
 		{name: "base URL IP address", values: map[string]string{"BASE_URL": "http://127.0.0.1:8080"}},
 		{name: "base URL non-ASCII hostname", values: map[string]string{"BASE_URL": "https://auth.exämple.com"}},
 		{name: "session TTL", values: map[string]string{"SESSION_TTL": "0s"}},
+		{name: "unsupported default locale", values: map[string]string{"DEFAULT_LOCALE": "de"}},
+		{name: "non-canonical default locale", values: map[string]string{"DEFAULT_LOCALE": "FR"}},
 		{name: "OIDC issuer relative", values: map[string]string{
 			"AUTH_OIDC_ISSUER_URL": "/issuer", "AUTH_OIDC_CLIENT_ID": "id", "AUTH_OIDC_CLIENT_SECRET": "secret",
 		}},

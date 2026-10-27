@@ -76,7 +76,7 @@ func TestConversationOfAModelGoneTellsNoPseudonymization(t *testing.T) {
 	f.xolo.update(func(x *fakeXolo) { x.models = `{"data":[{"id":"acme/large","name":"Large"}]}` })
 	full, fragment := pageBodies(t, f.handler, path)
 	for _, body := range []string{full, fragment} {
-		assertContains(t, body, "Le modèle de cette conversation n'est plus disponible.</strong>")
+		assertContains(t, body, "Le modèle de cette conversation n&#39;est plus disponible.</strong>")
 		refuteContains(t, body, "data-model-pseudonymization", "Pseudonymisation")
 	}
 }

@@ -17,6 +17,7 @@ import (
 	"github.com/caarlos0/env/v11"
 
 	tenantdomain "github.com/beewii/chat/internal/core/tenancy/domain"
+	"github.com/beewii/chat/internal/i18n"
 )
 
 const Prefix = "CHAT_"
@@ -65,6 +66,7 @@ type Config struct {
 	BaseURL        string        `env:"BASE_URL" envDefault:"http://localhost:8080"`
 	SessionTTL     time.Duration `env:"SESSION_TTL" envDefault:"336h"`
 	TenantCacheTTL time.Duration `env:"TENANT_CACHE_TTL" envDefault:"5s"`
+	DefaultLocale  string        `env:"DEFAULT_LOCALE" envDefault:"fr"`
 
 	AuthGitHubClientID               string        `env:"AUTH_GITHUB_CLIENT_ID"`
 	AuthGitHubClientSecret           string        `env:"AUTH_GITHUB_CLIENT_SECRET"`
@@ -323,6 +325,11 @@ func (c Config) Validate() error {
 	}
 	if c.SessionTTL <= 0 {
 		errs = append(errs, errors.New("session TTL must be positive"))
+	}
+	if locales, err := i18n.Load(); err != nil {
+		errs = append(errs, err)
+	} else if _, ok := locales.Lookup(c.DefaultLocale); !ok {
+		errs = append(errs, fmt.Errorf("default locale must be one of %v", locales.Supported()))
 	}
 	// Zero disables the cache. The upper bound keeps a suspended tenant or a
 	// removed hostname from staying reachable for long after provisioning.

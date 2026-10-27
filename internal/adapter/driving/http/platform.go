@@ -27,27 +27,27 @@ func oppositePlatformStatus(status platformdomain.Status) string {
 	return string(platformdomain.StatusActive)
 }
 
-func platformStatusAction(status platformdomain.Status) string {
+func platformStatusAction(ctx context.Context, status platformdomain.Status) string {
 	if status == platformdomain.StatusActive {
-		return "Suspendre le tenant"
+		return t(ctx, "platform.tenants.suspend")
 	}
-	return "Réactiver le tenant"
+	return t(ctx, "platform.tenants.reactivate")
 }
 
 // accessEmailStatus names the delivery state of a tenant's first access
 // email, as the outbox records it.
-func accessEmailStatus(status string) string {
+func accessEmailStatus(ctx context.Context, status string) string {
 	switch status {
 	case "":
-		return "Aucun"
+		return t(ctx, "common.none")
 	case "pending":
-		return "En attente"
+		return t(ctx, "platform.access_email.pending")
 	case "processing":
-		return "Envoi en cours"
+		return t(ctx, "platform.access_email.processing")
 	case "sent":
-		return "Envoyé"
+		return t(ctx, "platform.access_email.sent")
 	case "failed":
-		return "Échec de l'envoi"
+		return t(ctx, "platform.access_email.failed")
 	default:
 		return status
 	}

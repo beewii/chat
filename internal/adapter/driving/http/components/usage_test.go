@@ -1,6 +1,7 @@
 package components
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -25,7 +26,7 @@ func TestUsagePeriodsNameTheirResetAndRemainder(t *testing.T) {
 		{ID: "usage-month", Label: "En décembre", Of: "du mois", Spent: "1,50 €", Resets: "Renouvelé le 1er janvier 2027", Limited: true, Budget: "5,00 €", Remains: "3,50 €", Percent: 30},
 		{ID: "usage-year", Label: "En 2026", Of: "de l'année", Spent: "1,50 €", Resets: "Renouvelé le 1er janvier 2027"},
 	}
-	got := budget.Periods()
+	got := budget.Periods(context.Background())
 	if len(got) != len(want) {
 		t.Fatalf("Periods() = %+v", got)
 	}
@@ -34,13 +35,13 @@ func TestUsagePeriodsNameTheirResetAndRemainder(t *testing.T) {
 			t.Errorf("period %d = %+v, want %+v", i, got[i], want[i])
 		}
 	}
-	if label := budget.SourceLabel(); label != "Votre part du budget de l'organisation" {
+	if label := budget.SourceLabel(context.Background()); label != "Votre part du budget de l'organisation" {
 		t.Errorf("SourceLabel() = %q", label)
 	}
-	if date := frenchDate(time.Date(2026, 3, 15, 0, 0, 0, 0, paris), now); date != "15 mars" {
+	if date := localDate(context.Background(), time.Date(2026, 3, 15, 0, 0, 0, 0, paris), now); date != "15 mars" {
 		t.Errorf("a date of the current year = %q", date)
 	}
-	if today := budget.Today(); today != want[0] {
+	if today := budget.Today(context.Background()); today != want[0] {
 		t.Errorf("Today() = %+v", today)
 	}
 	if got, want := (UsagePeriod{Percent: 21}).RingDashoffset(), "178.7"; got != want {
@@ -57,11 +58,11 @@ func TestUsagePaceAveragesTheMonthAndCountsTheDaysLeft(t *testing.T) {
 		Monthly: chatdomain.QuotaPeriod{Spent: 31_280_000, ResetsAt: time.Date(2026, 11, 1, 0, 0, 0, 0, paris)},
 	}}
 	want := UsagePace{Title: "Votre rythme en octobre", Average: "1,36 €", Since: "par jour en moyenne depuis le 1er octobre", Days: "9 jours", Until: "avant le renouvellement du 1er novembre"}
-	if got := budget.Pace(); got != want {
+	if got := budget.Pace(context.Background()); got != want {
 		t.Fatalf("Pace() = %+v, want %+v", got, want)
 	}
 	budget.Now = time.Date(2026, 10, 31, 9, 0, 0, 0, paris)
-	if got := budget.Pace().Days; got != "1 jour" {
+	if got := budget.Pace(context.Background()).Days; got != "1 jour" {
 		t.Fatalf("last day = %q", got)
 	}
 }
@@ -80,9 +81,9 @@ func TestModelTariffsCompareThePricesOfTheOfferedModels(t *testing.T) {
 		{Name: "Free", Known: true, Free: true, Prompt: "0,00 €", Completion: "0,00 €"},
 		{Name: "Llama"},
 	}
-	got := ModelTariffs(models)
+	got := ModelTariffs(context.Background(), models)
 	if len(got) != len(want) {
-		t.Fatalf("ModelTariffs() = %+v", got)
+		t.Fatalf("ModelTariffs(context.Background()) = %+v", got)
 	}
 	for i := range want {
 		if got[i] != want[i] {

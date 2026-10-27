@@ -1,6 +1,7 @@
 package components
 
 import (
+	"context"
 	"strconv"
 
 	"github.com/beewii/chat/internal/adapter/driving/http/ui/icon"
@@ -12,24 +13,24 @@ import (
 templ UsageOverview(b UsageBudget, tariffs []ModelTariff) {
 	<div class="flex flex-wrap items-start justify-between gap-3">
 		<div class="grid gap-1">
-			<h2 id="usage-budget" class="m-0 text-[20px] leading-7 font-semibold">Mon budget</h2>
-			<p class="m-0 text-[14px] text-muted-foreground">Tel que la passerelle de modèles le communique à l'ouverture de la page.</p>
+			<h2 id="usage-budget" class="m-0 text-[20px] leading-7 font-semibold">{ t(ctx, "usage.title") }</h2>
+			<p class="m-0 text-[14px] text-muted-foreground">{ t(ctx, "usage.description") }</p>
 		</div>
 		<span class="inline-flex items-center gap-1.5 rounded-full border border-info-border bg-info-soft px-2.5 py-1 text-[12px] leading-4 font-medium text-info-strong">
 			@icon.Users(icon.Props{Size: 14, Attributes: templ.Attributes{"aria-hidden": "true"}})
-			{ b.SourceLabel() }
+			{ b.SourceLabel(ctx) }
 		</span>
 	</div>
 	<ul class="m-0 grid list-none grid-cols-[repeat(auto-fit,minmax(min(100%,13rem),1fr))] gap-3 p-0">
-		for _, period := range b.Periods() {
+		for _, period := range b.Periods(ctx) {
 			@usagePeriodCard(period)
 		}
 	</ul>
-	@usagePace(b.Pace())
+	@usagePace(b.Pace(ctx))
 	if len(tariffs) > 0 {
 		@usageTariffs(tariffs)
 	}
-	<p class="m-0 text-[13px] text-pretty text-muted-foreground">Le budget de l'organisation peut aussi bloquer vos demandes avant que le vôtre soit atteint.</p>
+	<p class="m-0 text-[13px] text-pretty text-muted-foreground">{ t(ctx, "usage.organization_note") }</p>
 }
 
 templ usagePeriodCard(period UsagePeriod) {
@@ -37,7 +38,7 @@ templ usagePeriodCard(period UsagePeriod) {
 		<div class="flex flex-wrap items-center justify-between gap-2">
 			<h3 id={ period.ID } class="m-0 text-[14px] leading-5 font-semibold">{ period.Label }</h3>
 			if period.Exceeded {
-				@StatusChip("Limite atteinte")
+				@StatusChip(t(ctx, "usage.limit_reached"))
 			}
 		</div>
 		<div class="flex items-center gap-4">
@@ -45,7 +46,7 @@ templ usagePeriodCard(period UsagePeriod) {
 				@usageRing(period)
 				<span class="grid">
 					<span class="text-[20px] leading-7 font-semibold tabular-nums">{ period.Spent }</span>
-					<span class="text-[13px] text-muted-foreground">{ "sur " + period.Budget }</span>
+					<span class="text-[13px] text-muted-foreground">{ t(ctx, "usage.of_budget", period.Budget) }</span>
 				</span>
 			} else {
 				<span aria-hidden="true" class="grid size-[88px] flex-none place-items-center rounded-full bg-muted text-muted-foreground">
@@ -53,15 +54,15 @@ templ usagePeriodCard(period UsagePeriod) {
 				</span>
 				<span class="grid">
 					<span class="text-[20px] leading-7 font-semibold tabular-nums">{ period.Spent }</span>
-					<span class="text-[13px] text-muted-foreground">dépensés, sans limite personnelle</span>
+					<span class="text-[13px] text-muted-foreground">{ t(ctx, "usage.spent_unlimited") }</span>
 				</span>
 			}
 		</div>
 		<div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-[13px]">
 			if period.Limited && period.Exceeded {
-				<span class="text-destructive-strong">Les nouvelles demandes sont refusées jusqu'au renouvellement.</span>
+				<span class="text-destructive-strong">{ t(ctx, "usage.refused_until_renewal") }</span>
 			} else if period.Limited {
-				<span>Reste <strong class="font-semibold tabular-nums">{ period.Remains }</strong></span>
+				<span>{ t(ctx, "usage.remains") + " " }<strong class="font-semibold tabular-nums">{ period.Remains }</strong></span>
 			}
 			<span class="text-muted-foreground">{ period.Resets }</span>
 		</div>
@@ -71,7 +72,7 @@ templ usagePeriodCard(period UsagePeriod) {
 // usageRing draws the part of a budget spent; it turns destructive at the
 // limit.
 templ usageRing(period UsagePeriod) {
-	<svg viewBox="0 0 88 88" width="88" height="88" role="img" aria-label={ period.RingLabel() } class="flex-none">
+	<svg viewBox="0 0 88 88" width="88" height="88" role="img" aria-label={ period.RingLabel(ctx) } class="flex-none">
 		<circle cx="44" cy="44" r="36" fill="none" stroke-width="8" class="stroke-muted"></circle>
 		<circle
 			cx="44"
@@ -85,7 +86,7 @@ templ usageRing(period UsagePeriod) {
 			transform="rotate(-90 44 44)"
 			class={ templ.KV("stroke-brand", !period.Exceeded), templ.KV("stroke-destructive", period.Exceeded) }
 		></circle>
-		<text x="44" y="50" text-anchor="middle" class="fill-foreground text-[15px] font-semibold tabular-nums">{ strconv.Itoa(period.Percent) + " %" }</text>
+		<text x="44" y="50" text-anchor="middle" class="fill-foreground text-[15px] font-semibold tabular-nums">{ t(ctx, "usage.percent", period.Percent) }</text>
 	</svg>
 }
 
@@ -93,7 +94,7 @@ templ usagePace(pace UsagePace) {
 	<section aria-labelledby="usage-pace" class="grid gap-3 rounded-xl border border-border bg-card p-4">
 		<div class="grid gap-0.5">
 			<h3 id="usage-pace" class="m-0 text-[15px] leading-[22px] font-semibold">{ pace.Title }</h3>
-			<p class="m-0 text-[13px] text-muted-foreground">Calculé à partir des montants ci-dessus.</p>
+			<p class="m-0 text-[13px] text-muted-foreground">{ t(ctx, "usage.pace.description") }</p>
 		</div>
 		<div class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,12rem),1fr))] gap-3">
 			<p class="m-0 grid">
@@ -111,21 +112,21 @@ templ usagePace(pace UsagePace) {
 templ usageTariffs(tariffs []ModelTariff) {
 	<section aria-labelledby="usage-tariffs" class="grid gap-3 rounded-xl border border-border bg-card p-4">
 		<div class="grid gap-0.5">
-			<h3 id="usage-tariffs" class="m-0 text-[15px] leading-[22px] font-semibold">Tarifs des modèles disponibles</h3>
-			<p class="m-0 text-[13px] text-pretty text-muted-foreground">Prix par million de tokens, tels que la passerelle les déclare. Toute la conversation et ses documents sont renvoyés au modèle à chaque message : plus une conversation est longue, plus chaque réponse coûte.</p>
+			<h3 id="usage-tariffs" class="m-0 text-[15px] leading-[22px] font-semibold">{ t(ctx, "usage.tariffs.title") }</h3>
+			<p class="m-0 text-[13px] text-pretty text-muted-foreground">{ t(ctx, "usage.tariffs.description") }</p>
 		</div>
 		<ul class="m-0 grid list-none gap-3 p-0">
 			for _, tariff := range tariffs {
 				<li class="grid gap-1.5 sm:grid-cols-[10rem_1fr] sm:items-center sm:gap-4">
 					<span class="truncate text-[14px] font-medium">{ tariff.Name }</span>
 					if !tariff.Known {
-						<span class="text-[13px] text-muted-foreground">Tarif non communiqué par la passerelle</span>
+						<span class="text-[13px] text-muted-foreground">{ t(ctx, "usage.tariffs.unknown") }</span>
 					} else if tariff.Free {
-						<span class="text-[13px] text-muted-foreground">Gratuit</span>
+						<span class="text-[13px] text-muted-foreground">{ t(ctx, "models.free") }</span>
 					} else {
 						<span class="grid gap-1">
-							@tariffBar("Entrée "+tariff.Prompt, tariff.PromptShare, "fill-chart-1")
-							@tariffBar("Sortie "+tariff.Completion, tariff.CompletionShare, "fill-chart-2")
+							@tariffBar(t(ctx, "usage.tariffs.prompt", tariff.Prompt), tariff.PromptShare, "fill-chart-1")
+							@tariffBar(t(ctx, "usage.tariffs.completion", tariff.Completion), tariff.CompletionShare, "fill-chart-2")
 						</span>
 					}
 				</li>
@@ -160,8 +161,8 @@ templ StatusChip(label string) {
 templ UsageToday(today UsagePeriod, href string, current bool) {
 	<a
 		href={ templ.SafeURL(href) }
-		aria-label={ todayLabel(today) }
-		title={ todayLabel(today) }
+		aria-label={ todayLabel(ctx, today) }
+		title={ todayLabel(ctx, today) }
 		{ currentPage(current)... }
 		class={ "hidden size-9 place-items-center rounded-lg text-muted-foreground hover:bg-sidebar-accent hover:text-foreground aria-[current=page]:bg-selected aria-[current=page]:text-selected-foreground group-data-[collapsible=icon]:grid " + focusOutline, templ.KV("text-destructive", today.Exceeded) }
 	>
@@ -169,7 +170,7 @@ templ UsageToday(today UsagePeriod, href string, current bool) {
 	</a>
 	<a
 		href={ templ.SafeURL(href) }
-		aria-label={ todayLabel(today) }
+		aria-label={ todayLabel(ctx, today) }
 		{ currentPage(current)... }
 		data-usage-today
 		class={ "grid gap-1.5 rounded-lg border px-2.5 py-2 text-[12px] leading-4 no-underline group-data-[collapsible=icon]:hidden text-foreground hover:bg-sidebar-accent hover:text-foreground aria-[current=page]:bg-selected " + focusOutline, templ.KV("border-border", !today.Exceeded), templ.KV("border-destructive-border", today.Exceeded) }
@@ -177,7 +178,7 @@ templ UsageToday(today UsagePeriod, href string, current bool) {
 		<span class="flex items-center justify-between gap-2">
 			<span class="inline-flex items-center gap-1.5 text-muted-foreground">
 				@icon.Gauge(icon.Props{Size: 12, Attributes: templ.Attributes{"aria-hidden": "true"}})
-				Budget du jour
+				{ t(ctx, "usage.today.title") }
 			</span>
 			<span class="font-medium tabular-nums">
 				if today.Limited {
@@ -193,20 +194,20 @@ templ UsageToday(today UsagePeriod, href string, current bool) {
 			</svg>
 		}
 		if today.Exceeded {
-			<span class="text-destructive-strong">Limite atteinte jusqu'au renouvellement</span>
+			<span class="text-destructive-strong">{ t(ctx, "usage.today.limit_reached") }</span>
 		} else if !today.Limited {
-			<span class="text-muted-foreground">Sans limite personnelle</span>
+			<span class="text-muted-foreground">{ t(ctx, "usage.today.unlimited") }</span>
 		}
 	</a>
 }
 
-func todayLabel(today UsagePeriod) string {
+func todayLabel(ctx context.Context, today UsagePeriod) string {
 	switch {
 	case today.Exceeded:
-		return "Budget du jour atteint : " + today.Spent + " sur " + today.Budget + ". Voir ma consommation"
+		return t(ctx, "usage.today.label_exceeded", today.Spent, today.Budget)
 	case today.Limited:
-		return "Budget du jour : " + today.Spent + " sur " + today.Budget + ". Voir ma consommation"
+		return t(ctx, "usage.today.label_limited", today.Spent, today.Budget)
 	default:
-		return "Budget du jour : " + today.Spent + " dépensés, sans limite. Voir ma consommation"
+		return t(ctx, "usage.today.label_unlimited", today.Spent)
 	}
 }

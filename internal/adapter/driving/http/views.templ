@@ -24,7 +24,7 @@ templ layout(title string) {
 // seconds without JavaScript, while something it shows is still in progress.
 templ pageLayout(title string, refresh bool) {
 	<!DOCTYPE html>
-	<html lang="fr">
+	<html lang={ lang(ctx) }>
 		<head>
 			<meta charset="utf-8"/>
 			<meta name="viewport" content="width=device-width, initial-scale=1"/>
@@ -53,9 +53,10 @@ templ pageLayout(title string, refresh bool) {
 			<script defer src="/assets/js/shell.js"></script>
 			<script defer src="/assets/js/chat.js"></script>
 			@ui.Scripts()
+			@appcomponents.ClientMessages()
 		</head>
 		<body hx-boost="true">
-			<a href="#contenu" class="sr-only focus:fixed focus:top-4 focus:left-4 focus:z-50 focus:not-sr-only focus:rounded-md focus:bg-primary focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-primary-foreground focus:focus-ring">Aller au contenu</a>
+			<a href="#contenu" class="sr-only focus:fixed focus:top-4 focus:left-4 focus:z-50 focus:not-sr-only focus:rounded-md focus:bg-primary focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-primary-foreground focus:focus-ring">{ t(ctx, "layout.skip_to_content") }</a>
 			{ children... }
 		</body>
 	</html>
@@ -77,17 +78,17 @@ templ pageFrame() {
 }
 
 templ organizationsPage(state organizationsState) {
-	@layout("Choisir une organisation") {
+	@layout(t(ctx, "organizations.choose.title")) {
 		@organizationsMain(state)
 	}
 }
 
 templ organizationsMain(state organizationsState) {
-	<title>{ appcomponents.PageTitle(ctx, "Choisir une organisation") }</title>
+	<title>{ appcomponents.PageTitle(ctx, t(ctx, "organizations.choose.title")) }</title>
 	@appcomponents.AppShell(state.Shell) {
 		@pageFrame() {
-			@appcomponents.PageHeader(state.TenantName, "Choisir une organisation", "Votre accès est vérifié à chaque ouverture d'une organisation.")
-			@appcomponents.ResourceList("Organisations") {
+			@appcomponents.PageHeader(state.TenantName, t(ctx, "organizations.choose.title"), t(ctx, "organizations.choose.description"))
+			@appcomponents.ResourceList(t(ctx, "organizations.list_label")) {
 				for _, access := range state.Organizations {
 					@appcomponents.ResourceLinkRow("/o/"+access.Organization.Slug+"/", appcomponents.Text(access.Organization.Name), appcomponents.Mono(access.Organization.Slug), nil)
 				}
@@ -107,17 +108,17 @@ templ organizationMain(state organizationState) {
 	<title>{ appcomponents.PageTitle(ctx, state.Access.Organization.Name) }</title>
 	@appcomponents.AppShell(state.Shell) {
 		@pageFrame() {
-			@appcomponents.PageHeader("Organisation", state.Access.Organization.Name, "Vous travaillez dans "+state.Access.Organization.Name+" en tant que "+organizationRoleLabels[state.Access.Role]+".")
+			@appcomponents.PageHeader(t(ctx, "organizations.eyebrow"), state.Access.Organization.Name, t(ctx, "organizations.home.description", state.Access.Organization.Name, t(ctx, organizationRoleLabels[state.Access.Role])))
 			if state.CanManage || state.CanManageTeams {
 				<div class="flex flex-wrap gap-2">
 					if state.CanManage {
 						@appcomponents.LinkButton(button.Props{Href: "/o/" + state.Access.Organization.Slug + "/members", Variant: button.VariantOutline}) {
-							Gérer les membres 
+							{ t(ctx, "organizations.home.manage_members") }
 						}
 					}
 					if state.CanManageTeams {
 						@appcomponents.LinkButton(button.Props{Href: "/o/" + state.Access.Organization.Slug + "/teams", Variant: button.VariantOutline}) {
-							Gérer les équipes 
+							{ t(ctx, "organizations.home.manage_teams") }
 						}
 					}
 				</div>
@@ -126,18 +127,19 @@ templ organizationMain(state organizationState) {
 	}
 }
 
+// tenantRoleLabels holds message keys.
 var tenantRoleLabels = map[tenantdomain.TenantRole]string{
-	tenantdomain.TenantRoleOwner:  "Propriétaire du tenant",
-	tenantdomain.TenantRoleMember: "Membre du tenant",
+	tenantdomain.TenantRoleOwner:  "admin.tenant_role.owner",
+	tenantdomain.TenantRoleMember: "admin.tenant_role.member",
 }
 
 templ consoleHeader(title, description, current string) {
-	@appcomponents.PageHeader("Console du tenant", title, description)
+	@appcomponents.PageHeader(t(ctx, "admin.eyebrow"), title, description)
 	@appcomponents.ConsoleTabs(current)
 }
 
 templ readOnlyNotice() {
-	@appcomponents.InfoNotice("Un plan de contrôle externe gère les tenants et les organisations de ce déploiement : la console est en lecture seule. Le journal d'audit reste disponible.")
+	@appcomponents.InfoNotice(t(ctx, "admin.read_only"))
 }
 
 // statusForm posts the opposite lifecycle status of a resource.
@@ -146,32 +148,32 @@ templ statusForm(action string, status tenantdomain.Status) {
 		if status == tenantdomain.StatusActive {
 			<input type="hidden" name="status" value="suspended"/>
 			@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) {
-				Suspendre 
+				{ t(ctx, "common.suspend") }
 			}
 		} else {
 			<input type="hidden" name="status" value="active"/>
 			@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) {
-				Réactiver 
+				{ t(ctx, "common.reactivate") }
 			}
 		}
 	</form>
 }
 
 templ adminOrganizationsPage(state adminOrganizationsState) {
-	@layout("Organisations - Console du tenant") {
+	@layout(t(ctx, "admin.organizations.title")) {
 		@adminOrganizationsMain(state)
 	}
 }
 
 templ adminOrganizationsMain(state adminOrganizationsState) {
-	<title>{ appcomponents.PageTitle(ctx, "Organisations - Console du tenant") }</title>
+	<title>{ appcomponents.PageTitle(ctx, t(ctx, "admin.organizations.title")) }</title>
 	@appcomponents.AppShell(state.Shell) {
 		@pageFrame() {
-			@consoleHeader("Organisations", "Superviser le tenant n'ouvre pas une organisation. Ajoutez-vous comme membre pour y travailler ; cette attribution est inscrite au journal d'audit.", "/admin")
+			@consoleHeader(t(ctx, "admin.organizations.heading"), t(ctx, "admin.organizations.description"), "/admin")
 			if !state.Writable {
 				@readOnlyNotice()
 			}
-			@appcomponents.ResourceList("Organisations") {
+			@appcomponents.ResourceList(t(ctx, "organizations.list_label")) {
 				for _, organization := range state.Organizations {
 					if state.Writable && organization.Status != tenantdomain.StatusDeleted {
 						@appcomponents.ResourceRow(adminOrganizationLink(organization), adminOrganizationMeta(organization), statusForm("/admin/organizations/"+organization.Slug+"/status", organization.Status))
@@ -181,17 +183,17 @@ templ adminOrganizationsMain(state adminOrganizationsState) {
 				}
 			}
 			if state.Writable {
-				@appcomponents.FormCard("Créer une organisation", "") {
+				@appcomponents.FormCard(t(ctx, "admin.organizations.create.title"), "") {
 					<form method="post" action="/admin/organizations" hx-boost="false">
 						@appcomponents.FormFields() {
-							@appcomponents.FormField("organization-slug", "Slug") {
-								@input.Input(input.Props{ID: "organization-slug", Name: "slug", Required: true, Placeholder: "Ex. : projet-alpha", Class: "font-mono", Attributes: templ.Attributes{"maxlength": "63"}})
+							@appcomponents.FormField("organization-slug", t(ctx, "common.slug")) {
+								@input.Input(input.Props{ID: "organization-slug", Name: "slug", Required: true, Placeholder: t(ctx, "common.placeholder.slug"), Class: "font-mono", Attributes: templ.Attributes{"maxlength": "63"}})
 							}
-							@appcomponents.FormField("organization-name", "Nom") {
-								@input.Input(input.Props{ID: "organization-name", Name: "name", Required: true, Placeholder: "Ex. : Projet Alpha", Attributes: templ.Attributes{"maxlength": "200"}})
+							@appcomponents.FormField("organization-name", t(ctx, "common.name")) {
+								@input.Input(input.Props{ID: "organization-name", Name: "name", Required: true, Placeholder: t(ctx, "common.placeholder.name"), Attributes: templ.Attributes{"maxlength": "200"}})
 							}
 							@button.Button(button.Props{Type: button.TypeSubmit}) {
-								Créer l'organisation 
+								{ t(ctx, "admin.organizations.create.submit") }
 							}
 						}
 					</form>
@@ -211,20 +213,20 @@ templ adminOrganizationMeta(organization tenantdomain.Organization) {
 }
 
 templ adminAccountsPage(state adminAccountsState) {
-	@layout("Comptes - Console du tenant") {
+	@layout(t(ctx, "admin.accounts.title")) {
 		@adminAccountsMain(state)
 	}
 }
 
 templ adminAccountsMain(state adminAccountsState) {
-	<title>{ appcomponents.PageTitle(ctx, "Comptes - Console du tenant") }</title>
+	<title>{ appcomponents.PageTitle(ctx, t(ctx, "admin.accounts.title")) }</title>
 	@appcomponents.AppShell(state.Shell) {
 		@pageFrame() {
-			@consoleHeader("Comptes", "Métadonnées d'identité et cycle de vie des comptes de ce tenant. Le contenu des organisations n'est pas affiché ici.", "/admin/accounts")
+			@consoleHeader(t(ctx, "admin.accounts.heading"), t(ctx, "admin.accounts.description"), "/admin/accounts")
 			if !state.Writable {
 				@readOnlyNotice()
 			}
-			@appcomponents.ResourceList("Comptes") {
+			@appcomponents.ResourceList(t(ctx, "admin.accounts.heading")) {
 				for _, account := range state.Accounts {
 					if state.Writable && account.Status != tenantdomain.StatusDeleted {
 						@appcomponents.ResourceRow(appcomponents.Text(account.Email), accountMeta(account), accountActions(account))
@@ -234,17 +236,17 @@ templ adminAccountsMain(state adminAccountsState) {
 				}
 			}
 			if state.Writable {
-				@appcomponents.FormCard("Créer un compte", "Un e-mail d'accès est envoyé. Le compte reste \"invité\" jusqu'à la première connexion.") {
+				@appcomponents.FormCard(t(ctx, "admin.accounts.create.title"), t(ctx, "admin.accounts.create.description")) {
 					<form method="post" action="/admin/accounts" hx-boost="false">
 						@appcomponents.FormFields() {
-							@appcomponents.FormField("account-email", "E-mail") {
-								@input.Input(input.Props{ID: "account-email", Name: "email", Type: "email", Required: true, Placeholder: "Ex. : utilisateur.a@exemple.fr", Attributes: templ.Attributes{"maxlength": "320"}})
+							@appcomponents.FormField("account-email", t(ctx, "common.email")) {
+								@input.Input(input.Props{ID: "account-email", Name: "email", Type: "email", Required: true, Placeholder: t(ctx, "common.placeholder.email"), Attributes: templ.Attributes{"maxlength": "320"}})
 							}
-							@appcomponents.FormField("account-role", "Rôle dans le tenant") {
-								@choiceSelect("account-role", "tenant_role", "member", []selectOption{{"member", "Membre du tenant"}, {"owner", "Propriétaire du tenant"}})
+							@appcomponents.FormField("account-role", t(ctx, "admin.accounts.create.role")) {
+								@choiceSelect("account-role", "tenant_role", "member", []selectOption{{"member", t(ctx, "admin.tenant_role.member")}, {"owner", t(ctx, "admin.tenant_role.owner")}})
 							}
 							@button.Button(button.Props{Type: button.TypeSubmit}) {
-								Créer le compte 
+								{ t(ctx, "admin.accounts.create.submit") }
 							}
 						}
 					</form>
@@ -256,13 +258,13 @@ templ adminAccountsMain(state adminAccountsState) {
 
 templ accountMeta(account tenantdomain.Account) {
 	@badge.Badge(badge.Props{Variant: badge.VariantSecondary}) {
-		{ tenantRoleLabels[account.TenantRole] }
+		{ t(ctx, tenantRoleLabels[account.TenantRole]) }
 	}
 	@appcomponents.StatusBadge(account.Status)
 	if account.FirstLoginCompleted {
-		<span>Connexion effectuée</span>
+		<span>{ t(ctx, "admin.accounts.signed_in") }</span>
 	} else {
-		<span>Invité</span>
+		<span>{ t(ctx, "admin.accounts.invited") }</span>
 	}
 }
 
@@ -271,12 +273,12 @@ templ accountActions(account tenantdomain.Account) {
 		if account.TenantRole == tenantdomain.TenantRoleOwner {
 			<input type="hidden" name="tenant_role" value="member"/>
 			@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) {
-				Retirer le rôle de propriétaire 
+				{ t(ctx, "admin.accounts.revoke_owner") }
 			}
 		} else {
 			<input type="hidden" name="tenant_role" value="owner"/>
 			@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) {
-				Nommer propriétaire du tenant 
+				{ t(ctx, "admin.accounts.grant_owner") }
 			}
 		}
 	</form>
@@ -301,31 +303,31 @@ templ choiceSelect(id, name, value string, options []selectOption) {
 }
 
 templ adminAuditPage(state adminAuditState) {
-	@layout("Journal d'audit - Console du tenant") {
+	@layout(t(ctx, "admin.audit.title")) {
 		@adminAuditMain(state)
 	}
 }
 
 templ adminAuditMain(state adminAuditState) {
-	<title>{ appcomponents.PageTitle(ctx, "Journal d'audit - Console du tenant") }</title>
+	<title>{ appcomponents.PageTitle(ctx, t(ctx, "admin.audit.title")) }</title>
 	@appcomponents.AppShell(state.Shell) {
 		@pageFrame() {
-			@consoleHeader("Journal d'audit", "Chaque modification des tenants et des organisations, y compris l'accès qu'un propriétaire du tenant s'accorde à une organisation. Les enregistrements ne sont jamais modifiés.", "/admin/audit")
+			@consoleHeader(t(ctx, "admin.audit.heading"), t(ctx, "admin.audit.description"), "/admin/audit")
 			@appcomponents.TableCard() {
 				@table.Table(table.Props{Class: "min-w-[40rem]"}) {
 					@table.Header() {
 						@table.Row() {
 							@table.Head() {
-								Date (UTC) 
+								{ t(ctx, "admin.audit.date") }
 							}
 							@table.Head() {
-								Acteur 
+								{ t(ctx, "admin.audit.actor") }
 							}
 							@table.Head() {
-								Action 
+								{ t(ctx, "admin.audit.action") }
 							}
 							@table.Head() {
-								Sujet 
+								{ t(ctx, "admin.audit.subject") }
 							}
 						}
 					}
@@ -358,29 +360,29 @@ templ adminAuditMain(state adminAuditState) {
 }
 
 templ membersPage(state membersState) {
-	@layout("Membres - " + state.Organization.Name) {
+	@layout(t(ctx, "organizations.members.title", state.Organization.Name)) {
 		@membersMain(state)
 	}
 }
 
 templ membersMain(state membersState) {
-	<title>{ appcomponents.PageTitle(ctx, "Membres - " + state.Organization.Name) }</title>
+	<title>{ appcomponents.PageTitle(ctx, t(ctx, "organizations.members.title", state.Organization.Name)) }</title>
 	@appcomponents.AppShell(state.Shell) {
 		@pageFrame() {
 			if state.Administrative {
-				@consoleHeader(state.Organization.Name, "Adhésions de "+state.Organization.Slug+". Superviser ces adhésions n'ouvre pas le contenu de l'organisation.", "/admin")
+				@consoleHeader(state.Organization.Name, t(ctx, "admin.members.description", state.Organization.Slug), "/admin")
 				<div class="-mt-2">
 					@appcomponents.LinkButton(button.Props{Href: "/admin", Variant: button.VariantLink, Size: button.SizeSm}) {
-						Toutes les organisations 
+						{ t(ctx, "admin.members.all_organizations") }
 					}
 				</div>
 			} else {
-				@appcomponents.PageHeader("Organisation - "+state.Organization.Name, "Membres", "Membres de "+state.Organization.Slug+". Une adhésion est ce qui donne accès à cette organisation.")
+				@appcomponents.PageHeader(t(ctx, "organizations.eyebrow_named", state.Organization.Name), t(ctx, "organizations.members.heading"), t(ctx, "organizations.members.description", state.Organization.Slug))
 			}
 			if !state.Writable {
 				@readOnlyNotice()
 			}
-			@appcomponents.ResourceList("Membres") {
+			@appcomponents.ResourceList(t(ctx, "organizations.members.heading")) {
 				for _, member := range state.Members {
 					if state.Organization.Status != tenantdomain.StatusDeleted && state.Writable && member.Status != tenantdomain.StatusDeleted && (state.ManageOwners || member.Role != tenantdomain.OrganizationRoleOwner) {
 						@appcomponents.ResourceRow(appcomponents.Text(member.Email), memberMeta(member, member.UserID == state.CurrentUserID), memberStatusForm(state, member))
@@ -390,22 +392,22 @@ templ membersMain(state membersState) {
 				}
 			}
 			if state.Organization.Status != tenantdomain.StatusDeleted && state.Writable {
-				@appcomponents.FormCard("Ajouter ou modifier une adhésion", "Le compte doit déjà exister dans ce tenant.") {
+				@appcomponents.FormCard(t(ctx, "organizations.members.form.title"), t(ctx, "organizations.members.form.description")) {
 					<form method="post" action={ templ.SafeURL(state.FormAction()) } hx-boost="false">
 						@appcomponents.FormFields() {
-							@appcomponents.FormField("membership-user", "Identifiant du compte") {
-								@input.Input(input.Props{ID: "membership-user", Name: "user_id", Required: true, Placeholder: "Ex. : 00000000-0000-0000-0000-000000000204", Class: "font-mono", Attributes: templ.Attributes{"maxlength": "36"}})
+							@appcomponents.FormField("membership-user", t(ctx, "organizations.members.form.account")) {
+								@input.Input(input.Props{ID: "membership-user", Name: "user_id", Required: true, Placeholder: t(ctx, "organizations.members.form.account_placeholder", "00000000-0000-0000-0000-000000000204"), Class: "font-mono", Attributes: templ.Attributes{"maxlength": "36"}})
 							}
-							@appcomponents.FormField("membership-role", "Rôle") {
+							@appcomponents.FormField("membership-role", t(ctx, "organizations.members.form.role")) {
 								if state.ManageOwners {
-									@choiceSelect("membership-role", "role", "member", []selectOption{{"member", "Membre"}, {"admin", "Administrateur"}, {"owner", "Propriétaire"}})
+									@choiceSelect("membership-role", "role", "member", []selectOption{{"member", t(ctx, "organizations.role.member")}, {"admin", t(ctx, "organizations.role.admin")}, {"owner", t(ctx, "organizations.role.owner")}})
 								} else {
-									@choiceSelect("membership-role", "role", "member", []selectOption{{"member", "Membre"}, {"admin", "Administrateur"}})
+									@choiceSelect("membership-role", "role", "member", []selectOption{{"member", t(ctx, "organizations.role.member")}, {"admin", t(ctx, "organizations.role.admin")}})
 								}
 							}
 							<input type="hidden" name="status" value="active"/>
 							@button.Button(button.Props{Type: button.TypeSubmit}) {
-								Enregistrer l'adhésion 
+								{ t(ctx, "organizations.members.form.submit") }
 							}
 						}
 					</form>
@@ -417,11 +419,11 @@ templ membersMain(state membersState) {
 
 templ memberMeta(member tenantdomain.OrganizationMember, me bool) {
 	@badge.Badge(badge.Props{Variant: badge.VariantSecondary}) {
-		{ organizationRoleLabels[member.Role] }
+		{ t(ctx, organizationRoleLabels[member.Role]) }
 	}
 	@appcomponents.StatusBadge(member.Status)
 	if me {
-		<span>Vous</span>
+		<span>{ t(ctx, "organizations.members.you") }</span>
 	}
 }
 
@@ -432,72 +434,73 @@ templ memberStatusForm(state membersState, member tenantdomain.OrganizationMembe
 		if member.Status == tenantdomain.StatusActive {
 			<input type="hidden" name="status" value="suspended"/>
 			@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) {
-				Suspendre 
+				{ t(ctx, "common.suspend") }
 			}
 		} else {
 			<input type="hidden" name="status" value="active"/>
 			@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) {
-				Réactiver 
+				{ t(ctx, "common.reactivate") }
 			}
 		}
 	</form>
 }
 
-templ noticePage(title, heading, message string) {
-	@layout(title) {
-		@noticeMain(title, heading, message)
+// noticePage and noticeMain take message keys.
+templ noticePage(titleKey, headingKey, messageKey string) {
+	@layout(t(ctx, titleKey)) {
+		@noticeMain(titleKey, headingKey, messageKey)
 	}
 }
 
-templ noticeMain(title, heading, message string) {
-	<title>{ appcomponents.PageTitle(ctx, title) }</title>
+templ noticeMain(titleKey, headingKey, messageKey string) {
+	<title>{ appcomponents.PageTitle(ctx, t(ctx, titleKey)) }</title>
 	@appcomponents.CenteredShell() {
 		<div class="grid gap-1.5">
-			<h1 class="text-xl font-semibold tracking-[-0.02em]">{ heading }</h1>
-			<p class="text-sm leading-normal text-muted-foreground">{ message }</p>
+			<h1 class="text-xl font-semibold tracking-[-0.02em]">{ t(ctx, headingKey) }</h1>
+			<p class="text-sm leading-normal text-muted-foreground">{ t(ctx, messageKey) }</p>
 		</div>
 		@appcomponents.LinkButton(button.Props{Href: "/", Variant: button.VariantOutline, Class: "w-full"}) {
-			Revenir à l'accueil 
+			{ t(ctx, "notice.back_home") }
 		}
 	}
 }
 
 templ forbiddenPage() {
-	@layout("Accès indisponible") {
+	@layout(t(ctx, "notice.no_organization.title")) {
 		@forbiddenMain()
 	}
 }
 
 templ forbiddenMain() {
-	<title>{ appcomponents.PageTitle(ctx, "Accès indisponible") }</title>
+	<title>{ appcomponents.PageTitle(ctx, t(ctx, "notice.no_organization.title")) }</title>
 	@appcomponents.CenteredShell() {
 		<div class="grid gap-1.5">
-			<h1 class="text-xl font-semibold tracking-[-0.02em]">Aucun accès à une organisation</h1>
-			<p class="text-sm leading-normal text-muted-foreground">Votre compte est actif, mais il n'a aucune adhésion active à une organisation. Contactez un administrateur.</p>
+			<h1 class="text-xl font-semibold tracking-[-0.02em]">{ t(ctx, "notice.no_organization.heading") }</h1>
+			<p class="text-sm leading-normal text-muted-foreground">{ t(ctx, "notice.no_organization.message") }</p>
 		</div>
 		<form method="post" action="/sign-out" hx-boost="false">
 			@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Class: "w-full"}) {
-				Se déconnecter 
+				{ t(ctx, "common.sign_out") }
 			}
 		</form>
 	}
 }
 
 templ notFoundPage() {
-	@layout("Page introuvable") {
+	@layout(t(ctx, "notice.not_found.title")) {
 		@notFoundMain()
 	}
 }
 
 templ notFoundMain() {
-	<title>{ appcomponents.PageTitle(ctx, "Page introuvable") }</title>
+	<title>{ appcomponents.PageTitle(ctx, t(ctx, "notice.not_found.title")) }</title>
 	@appcomponents.CenteredShell() {
 		<div class="grid gap-1.5">
-			<h1 class="text-xl font-semibold tracking-[-0.02em]">Page introuvable</h1>
-			<p class="text-sm leading-normal text-muted-foreground">Cette page n'existe pas ou n'est plus disponible.</p>
+			<h1 class="text-xl font-semibold tracking-[-0.02em]">{ t(ctx, "notice.not_found.title") }</h1>
+			<p class="text-sm leading-normal text-muted-foreground">{ t(ctx, "notice.not_found.message") }</p>
 		</div>
 		@appcomponents.LinkButton(button.Props{Href: "/", Variant: button.VariantOutline, Class: "w-full"}) {
-			Revenir à l'accueil 
+			{ t(ctx, "notice.back_home") }
 		}
 	}
 }

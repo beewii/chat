@@ -1,6 +1,7 @@
 package components
 
 import (
+	"context"
 	"reflect"
 	"testing"
 	"time"
@@ -23,7 +24,7 @@ func TestGroupConversationsByCalendarDay(t *testing.T) {
 		{ID: "d", Title: "Il y a 7 jours", UpdatedAt: at(14, 0)},
 		{ID: "e", Title: "Avant", UpdatedAt: at(13, 23)},
 	}
-	groups := GroupConversations(conversations, now, func(id string) string { return "/c/" + id })
+	groups := GroupConversations(context.Background(), conversations, now, func(id string) string { return "/c/" + id })
 	got := map[string][]string{}
 	var keys []string
 	for _, group := range groups {
@@ -36,10 +37,10 @@ func TestGroupConversationsByCalendarDay(t *testing.T) {
 	if !reflect.DeepEqual(keys, []string{"today", "week", "older"}) || !reflect.DeepEqual(got, want) {
 		t.Fatalf("groups = %v %v", keys, got)
 	}
-	if groups := GroupConversations(conversations[4:], now, func(string) string { return "" }); len(groups) != 1 || groups[0].Label != "Plus anciennes" {
+	if groups := GroupConversations(context.Background(), conversations[4:], now, func(string) string { return "" }); len(groups) != 1 || groups[0].Label != "Plus anciennes" {
 		t.Fatalf("groups without recent conversations = %+v", groups)
 	}
-	if groups := GroupConversations(nil, now, func(string) string { return "" }); len(groups) != 0 {
+	if groups := GroupConversations(context.Background(), nil, now, func(string) string { return "" }); len(groups) != 0 {
 		t.Fatalf("groups of nothing = %+v", groups)
 	}
 }
@@ -54,8 +55,8 @@ func TestConversationDate(t *testing.T) {
 		time.Date(2026, 9, 1, 9, 0, 0, 0, time.UTC):     "1er septembre",
 		time.Date(2025, 12, 24, 9, 0, 0, 0, time.UTC):   "24 décembre 2025",
 	} {
-		if got := ConversationDate(at, now); got != want {
-			t.Errorf("ConversationDate(%v) = %q, want %q", at, got, want)
+		if got := ConversationDate(context.Background(), at, now); got != want {
+			t.Errorf("ConversationDate(context.Background(), %v) = %q, want %q", at, got, want)
 		}
 	}
 }

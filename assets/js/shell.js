@@ -7,6 +7,19 @@
   var SETTINGS_KEY = "chat-settings";
   var FLASH_KEY = "chat-flash";
 
+  // The translated copy of the page, rendered by the server.
+  function message(key) {
+    var element = document.getElementById("client-messages");
+    if (!element) {
+      return key;
+    }
+    try {
+      return JSON.parse(element.textContent)[key] || key;
+    } catch (error) {
+      return key;
+    }
+  }
+
   // Storage is named rather than passed: reading window.localStorage itself
   // throws when the browser blocks it, and a setting must never stop a
   // navigation.
@@ -62,12 +75,18 @@
     if (!(event.target instanceof Element)) {
       return;
     }
-    var target = event.target.closest("[data-toggle-theme], [data-sign-out], [data-slot='dropdown-menu-radio-item'][data-href]");
+    var target = event.target.closest("[data-toggle-theme], [data-sign-out], [data-locale], [data-slot='dropdown-menu-radio-item'][data-href]");
     if (!target) {
       return;
     }
     if (target.matches("[data-toggle-theme]")) {
       setTheme(document.documentElement.classList.contains("dark") ? "light" : "dark");
+    } else if (target.matches("[data-locale]")) {
+      var localeForm = document.getElementById("locale-form");
+      if (localeForm) {
+        localeForm.elements.locale.value = target.getAttribute("data-locale");
+        localeForm.submit();
+      }
     } else if (target.matches("[data-sign-out]")) {
       var form = document.getElementById("sign-out-form");
       if (form) {
@@ -76,7 +95,9 @@
     } else {
       var name = target.querySelector("[data-organization-name]");
       if (name) {
-        write("sessionStorage", FLASH_KEY, "Organisation : " + name.textContent);
+        write("sessionStorage", FLASH_KEY, message("client.shell.organization_switched").replace("%s", function () {
+          return name.textContent;
+        }));
       }
       window.location.assign(target.getAttribute("data-href"));
     }

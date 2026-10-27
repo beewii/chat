@@ -137,11 +137,11 @@ func (s conversationState) held() bool {
 
 // composer refuses input while a reply is pending, offering to stop it,
 // while a message waits for its review, and once the model is gone.
-func (s conversationState) composer() appcomponents.Composer {
+func (s conversationState) composer(ctx context.Context) appcomponents.Composer {
 	reply, pending := s.pendingReply()
-	help := chatComposerHelp(false, s.modelUnavailable(), pending)
+	help := chatComposerHelp(ctx, false, s.modelUnavailable(), pending)
 	if s.held() && !s.modelUnavailable() {
-		help = "Votre message attend votre vérification : envoyez-le ou modifiez-le pour écrire."
+		help = t(ctx, "chat.help_review")
 	}
 	composer := appcomponents.Composer{
 		Action:      conversationPath(s.Organization.Slug, s.Conversation.ID) + "/messages",
@@ -220,14 +220,14 @@ func (h *handler) startChat(w http.ResponseWriter, r *http.Request) {
 		h.renderNewChat(w, r, status, chatState{composerState: form.refused(fieldError), Choice: chatdomain.ModelChoice{Selected: form.Model}, Problem: problem})
 	}
 	if err != nil && !isAttachmentRefusal(err) {
-		refused(http.StatusBadRequest, formUnreadable, chatProblemNone)
+		refused(http.StatusBadRequest, t(r.Context(), formUnreadable), chatProblemNone)
 		return
 	}
 	var conversation chatdomain.Conversation
 	if err == nil {
 		conversation, _, err = h.chat.StartConversation(r.Context(), chatOwner(r), gatewayToken(r), form.Model, form.Message, form.Uploads)
 	}
-	if status, message, ok := h.composerRefusal(err); ok {
+	if status, message, ok := h.composerRefusal(r.Context(), err); ok {
 		refused(status, message, chatProblemNone)
 		return
 	}
@@ -235,7 +235,7 @@ func (h *handler) startChat(w http.ResponseWriter, r *http.Request) {
 	case err == nil:
 		h.redirectToSentMessage(w, r, conversation.ID)
 	case errors.Is(err, chatdomain.ErrUnknownModel):
-		refused(http.StatusUnprocessableEntity, "Choisissez un modèle proposé par la passerelle.", chatProblemNone)
+		refused(http.StatusUnprocessableEntity, t(r.Context(), "chat.unknown_model"), chatProblemNone)
 	case chatdomain.IsGatewayFailure(err):
 		h.logger.WarnContext(r.Context(), "start conversation", "error", err)
 		refused(http.StatusServiceUnavailable, "", h.chatProblemFor(err))
@@ -289,14 +289,14 @@ func (h *handler) sendChatMessage(w http.ResponseWriter, r *http.Request) {
 		h.renderConversation(w, r, status, form.refused(fieldError))
 	}
 	if err != nil && !isAttachmentRefusal(err) {
-		refused(http.StatusBadRequest, formUnreadable)
+		refused(http.StatusBadRequest, t(r.Context(), formUnreadable))
 		return
 	}
 	conversationID := r.PathValue("conversationID")
 	if err == nil {
 		_, err = h.chat.SendMessage(r.Context(), chatOwner(r), gatewayToken(r), conversationID, form.Message, form.Uploads)
 	}
-	if status, message, ok := h.composerRefusal(err); ok {
+	if status, message, ok := h.composerRefusal(r.Context(), err); ok {
 		refused(status, message)
 		return
 	}
@@ -304,9 +304,9 @@ func (h *handler) sendChatMessage(w http.ResponseWriter, r *http.Request) {
 	case err == nil:
 		h.redirectToSentMessage(w, r, conversationID)
 	case errors.Is(err, chatdomain.ErrReplyInProgress):
-		refused(http.StatusConflict, "Une réponse est en cours. Attendez sa fin avant d'envoyer un autre message.")
+		refused(http.StatusConflict, t(r.Context(), "chat.reply_in_progress"))
 	case errors.Is(err, chatdomain.ErrReviewPending):
-		refused(http.StatusConflict, "Un message attend votre vérification. Envoyez-le ou modifiez-le avant d'en écrire un autre.")
+		refused(http.StatusConflict, t(r.Context(), "chat.review_pending"))
 	default:
 		h.chatFailure(w, r, "send chat message", err)
 	}
@@ -327,7 +327,7 @@ func (h *handler) confirmMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_, err := h.chat.ConfirmMessage(r.Context(), chatOwner(r), gatewayToken(r), conversationID, messageID)
-	if status, message, ok := h.composerRefusal(err); ok {
+	if status, message, ok := h.composerRefusal(r.Context(), err); ok {
 		h.renderConversation(w, r, status, composerState{FieldError: message})
 		return
 	}
@@ -409,14 +409,14 @@ func (h *handler) replyAction(w http.ResponseWriter, r *http.Request, operation 
 	// multipart post, as from a page served before, still gives its draft.
 	form, err := h.readComposerForm(w, r)
 	if err != nil && !isAttachmentRefusal(err) {
-		h.renderConversation(w, r, http.StatusBadRequest, composerState{FieldError: formUnreadable})
+		h.renderConversation(w, r, http.StatusBadRequest, composerState{FieldError: t(r.Context(), formUnreadable)})
 		return
 	}
 	conversationID := r.PathValue("conversationID")
 	draft := form.Message
 	switch err := action(chatOwner(r), conversationID, replyID); {
 	case errors.Is(err, chatdomain.ErrTooManyReplies):
-		h.renderConversation(w, r, http.StatusTooManyRequests, composerState{Draft: draft, FieldError: tooManyReplies})
+		h.renderConversation(w, r, http.StatusTooManyRequests, composerState{Draft: draft, FieldError: t(r.Context(), tooManyReplies)})
 	case err != nil:
 		h.chatFailure(w, r, operation, err)
 	case strings.TrimSpace(draft) != "":
@@ -488,22 +488,22 @@ func (h *handler) chatProblemFor(err error) chatProblem {
 	}
 }
 
-func chatProblemMessage(problem chatProblem) string {
+func chatProblemMessage(ctx context.Context, problem chatProblem) string {
 	switch problem {
 	case chatProblemNotConfigured:
-		return "Aucune passerelle de modèles n'est configurée pour ce déploiement. Contactez son administrateur."
+		return t(ctx, "chat.problem.not_configured")
 	case chatProblemRejected:
-		return "La passerelle de modèles a refusé les identifiants de l'application. Contactez l'administrateur du déploiement."
+		return t(ctx, "chat.problem.rejected")
 	case chatProblemRateLimited:
-		return "La passerelle de modèles refuse temporairement les demandes : un quota ou une limite de débit est atteint. Réessayez plus tard."
+		return t(ctx, "chat.problem.rate_limited")
 	case chatProblemNoModels:
-		return "La passerelle ne propose aucun modèle de conversation à cette application."
+		return t(ctx, "chat.problem.no_models")
 	case chatProblemTenantGateway:
-		return "Aucune passerelle de modèles n'est active pour ce tenant. S'il vient d'être créé, rechargez la page dans un instant ; sinon, contactez son administrateur."
+		return t(ctx, "chat.problem.tenant_gateway")
 	case chatProblemExpired:
-		return "La passerelle de modèles a refusé votre accès, qui a peut-être expiré. Déconnectez-vous, puis reconnectez-vous pour le renouveler. Vos conversations restent consultables."
+		return t(ctx, "chat.problem.expired")
 	default:
-		return "La passerelle de modèles est injoignable. Rechargez la page dans un instant. Vos conversations restent consultables."
+		return t(ctx, "chat.problem.unavailable")
 	}
 }
 
@@ -523,21 +523,22 @@ func messagePath(organizationSlug, conversationID string, messageID int64) strin
 	return conversationPath(organizationSlug, conversationID) + "/messages/" + strconv.FormatInt(messageID, 10)
 }
 
-// formUnreadable reports a form body the server could not parse.
-const formUnreadable = "Le formulaire n'a pas pu être lu. Réessayez."
+// formUnreadable is the message key of a form body the server could not
+// parse.
+const formUnreadable = "chat.form_unreadable"
 
-// tooManyReplies refuses one more reply to a member who has as many
-// generating as the chat allows at once.
-const tooManyReplies = "Trop de réponses sont en cours de génération. Attendez la fin de l'une d'elles, puis réessayez."
+// tooManyReplies is the message key that refuses one more reply to a member
+// who has as many generating as the chat allows at once.
+const tooManyReplies = "chat.too_many_replies"
 
-func messageError(err *chatdomain.ValidationError) string {
+func messageError(ctx context.Context, err *chatdomain.ValidationError) string {
 	switch {
 	case err.Message == "must not be empty":
-		return "Saisissez un message."
+		return t(ctx, "chat.message_empty")
 	case strings.HasPrefix(err.Message, "must be at most"):
-		return "Le message est trop long. Raccourcissez-le, puis réessayez."
+		return t(ctx, "chat.message_too_long")
 	default:
-		return "Saisissez un message en texte valide."
+		return t(ctx, "chat.message_invalid")
 	}
 }
 
@@ -570,15 +571,15 @@ func (h *handler) chatUsage(w http.ResponseWriter, r *http.Request) {
 		state.Budget = &appcomponents.UsageBudget{Quota: quota, Now: time.Now()}
 		// The prices complete the page; it renders without them.
 		if models, err := h.chat.Models(r.Context(), tenantFromRequest(r).ID, gatewayToken(r)); err == nil {
-			state.Tariffs = appcomponents.ModelTariffs(models)
+			state.Tariffs = appcomponents.ModelTariffs(r.Context(), models)
 		} else {
 			h.logger.WarnContext(r.Context(), "list models for the usage page", "error", err)
 		}
 	case errors.Is(err, chatdomain.ErrQuotaUnavailable):
-		state.Problem = "Votre consommation n'est pas communiquée par la passerelle de modèles pour cette organisation."
+		state.Problem = t(r.Context(), "chat.usage_unavailable")
 	case chatdomain.IsGatewayFailure(err):
 		h.logger.WarnContext(r.Context(), "read member quota", "error", err)
-		state.Problem = chatProblemMessage(h.chatProblemFor(err))
+		state.Problem = chatProblemMessage(r.Context(), h.chatProblemFor(err))
 	default:
 		h.chatFailure(w, r, "read member quota", err)
 		return
@@ -605,7 +606,7 @@ func (h *handler) usageToday(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	budget := appcomponents.UsageBudget{Quota: quota, Now: time.Now()}
-	h.render(w, r, http.StatusOK, appcomponents.UsageToday(budget.Today(), usagePath(slug), r.URL.Query().Has("current")))
+	h.render(w, r, http.StatusOK, appcomponents.UsageToday(budget.Today(r.Context()), usagePath(slug), r.URL.Query().Has("current")))
 }
 
 // conversationNotFound keeps the navigation around a conversation that does
@@ -623,9 +624,9 @@ type notFoundState struct {
 
 // greeting welcomes the member by first name, or plainly when the identity
 // gives none.
-func greeting(firstName string) string {
+func greeting(ctx context.Context, firstName string) string {
 	if firstName == "" {
-		return "Bonjour."
+		return t(ctx, "chat.greeting")
 	}
-	return "Bonjour " + firstName + "."
+	return t(ctx, "chat.greeting_name", firstName)
 }

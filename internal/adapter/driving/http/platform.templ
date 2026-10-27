@@ -11,62 +11,62 @@ import (
 )
 
 templ platformPage(state platformState) {
-	@layout("Plateforme") {
+	@layout(t(ctx, "platform.title")) {
 		@platformMain(state)
 	}
 }
 
 templ platformMain(state platformState) {
-	<title>{ appcomponents.PageTitle(ctx, "Plateforme") }</title>
+	<title>{ appcomponents.PageTitle(ctx, t(ctx, "platform.title")) }</title>
 	@appcomponents.ConsoleShell() {
 		<div class="-ml-2 flex min-h-11 items-center">
 			@appcomponents.LinkButton(button.Props{Href: "/tenants", Variant: button.VariantGhost, Size: button.SizeSm}) {
-				Choisir un tenant 
+				{ t(ctx, "tenants.choose.title") }
 			}
 		</div>
-		@appcomponents.PageHeader("Plateforme", "Tenants", "Chaque tenant est un client isolé, avec son domaine, ses comptes et ses organisations.")
+		@appcomponents.PageHeader(t(ctx, "platform.title"), t(ctx, "platform.tenants.heading"), t(ctx, "platform.tenants.description"))
 		if state.Create {
-			@appcomponents.FormCard("Créer un tenant", "") {
-				<p id="initial-organization-help" class="-mt-2.5 text-[13px] text-muted-foreground">Chaque tenant démarre avec une organisation Home. Le premier propriétaire y reçoit un accès propriétaire.</p>
+			@appcomponents.FormCard(t(ctx, "platform.create.title"), "") {
+				<p id="initial-organization-help" class="-mt-2.5 text-[13px] text-muted-foreground">{ t(ctx, "platform.create.initial_organization") }</p>
 				<form method="post" action="/platform/tenants" hx-boost="false" aria-describedby="initial-organization-help">
 					@appcomponents.FormFields() {
-						@appcomponents.FormField("tenant-name", "Nom") {
-							@input.Input(input.Props{ID: "tenant-name", Name: "name", Required: true, Placeholder: "Ex. : Projet Alpha", Attributes: templ.Attributes{"maxlength": "200"}})
+						@appcomponents.FormField("tenant-name", t(ctx, "common.name")) {
+							@input.Input(input.Props{ID: "tenant-name", Name: "name", Required: true, Placeholder: t(ctx, "common.placeholder.name"), Attributes: templ.Attributes{"maxlength": "200"}})
 						}
-						@appcomponents.FormField("tenant-slug", "Slug") {
-							@input.Input(input.Props{ID: "tenant-slug", Name: "slug", Required: true, Placeholder: "Ex. : projet-alpha", Class: "font-mono", Attributes: templ.Attributes{"maxlength": "63", "pattern": "[a-z0-9]+(?:-[a-z0-9]+)*"}})
+						@appcomponents.FormField("tenant-slug", t(ctx, "common.slug")) {
+							@input.Input(input.Props{ID: "tenant-slug", Name: "slug", Required: true, Placeholder: t(ctx, "common.placeholder.slug"), Class: "font-mono", Attributes: templ.Attributes{"maxlength": "63", "pattern": "[a-z0-9]+(?:-[a-z0-9]+)*"}})
 						}
-						@appcomponents.FormField("tenant-domain", "Domaine (facultatif)") {
-							@input.Input(input.Props{ID: "tenant-domain", Name: "domain", Placeholder: "Ex. : alpha.exemple.fr", Class: "font-mono", Attributes: templ.Attributes{"maxlength": "253"}})
+						@appcomponents.FormField("tenant-domain", t(ctx, "platform.create.domain")) {
+							@input.Input(input.Props{ID: "tenant-domain", Name: "domain", Placeholder: t(ctx, "platform.create.domain_placeholder"), Class: "font-mono", Attributes: templ.Attributes{"maxlength": "253"}})
 						}
-						@appcomponents.FormField("tenant-owner", "E-mail du premier propriétaire") {
-							@input.Input(input.Props{ID: "tenant-owner", Name: "owner_email", Type: "email", Required: true, Placeholder: "Ex. : utilisateur.a@exemple.fr", Attributes: templ.Attributes{"maxlength": "320"}})
+						@appcomponents.FormField("tenant-owner", t(ctx, "platform.create.owner_email")) {
+							@input.Input(input.Props{ID: "tenant-owner", Name: "owner_email", Type: "email", Required: true, Placeholder: t(ctx, "common.placeholder.email"), Attributes: templ.Attributes{"maxlength": "320"}})
 						}
 						@button.Button(button.Props{Type: button.TypeSubmit}) {
-							Créer le tenant 
+							{ t(ctx, "platform.create.submit") }
 						}
 					}
 				</form>
 			}
 		}
 		if len(state.Tenants) == 0 {
-			<p class="text-sm text-muted-foreground">Aucun tenant n'a été créé.</p>
+			<p class="text-sm text-muted-foreground">{ t(ctx, "platform.tenants.empty") }</p>
 		} else {
 			@appcomponents.TableCard() {
 				@table.Table(table.Props{Class: "min-w-[44rem]"}) {
 					@table.Header() {
 						@table.Row() {
 							@table.Head() {
-								Tenant 
+								{ t(ctx, "platform.tenants.column.tenant") }
 							}
 							@table.Head() {
-								Domaine 
+								{ t(ctx, "platform.tenants.column.domain") }
 							}
 							@table.Head() {
-								E-mail d'accès 
+								{ t(ctx, "platform.tenants.column.access_email") }
 							}
 							@table.Head() {
-								Actions 
+								{ t(ctx, "platform.tenants.column.actions") }
 							}
 						}
 					}
@@ -84,13 +84,13 @@ templ platformMain(state platformState) {
 								}
 								@table.Cell(table.CellProps{Class: "font-mono text-xs"}) {
 									if tenant.Domain == "" {
-										<span class="text-muted-foreground">Aucun</span>
+										<span class="text-muted-foreground">{ t(ctx, "common.none") }</span>
 									} else {
 										{ tenant.Domain }
 									}
 								}
 								@table.Cell() {
-									{ accessEmailStatus(tenant.InitialEmailStatus) }
+									{ accessEmailStatus(ctx, tenant.InitialEmailStatus) }
 								}
 								@table.Cell() {
 									<div class="flex flex-wrap gap-2">
@@ -98,7 +98,7 @@ templ platformMain(state platformState) {
 											<form method="post" action={ templ.SafeURL("/platform/tenants/" + tenant.ID + "/status") } hx-boost="false">
 												<input type="hidden" name="status" value={ oppositePlatformStatus(tenant.Status) }/>
 												@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) {
-													{ platformStatusAction(tenant.Status) }
+													{ platformStatusAction(ctx, tenant.Status) }
 												}
 											</form>
 										}
@@ -106,7 +106,7 @@ templ platformMain(state platformState) {
 											<form method="post" action={ templ.SafeURL("/platform/tenants/" + tenant.ID + "/domains/" + tenant.Domain + "/status") } hx-boost="false">
 												<input type="hidden" name="status" value="suspended"/>
 												@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) {
-													Suspendre le domaine 
+													{ t(ctx, "platform.tenants.suspend_domain") }
 												}
 											</form>
 										}

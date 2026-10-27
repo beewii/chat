@@ -15,12 +15,15 @@
 // current, then a plain link to the console, repeated in the fallback
 // navigation); without it the head shows the brand alone. The product name is rendered by
 // BrandName only, from DefaultBrandName until the brand is configurable; no
-// other component names a brand. UI copy is French. usage.templ holds
+// other component names a brand. UI copy comes from the message catalogs of
+// internal/i18n in the request language, through t(ctx, key); the strings
+// the scripts show are rendered once per page by ClientMessages. usage.templ holds
 // UsageOverview, the member's budget per period from a UsageBudget with an
 // SVG gauge for a limited period (drawn with attributes, which the CSP
 // allows), the pace of the month and the ModelTariffs of the offered models,
-// and UsageToday, the sidebar's preview of the day; amounts are written the
-// French way and dates in the server's time zone. pseudonymization.templ
+// and UsageToday, the sidebar's preview of the day; amounts, sizes and dates
+// take their separators, units and month names from the catalogs, and dates
+// are in the server's time zone. pseudonymization.templ
 // holds ReviewCard, the review of a held message, and ReplacementValues, the
 // values detected grouped by kind, each beside the short name of its
 // pseudonym, which a sent message unfolds.

@@ -1,6 +1,7 @@
 package httpadapter
 
 import (
+	"context"
 	"regexp"
 	"strings"
 	"testing"
@@ -33,7 +34,7 @@ func TestMembersPagesNameRolesAndTheViewer(t *testing.T) {
 	full, fragment := pageBodies(t, handler, "/o/main/members")
 	for _, body := range []string{full, fragment} {
 		assertContains(t, body, "Organisation - Main", ">Membres</h1>", "Administrateur", "Propriétaire", "Actif", "Suspendu", "Vous",
-			"Ajouter ou modifier une adhésion", `for="membership-user"`, `<select`, `name="role"`, `value="admin"`, ">Administrateur</option>", "Enregistrer l'adhésion")
+			"Ajouter ou modifier une adhésion", `for="membership-user"`, `<select`, `name="role"`, `value="admin"`, ">Administrateur</option>", "Enregistrer l&#39;adhésion")
 		// An admin manages members but not owners, nor appoints them.
 		if ownerOption.MatchString(body) || strings.Count(body, "Suspendre") != 1 || strings.Contains(body, "Réactiver") {
 			t.Fatal("an organization admin may act on owners")
@@ -81,8 +82,8 @@ func TestConsolePagesListResourcesInFrench(t *testing.T) {
 
 func TestAccessEmailStatus(t *testing.T) {
 	for status, want := range map[string]string{"": "Aucun", "pending": "En attente", "processing": "Envoi en cours", "sent": "Envoyé", "failed": "Échec de l'envoi", "other": "other"} {
-		if got := accessEmailStatus(status); got != want {
-			t.Errorf("accessEmailStatus(%q) = %q, want %q", status, got, want)
+		if got := accessEmailStatus(context.Background(), status); got != want {
+			t.Errorf("accessEmailStatus(context.Background(), %q) = %q, want %q", status, got, want)
 		}
 	}
 }

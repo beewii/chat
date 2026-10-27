@@ -1,0 +1,7 @@
+package components
+
+// ClientMessages renders the scripts' strings in the request language as a
+// JSON data block, which the content security policy does not execute.
+templ ClientMessages() {
+	@templ.JSONScript("client-messages", clientMessages(ctx))
+}

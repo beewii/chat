@@ -155,6 +155,7 @@ internal/adapter/driving/http/ui/             shadcn-templ primitives copied by 
 internal/adapter/driving/provisioning/        mTLS JSON control plane
 internal/cli/                                 commands, composition, and coordinated lifecycle
 internal/config/                              CHAT_* configuration
+internal/i18n/                                embedded message catalogs and language negotiation
 assets/                                       embedded CSS, fonts, scripts, HTMX, and the shadcn-templ bundle
 docs/                                         extension and operational guidance
 ```
@@ -253,7 +254,8 @@ configuration, never raw `Host`.
 
 ## Interface
 
-Pages are server-rendered in French, with the formal "vous". Signed-in tenant
+Pages are server-rendered in the request language (see Localization), with
+the formal register. Signed-in tenant
 pages share one application shell: a 260 px sidebar with the brand, the
 primary actions (new conversation, search with `Ctrl K`), the scrolling
 history, whose entries open a menu (rename, export, delete), the day's budget
@@ -286,6 +288,22 @@ Geist Mono (SIL Open Font License) are vendored under `assets/vendor/fonts`,
 since the CSP allows same-origin fonts only. Edit
 `.templ` and the CSS sources, then use repository generation targets; do not
 edit generated templ, the bundle or compiled CSS.
+
+## Localization
+
+The interface and the access email are available in English, French, and
+Spanish; French stays the default. Each request resolves its language once,
+in this order: the locale cookie set by the language switch (the account
+menu, or under the card of the sign-in and notice pages; `POST /locale`), the
+`Accept-Language` header, then `CHAT_DEFAULT_LOCALE`. Responses carry
+`Content-Language` and `Vary: Accept-Language, Cookie`. The access email uses
+`CHAT_DEFAULT_LOCALE`. Logs, the CLI, and the provisioning API stay in
+English. Templates and handlers reference stable message keys, never literal
+copy; the scripts read theirs from the `client-messages` JSON block of each
+page. English (`internal/i18n/locales/en.json`) is the source catalog; to add
+a language, copy it to `internal/i18n/locales/<tag>.json`, named after the
+canonical BCP 47 tag, and translate every value. Tests fail on a missing or
+unused key or a changed formatting verb.
 
 ## Chat
 
@@ -546,6 +564,7 @@ Important variables:
 | `CHAT_RESOURCE_OWNERSHIP` | empty; comma-separated `resource:local` or `resource:control_plane` overrides |
 | `CHAT_BASE_URL` | `http://localhost:8080` |
 | `CHAT_SESSION_TTL` | `336h` |
+| `CHAT_DEFAULT_LOCALE` | `fr`; must name a catalog in `internal/i18n/locales` |
 | `CHAT_TENANT_CACHE_TTL` | `5s` (`0` disables, maximum `1m`) |
 | `CHAT_AUTH_OIDC_PLATFORM_PERMISSIONS_CLAIM` | `permissions` |
 | `CHAT_DEV_PLATFORM_ADMIN_EMAIL` | empty; development only |

@@ -42,7 +42,7 @@ func TestAdminCreateAccountWithAndWithoutCache(t *testing.T) {
 							return tenantdomain.Account{Email: email, TenantRole: role}, nil
 						},
 					}
-					handler := NewHandler(Options{
+					handler := NewHandler(Options{DefaultLocale: "fr",
 						Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 						Auth:   auth, Tenancy: creator, BaseURL: "http://app.localhost:8080",
 						TenantCacheTTL: ttl, TenantConsoleWrites: true, Development: true,

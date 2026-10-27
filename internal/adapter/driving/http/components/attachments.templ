@@ -1,6 +1,7 @@
 package components
 
 import (
+	"context"
 	"strconv"
 	"strings"
 
@@ -14,7 +15,7 @@ import (
 // DocumentChips lists the documents of a member message by name, format and
 // size; their text is never shown.
 templ DocumentChips(documents []chatdomain.Document) {
-	@attachment.Group(attachment.GroupProps{Class: "justify-end", Attributes: templ.Attributes{"role": "list", "aria-label": "Documents joints"}}) {
+	@attachment.Group(attachment.GroupProps{Class: "justify-end", Attributes: templ.Attributes{"role": "list", "aria-label": t(ctx, "attachments.documents")}}) {
 		for _, document := range documents {
 			@attachment.Attachment(attachment.Props{Size: attachment.SizeSm, Class: "rounded-[10px] border-border bg-card", Attributes: templ.Attributes{"role": "listitem"}}) {
 				@attachment.Media() {
@@ -25,7 +26,7 @@ templ DocumentChips(documents []chatdomain.Document) {
 						{ document.Name }
 					}
 					@attachment.Description() {
-						{ DocumentFormatLabel(document.Format) + " · " + FileSize(document.SizeBytes) }
+						{ DocumentFormatLabel(ctx, document.Format) + " · " + FileSize(ctx, document.SizeBytes) }
 					}
 				}
 			}
@@ -34,31 +35,30 @@ templ DocumentChips(documents []chatdomain.Document) {
 }
 
 // attachHelp says which documents the composer takes.
-func attachHelp(limit int64) string {
-	return "Texte, Markdown, CSV, Word, OpenDocument et PDF, " + FileSize(limit) + " au total, " + strconv.Itoa(chatdomain.MaxDocuments) +
-		" documents au plus. Le texte des documents est envoyé au modèle ; les fichiers ne sont pas conservés. Les PDF numérisés ne sont pas lus."
+func attachHelp(ctx context.Context, limit int64) string {
+	return t(ctx, "attachments.help", FileSize(ctx, limit), strconv.Itoa(chatdomain.MaxDocuments))
 }
 
 // attachButton opens the file input: a label works without JavaScript.
 templ attachButton(c Composer) {
 	<label
 		for="composer-documents"
-		title={ attachHelp(c.AttachLimit) }
+		title={ attachHelp(ctx, c.AttachLimit) }
 		aria-describedby="composer-attach-help"
 		class={ "inline-flex size-10 flex-none cursor-pointer items-center justify-center rounded-full text-muted-foreground shadow-[inset_0_0_0_1px_var(--border-strong)] hover:bg-hover hover:text-foreground has-[+input:disabled]:pointer-events-none has-[+input:disabled]:opacity-50 [&_svg]:size-[18px] " + focusOutline }
 		data-attach-documents
 	>
 		@icon.Paperclip(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
-		<span class="sr-text">Joindre des documents</span>
+		<span class="sr-text">{ t(ctx, "attachments.attach") }</span>
 	</label>
 	<input type="file" id="composer-documents" name="documents" multiple accept={ documentAccept } disabled?={ c.Disabled } class="sr-text" data-composer-documents/>
-	<span id="composer-attach-help" class="sr-text">{ attachHelp(c.AttachLimit) }</span>
+	<span id="composer-attach-help" class="sr-text">{ attachHelp(ctx, c.AttachLimit) }</span>
 }
 
 // composerDocuments lists the files chosen, which chat.js fills from the
 // template; a chip removes its file.
 templ composerDocuments() {
-	@attachment.Group(attachment.GroupProps{Class: "empty:hidden", Attributes: templ.Attributes{"role": "list", "aria-label": "Documents à joindre", "data-attachment-chips": true}})
+	@attachment.Group(attachment.GroupProps{Class: "empty:hidden", Attributes: templ.Attributes{"role": "list", "aria-label": t(ctx, "attachments.chosen"), "data-attachment-chips": true}})
 	<template data-attachment-chip>
 		@attachment.Attachment(attachment.Props{Size: attachment.SizeSm, Class: "rounded-[10px] border-border bg-card", Attributes: templ.Attributes{"role": "listitem"}}) {
 			@attachment.Media() {
@@ -69,7 +69,7 @@ templ composerDocuments() {
 				@attachment.Description(attachment.DescriptionProps{Attributes: templ.Attributes{"data-chip-size": true}})
 			}
 			@attachment.Actions() {
-				@attachment.Action(attachment.ActionProps{Type: button.TypeButton, Attributes: templ.Attributes{"aria-label": "Retirer le document", "title": "Retirer", "data-chip-remove": true}}) {
+				@attachment.Action(attachment.ActionProps{Type: button.TypeButton, Attributes: templ.Attributes{"aria-label": t(ctx, "attachments.remove_document"), "title": t(ctx, "attachments.remove"), "data-chip-remove": true}}) {
 					@icon.X(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
 				}
 			}
@@ -82,6 +82,6 @@ templ composerDocuments() {
 templ reattachNotice(names []string) {
 	<p role="status" class="m-0 flex items-center gap-2 rounded-[8px] bg-muted px-3 py-2 text-[13px] text-pretty" data-reattach>
 		@icon.Paperclip(icon.Props{Class: "size-[15px] flex-none", Attributes: templ.Attributes{"aria-hidden": "true"}})
-		{ "Joignez de nouveau vos documents : " + strings.Join(names, ", ") }
+		{ t(ctx, "attachments.reattach", strings.Join(names, ", ")) }
 	</p>
 }

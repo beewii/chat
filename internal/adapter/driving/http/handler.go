@@ -20,6 +20,7 @@ import (
 	"github.com/beewii/chat/internal/adapter/driving/http/brand"
 	appcomponents "github.com/beewii/chat/internal/adapter/driving/http/components"
 	tenantdomain "github.com/beewii/chat/internal/core/tenancy/domain"
+	"github.com/beewii/chat/internal/i18n"
 )
 
 const maxRequestBody = 1 << 20
@@ -71,6 +72,11 @@ type Options struct {
 	// to the application switcher at the head of the sidebar.
 	ConsoleURL  string
 	ConsoleName string
+	// Locales defaults to the embedded catalogs. DefaultLocale is the
+	// canonical tag used when the request selects no supported language;
+	// empty means the source language.
+	Locales       *i18n.Bundle
+	DefaultLocale string
 }
 
 type handler struct {
@@ -93,6 +99,8 @@ type handler struct {
 	sessionCookieName     string
 	authRequestCookieName string
 	authHandoffCookieName string
+	localeCookieName      string
+	locales               *i18n.Bundle
 	brand                 appcomponents.Brand
 	chat                  chatService
 	gatewayDelegated      bool
@@ -121,6 +129,19 @@ func NewHandler(options Options) http.Handler {
 	if err != nil {
 		panic(fmt.Sprintf("normalize configured base URL hostname: %v", err))
 	}
+	locales := options.Locales
+	if locales == nil {
+		if locales, err = i18n.Load(); err != nil {
+			panic(fmt.Sprintf("load embedded locales: %v", err))
+		}
+	}
+	defaultLocale := i18n.Source
+	if options.DefaultLocale != "" {
+		var ok bool
+		if defaultLocale, ok = locales.Lookup(options.DefaultLocale); !ok {
+			panic(fmt.Sprintf("default locale %q is not supported", options.DefaultLocale))
+		}
+	}
 	tenancy := options.Tenancy
 	if tenancy != nil && options.TenantCacheTTL > 0 {
 		tenancy = newCachedTenancyResolver(tenancy, options.TenantCacheTTL)
@@ -136,6 +157,8 @@ func NewHandler(options Options) http.Handler {
 		sessionCookieName:     sessionCookieName(options.Development),
 		authRequestCookieName: authRequestCookieName(options.Development),
 		authHandoffCookieName: authHandoffCookieName(options.Development),
+		localeCookieName:      localeCookieName(options.Development),
+		locales:               locales,
 		brand:                 options.Brand.Brand(),
 		chat:                  options.Chat,
 		gatewayDelegated:      options.GatewayDelegated,
@@ -201,6 +224,7 @@ func NewHandler(options Options) http.Handler {
 	result = http.NewCrossOriginProtection().Handler(result)
 	result = maxBody(result, h.bodyLimit)
 	result = requestLogging(logger, result)
+	result = localize(locales, defaultLocale, h.localeCookieName, result)
 	result = recoverPanic(logger, result)
 	result = requestID(result)
 	formActionOrigins := make([]string, 0, len(options.FormActionOrigins)+1)
@@ -213,6 +237,7 @@ func NewHandler(options Options) http.Handler {
 func (h *handler) registerApplicationRoutes(mux *http.ServeMux, authLimiter *authRateLimiter) {
 	mux.HandleFunc("GET /{$}", h.requireAuth(h.home))
 	mux.HandleFunc("GET /sign-in", h.signInForm)
+	mux.HandleFunc("POST /locale", h.setLocale)
 	mux.HandleFunc("POST /sign-in/{provider}", authLimiter.middleware(h.signIn))
 	mux.HandleFunc("GET /auth/complete", h.sessionHandoff)
 	mux.HandleFunc("POST /sign-out", h.requireAuth(h.signOut))

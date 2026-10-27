@@ -1,6 +1,7 @@
 package httpadapter
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	chatdomain "github.com/beewii/chat/internal/core/chat/domain"
+	"github.com/beewii/chat/internal/i18n"
 )
 
 // age sets when a conversation was last active.
@@ -72,7 +74,7 @@ func TestSearchFindsConversationsByTitle(t *testing.T) {
 	full, fragment := pageBodies(t, f.handler, "/o/main/chat/search")
 	for _, body := range []string{full, fragment} {
 		assertContains(t, body, "<title>Rechercher - Main - Chat</title>", `role="search"`, `name="q"`, `hx-target="#search-results"`, `aria-current="page"`,
-			"Saisissez un mot du titre d'une conversation.")
+			"Saisissez un mot du titre d&#39;une conversation.")
 	}
 
 	full, fragment = pageBodies(t, f.handler, "/o/main/chat/search?q="+url.QueryEscape("  BUDGET "))
@@ -198,7 +200,7 @@ func TestMissingConversationKeepsTheShell(t *testing.T) {
 			t.Fatalf("status=%d", rec.Code)
 		}
 		assertContains(t, body, `id="app-sidebar"`, `data-slot="empty"`, "Conversation introuvable",
-			"Cette conversation n'existe pas ou n'est plus disponible. Elle a peut-être été supprimée.",
+			"Cette conversation n&#39;existe pas ou n&#39;est plus disponible. Elle a peut-être été supprimée.",
 			`href="/o/main/chat"`, `href="/o/main/chat/search"`)
 	}
 }
@@ -254,7 +256,7 @@ func TestRenameConversation(t *testing.T) {
 	req.AddCookie(session())
 	rec := httptest.NewRecorder()
 	f.handler.ServeHTTP(rec, req)
-	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), strings.ReplaceAll(formUnreadable, "'", "&#39;")) {
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), strings.ReplaceAll(i18n.T(context.Background(), formUnreadable), "'", "&#39;")) {
 		t.Fatalf("unreadable rename status=%d", rec.Code)
 	}
 }
@@ -395,7 +397,7 @@ func TestReplyActionWithAnUnreadableFormIsRefused(t *testing.T) {
 	req.AddCookie(session())
 	rec := httptest.NewRecorder()
 	f.handler.ServeHTTP(rec, req)
-	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), strings.ReplaceAll(formUnreadable, "'", "&#39;")) {
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), strings.ReplaceAll(i18n.T(context.Background(), formUnreadable), "'", "&#39;")) {
 		t.Fatalf("status=%d", rec.Code)
 	}
 	if f.store.pending(conversationIDOf(path)) {

@@ -1,6 +1,7 @@
 package httpadapter
 
 import (
+	"context"
 	"net/http"
 	"strings"
 	"time"
@@ -10,10 +11,11 @@ import (
 	tenantdomain "github.com/beewii/chat/internal/core/tenancy/domain"
 )
 
+// organizationRoleLabels holds message keys.
 var organizationRoleLabels = map[tenantdomain.OrganizationRole]string{
-	tenantdomain.OrganizationRoleOwner:  "Propriétaire",
-	tenantdomain.OrganizationRoleAdmin:  "Administrateur",
-	tenantdomain.OrganizationRoleMember: "Membre",
+	tenantdomain.OrganizationRoleOwner:  "organizations.role.owner",
+	tenantdomain.OrganizationRoleAdmin:  "organizations.role.admin",
+	tenantdomain.OrganizationRoleMember: "organizations.role.member",
 }
 
 // shell builds the navigation around a signed-in tenant page. access is the
@@ -74,7 +76,7 @@ func (h *handler) conversationGroups(r *http.Request, access tenantdomain.Organi
 		h.logger.WarnContext(r.Context(), "list conversations for the sidebar", "error", err)
 		return nil
 	}
-	return appcomponents.GroupConversations(conversations, time.Now(), func(id string) string {
+	return appcomponents.GroupConversations(r.Context(), conversations, time.Now(), func(id string) string {
 		return conversationPath(access.Organization.Slug, id)
 	})
 }
@@ -84,7 +86,7 @@ func (h *handler) conversationGroups(r *http.Request, access tenantdomain.Organi
 // organization alone when the list cannot be read, and always includes the
 // current one, which the request has just resolved.
 func (h *handler) organizationOptions(r *http.Request, current tenantdomain.OrganizationAccess) []appcomponents.OrganizationOption {
-	only := []appcomponents.OrganizationOption{organizationOption(current)}
+	only := []appcomponents.OrganizationOption{organizationOption(r.Context(), current)}
 	tenant, identity := tenantFromRequest(r), identityFromRequest(r)
 	accessible, err := h.tenancy.ListAccessibleOrganizations(r.Context(), tenant.ID, identity.ID)
 	if err != nil {
@@ -95,7 +97,7 @@ func (h *handler) organizationOptions(r *http.Request, current tenantdomain.Orga
 	listed := false
 	for _, access := range accessible {
 		listed = listed || access.Organization.Slug == current.Organization.Slug
-		options = append(options, organizationOption(access))
+		options = append(options, organizationOption(r.Context(), access))
 	}
 	if !listed {
 		options = append(only, options...)
@@ -103,8 +105,8 @@ func (h *handler) organizationOptions(r *http.Request, current tenantdomain.Orga
 	return options
 }
 
-func organizationOption(access tenantdomain.OrganizationAccess) appcomponents.OrganizationOption {
-	return appcomponents.OrganizationOption{Slug: access.Organization.Slug, Name: access.Organization.Name, Role: organizationRoleLabels[access.Role]}
+func organizationOption(ctx context.Context, access tenantdomain.OrganizationAccess) appcomponents.OrganizationOption {
+	return appcomponents.OrganizationOption{Slug: access.Organization.Slug, Name: access.Organization.Name, Role: t(ctx, organizationRoleLabels[access.Role])}
 }
 
 // displayName is the name shown for a member: the identity's display name,

@@ -9,8 +9,21 @@ import (
 	"strings"
 	"testing"
 
+	"golang.org/x/text/language"
+	"golang.org/x/text/message"
+
 	"github.com/beewii/chat/internal/core/accessmail/domain"
+	"github.com/beewii/chat/internal/i18n"
 )
+
+func printer(t *testing.T, tag language.Tag) *message.Printer {
+	t.Helper()
+	locales, err := i18n.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return locales.Printer(tag)
+}
 
 func TestSenderRejectsHeaderInjectionBeforeConnecting(t *testing.T) {
 	valid := domain.Message{ID: "message", Recipient: "owner@example.com", TenantName: "Tenant"}
@@ -22,7 +35,7 @@ func TestSenderRejectsHeaderInjectionBeforeConnecting(t *testing.T) {
 		"brand name":  func(c *Config, _ *domain.Message) { c.BrandName = "Chat\r\nBcc:x@example.com" },
 	} {
 		t.Run(name, func(t *testing.T) {
-			config, message := Config{Address: "invalid:1", From: "no-reply@example.com", BaseURL: "https://app.example.com", BrandName: "Chat"}, valid
+			config, message := Config{Address: "invalid:1", From: "no-reply@example.com", BaseURL: "https://app.example.com", BrandName: "Chat", Printer: printer(t, language.French)}, valid
 			mutate(&config, &message)
 			err := New(config).SendAccess(context.Background(), message)
 			if err == nil || !strings.Contains(err.Error(), "invalid SMTP message fields") {
@@ -38,7 +51,7 @@ func TestSenderRejectsHeaderInjectionBeforeConnecting(t *testing.T) {
 // below the 998-character limit of RFC 5322.
 func TestLongSubjectIsFoldedUnderTheLineLimit(t *testing.T) {
 	tenant, brand := strings.Repeat("漢", 66), strings.Repeat("字", 40)
-	sender := New(Config{From: "no-reply@example.com", BaseURL: "https://app.example.com", BrandName: brand})
+	sender := New(Config{From: "no-reply@example.com", BaseURL: "https://app.example.com", BrandName: brand, Printer: printer(t, language.French)})
 	body, err := sender.compose(domain.Message{ID: "m1", Recipient: "owner@example.com", TenantName: tenant})
 	if err != nil {
 		t.Fatal(err)
@@ -64,7 +77,7 @@ func TestLongSubjectIsFoldedUnderTheLineLimit(t *testing.T) {
 }
 
 func TestAccessMessageIsFrenchBrandedAndEncoded(t *testing.T) {
-	sender := New(Config{From: "no-reply@example.com", BaseURL: "https://app.example.com/", BrandName: "Aparté"})
+	sender := New(Config{From: "no-reply@example.com", BaseURL: "https://app.example.com/", BrandName: "Aparté", Printer: printer(t, language.French)})
 	body, err := sender.compose(domain.Message{ID: "m1", Recipient: "owner@example.com", TenantName: "Équipe Nord"})
 	if err != nil {
 		t.Fatal(err)
@@ -99,4 +112,32 @@ func TestAccessMessageIsFrenchBrandedAndEncoded(t *testing.T) {
 			t.Errorf("message lacks %q", want)
 		}
 	}
+}
+
+func TestAccessMessageFollowsThePrinterLanguage(t *testing.T) {
+	sender := New(Config{From: "no-reply@example.com", BaseURL: "https://app.example.com", BrandName: "Chat", Printer: printer(t, language.English)})
+	raw, err := sender.compose(domain.Message{ID: "m1", Recipient: "owner@example.com", TenantName: "North"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed, err := mail.ReadMessage(strings.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if subject := parsed.Header.Get("Subject"); subject != "Your access to North on Chat" {
+		t.Fatalf("subject=%q", subject)
+	}
+	body, err := io.ReadAll(quotedprintable.NewReader(parsed.Body))
+	if err != nil || !strings.HasPrefix(string(body), "Hello,\r\n\r\nYour access to North on Chat is ready.") {
+		t.Fatalf("body=%q err=%v", body, err)
+	}
+}
+
+func TestNewRequiresAPrinter(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Fatal("New accepted a nil Printer")
+		}
+	}()
+	New(Config{Address: "invalid:1", From: "no-reply@example.com", BaseURL: "https://app.example.com"})
 }

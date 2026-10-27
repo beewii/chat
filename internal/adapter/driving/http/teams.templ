@@ -9,40 +9,40 @@ import (
 )
 
 templ teamsPage(state teamsState) {
-	@layout("Équipes - " + state.Organization.Name) {
+	@layout(t(ctx, "teams.title", state.Organization.Name)) {
 		@teamsMain(state)
 	}
 }
 
 templ teamsMain(state teamsState) {
-	<title>{ appcomponents.PageTitle(ctx, "Équipes - " + state.Organization.Name) }</title>
+	<title>{ appcomponents.PageTitle(ctx, t(ctx, "teams.title", state.Organization.Name)) }</title>
 	@appcomponents.AppShell(state.Shell) {
 		@pageFrame() {
-			@appcomponents.PageHeader("Organisation - "+state.Organization.Name, "Équipes", "Équipes de "+state.Organization.Slug+". Une équipe regroupe des membres de l'organisation ; elle ne donne à elle seule aucun accès à l'organisation.")
+			@appcomponents.PageHeader(t(ctx, "organizations.eyebrow_named", state.Organization.Name), t(ctx, "teams.heading"), t(ctx, "teams.description", state.Organization.Slug))
 			if !state.Writable {
 				@readOnlyNotice()
 			}
 			if len(state.Teams) == 0 {
-				<p class="text-sm text-muted-foreground">Aucune équipe dans cette organisation pour l'instant.</p>
+				<p class="text-sm text-muted-foreground">{ t(ctx, "teams.empty") }</p>
 			} else {
-				@appcomponents.ResourceList("Équipes") {
+				@appcomponents.ResourceList(t(ctx, "teams.heading")) {
 					for _, team := range state.Teams {
 						@appcomponents.ResourceLinkRow(teamPath(state.Organization, team.Slug), appcomponents.Text(team.Name), teamMeta(team), nil)
 					}
 				}
 			}
 			if state.Writable {
-				@appcomponents.FormCard("Créer une équipe", "") {
+				@appcomponents.FormCard(t(ctx, "teams.create.title"), "") {
 					<form method="post" action={ templ.SafeURL("/o/" + state.Organization.Slug + "/teams") } hx-boost="false">
 						@appcomponents.FormFields() {
-							@appcomponents.FormField("team-slug", "Slug") {
-								@input.Input(input.Props{ID: "team-slug", Name: "slug", Required: true, Placeholder: "Ex. : support", Class: "font-mono", Attributes: templ.Attributes{"maxlength": "63"}})
+							@appcomponents.FormField("team-slug", t(ctx, "common.slug")) {
+								@input.Input(input.Props{ID: "team-slug", Name: "slug", Required: true, Placeholder: t(ctx, "teams.create.slug_placeholder"), Class: "font-mono", Attributes: templ.Attributes{"maxlength": "63"}})
 							}
-							@appcomponents.FormField("team-name", "Nom") {
-								@input.Input(input.Props{ID: "team-name", Name: "name", Required: true, Placeholder: "Ex. : Support", Attributes: templ.Attributes{"maxlength": "200"}})
+							@appcomponents.FormField("team-name", t(ctx, "common.name")) {
+								@input.Input(input.Props{ID: "team-name", Name: "name", Required: true, Placeholder: t(ctx, "teams.create.name_placeholder"), Attributes: templ.Attributes{"maxlength": "200"}})
 							}
 							@button.Button(button.Props{Type: button.TypeSubmit}) {
-								Créer l'équipe 
+								{ t(ctx, "teams.create.submit") }
 							}
 						}
 					</form>
@@ -58,21 +58,21 @@ templ teamMeta(team tenantdomain.Team) {
 }
 
 templ teamPage(state teamState) {
-	@layout(state.Team.Name + " - Équipes") {
+	@layout(t(ctx, "teams.team.title", state.Team.Name)) {
 		@teamMain(state)
 	}
 }
 
 templ teamMain(state teamState) {
-	<title>{ appcomponents.PageTitle(ctx, state.Team.Name + " - Équipes") }</title>
+	<title>{ appcomponents.PageTitle(ctx, t(ctx, "teams.team.title", state.Team.Name)) }</title>
 	@appcomponents.AppShell(state.Shell) {
 		@pageFrame() {
 			<div class="-ml-2">
 				@appcomponents.LinkButton(button.Props{Href: "/o/" + state.Organization.Slug + "/teams", Variant: button.VariantLink, Size: button.SizeSm}) {
-					Toutes les équipes 
+					{ t(ctx, "teams.team.all_teams") }
 				}
 			</div>
-			@appcomponents.PageHeader("Équipe de "+state.Organization.Name, state.Team.Name, "")
+			@appcomponents.PageHeader(t(ctx, "teams.team.eyebrow", state.Organization.Name), state.Team.Name, "")
 			<div class="-mt-2 flex flex-wrap items-center gap-1.5">
 				@teamMeta(state.Team)
 			</div>
@@ -80,17 +80,17 @@ templ teamMain(state teamState) {
 				@readOnlyNotice()
 			}
 			if state.TeamWritable {
-				@appcomponents.FormCard("Modifier l'équipe", "") {
+				@appcomponents.FormCard(t(ctx, "teams.team.edit.title"), "") {
 					<form method="post" action={ templ.SafeURL(state.Path()) } hx-boost="false">
 						@appcomponents.FormFields() {
-							@appcomponents.FormField("team-slug", "Slug") {
+							@appcomponents.FormField("team-slug", t(ctx, "common.slug")) {
 								@input.Input(input.Props{ID: "team-slug", Name: "slug", Value: state.Team.Slug, Required: true, Class: "font-mono", Attributes: templ.Attributes{"maxlength": "63"}})
 							}
-							@appcomponents.FormField("team-name", "Nom") {
+							@appcomponents.FormField("team-name", t(ctx, "common.name")) {
 								@input.Input(input.Props{ID: "team-name", Name: "name", Value: state.Team.Name, Required: true, Attributes: templ.Attributes{"maxlength": "200"}})
 							}
 							@button.Button(button.Props{Type: button.TypeSubmit}) {
-								Renommer l'équipe 
+								{ t(ctx, "teams.team.edit.submit") }
 							}
 						}
 					</form>
@@ -99,30 +99,30 @@ templ teamMain(state teamState) {
 							if state.Team.Status == tenantdomain.StatusActive {
 								<input type="hidden" name="status" value="suspended"/>
 								@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) {
-									Suspendre l'équipe 
+									{ t(ctx, "teams.team.suspend") }
 								}
 							} else {
 								<input type="hidden" name="status" value="active"/>
 								@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) {
-									Réactiver l'équipe 
+									{ t(ctx, "teams.team.reactivate") }
 								}
 							}
 						</form>
 						if len(state.Members) == 0 {
 							<form method="post" action={ templ.SafeURL(state.Path() + "/delete") } hx-boost="false">
 								@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) {
-									Supprimer l'équipe 
+									{ t(ctx, "teams.team.delete") }
 								}
 							</form>
 						}
 					</div>
 				}
 			}
-			<h2 class="text-[15px] font-semibold">Membres de l'équipe</h2>
+			<h2 class="text-[15px] font-semibold">{ t(ctx, "teams.members.heading") }</h2>
 			if len(state.Members) == 0 {
-				<p class="text-sm text-muted-foreground">Cette équipe n'a aucun membre.</p>
+				<p class="text-sm text-muted-foreground">{ t(ctx, "teams.members.empty") }</p>
 			} else {
-				@appcomponents.ResourceList("Membres de l'équipe") {
+				@appcomponents.ResourceList(t(ctx, "teams.members.heading")) {
 					for _, member := range state.Members {
 						if state.MembersWritable && member.Status != tenantdomain.StatusDeleted {
 							@appcomponents.ResourceRow(appcomponents.Text(member.Email), appcomponents.StatusBadge(member.Status), teamMemberActions(state, member))
@@ -134,17 +134,17 @@ templ teamMain(state teamState) {
 			}
 			if state.MembersWritable {
 				if len(state.Candidates) == 0 {
-					<p class="text-sm text-muted-foreground">Tous les membres de { state.Organization.Name } font déjà partie de cette équipe.</p>
+					<p class="text-sm text-muted-foreground">{ t(ctx, "teams.members.no_candidates", state.Organization.Name) }</p>
 				} else {
-					@appcomponents.FormCard("Ajouter un membre", "Seuls les membres de l'organisation peuvent rejoindre une équipe.") {
+					@appcomponents.FormCard(t(ctx, "teams.members.add.title"), t(ctx, "teams.members.add.description")) {
 						<form method="post" action={ templ.SafeURL(state.Path() + "/members") } hx-boost="false">
 							@appcomponents.FormFields() {
-								@appcomponents.FormField("team-member", "Membre de l'organisation") {
-									@choiceSelect("team-member", "user_id", state.Candidates[0].UserID, teamCandidateOptions(state.Candidates))
+								@appcomponents.FormField("team-member", t(ctx, "teams.members.add.member")) {
+									@choiceSelect("team-member", "user_id", state.Candidates[0].UserID, teamCandidateOptions(ctx, state.Candidates))
 								}
 								<input type="hidden" name="status" value="active"/>
 								@button.Button(button.Props{Type: button.TypeSubmit}) {
-									Ajouter le membre 
+									{ t(ctx, "teams.members.add.submit") }
 								}
 							}
 						</form>
@@ -161,18 +161,18 @@ templ teamMemberActions(state teamState, member tenantdomain.TeamMember) {
 		if member.Status == tenantdomain.StatusActive {
 			<input type="hidden" name="status" value="suspended"/>
 			@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) {
-				Suspendre 
+				{ t(ctx, "common.suspend") }
 			}
 		} else {
 			<input type="hidden" name="status" value="active"/>
 			@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) {
-				Réactiver 
+				{ t(ctx, "common.reactivate") }
 			}
 		}
 	</form>
 	<form method="post" action={ templ.SafeURL(state.Path() + "/members/" + member.UserID + "/delete") } hx-boost="false">
 		@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) {
-			Retirer 
+			{ t(ctx, "teams.members.remove") }
 		}
 	</form>
 }

@@ -25,6 +25,10 @@
 // configuration accepts but the resolver rejects is a startup that looks
 // healthy and serves nothing. Keep this the only core dependency here; anything
 // beyond validation helpers belongs in an adapter.
+//
+// DefaultLocale must name a catalog of internal/i18n by its canonical tag; it
+// is the language of last resort for pages and the language of access emails.
+// It defaults to French, the language the chat was written in.
 // Brand values are text and paths only: BrandName is 1 to 40 characters and
 // BrandTagline at most 60, both without surrounding spaces or control
 // characters; brand file paths follow the WebhookCAFile rule. The HTTP adapter
