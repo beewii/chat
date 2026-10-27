@@ -95,7 +95,7 @@
     } else {
       var name = target.querySelector("[data-organization-name]");
       if (name) {
-        write("sessionStorage", FLASH_KEY, message("client.shell.organization_switched").replace("%s", function () {
+        write("sessionStorage", FLASH_KEY, message("client.shell.organization_switched").replace("{name}", function () {
           return name.textContent;
         }));
       }
