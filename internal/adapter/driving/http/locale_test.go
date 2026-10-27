@@ -1,0 +1,219 @@
+package httpadapter
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+
+	authdomain "github.com/beewii/chat/internal/core/auth/domain"
+	tenantdomain "github.com/beewii/chat/internal/core/tenancy/domain"
+)
+
+func localizedRequest(t *testing.T, handler http.Handler, rawURL, acceptLanguage string, htmx bool, cookies ...*http.Cookie) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodGet, rawURL, nil)
+	if acceptLanguage != "" {
+		req.Header.Set("Accept-Language", acceptLanguage)
+	}
+	if htmx {
+		req.Header.Set("HX-Request", "true")
+	}
+	for _, cookie := range cookies {
+		req.AddCookie(cookie)
+	}
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	return rec
+}
+
+func TestPagesRenderInTheNegotiatedLanguage(t *testing.T) {
+	auth, tenancy := defaultFakes()
+	handler := newTestHandler(auth, tenancy, true)
+	for _, test := range []struct {
+		name, acceptLanguage string
+		cookie               *http.Cookie
+		lang, signIn         string
+	}{
+		{name: "default", lang: "fr", signIn: "Continuer avec Example"},
+		{name: "english header", acceptLanguage: "en-GB,en;q=0.9", lang: "en", signIn: "Continue with Example"},
+		{name: "spanish header", acceptLanguage: "es-419", lang: "es", signIn: "Continuar con Example"},
+		{name: "unsupported header", acceptLanguage: "de", lang: "fr", signIn: "Continuer avec Example"},
+		{name: "cookie wins", acceptLanguage: "en", cookie: &http.Cookie{Name: developmentLocaleCookieName, Value: "es"}, lang: "es", signIn: "Continuar con Example"},
+		{name: "invalid cookie ignored", acceptLanguage: "en", cookie: &http.Cookie{Name: developmentLocaleCookieName, Value: "de"}, lang: "en", signIn: "Continue with Example"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var cookies []*http.Cookie
+			if test.cookie != nil {
+				cookies = append(cookies, test.cookie)
+			}
+			full := localizedRequest(t, handler, "http://demo.localhost/sign-in", test.acceptLanguage, false, cookies...)
+			body := full.Body.String()
+			if full.Code != http.StatusOK || !strings.Contains(body, `<html lang="`+test.lang+`">`) || !strings.Contains(body, test.signIn) {
+				t.Fatalf("status=%d body=%s", full.Code, body)
+			}
+			if got := full.Header().Get("Content-Language"); got != test.lang {
+				t.Fatalf("Content-Language=%q", got)
+			}
+			if vary := full.Header().Values("Vary"); !slices.Contains(vary, "Accept-Language, Cookie") {
+				t.Fatalf("Vary=%v", vary)
+			}
+			fragment := localizedRequest(t, handler, "http://demo.localhost/sign-in", test.acceptLanguage, true, cookies...)
+			if !strings.Contains(fragment.Body.String(), test.signIn) {
+				t.Fatalf("fragment=%s", fragment.Body.String())
+			}
+		})
+	}
+}
+
+func TestTranslatedValuesAreEscaped(t *testing.T) {
+	auth, tenancy := defaultFakes()
+	auth.providers = []authdomain.Provider{{ID: "oidc", Name: "<b>SSO</b>"}}
+	rec := localizedRequest(t, newTestHandler(auth, tenancy, true), "http://demo.localhost/sign-in", "en", false)
+	if body := rec.Body.String(); strings.Contains(body, "<b>SSO</b>") || !strings.Contains(body, "Continue with &lt;b&gt;SSO&lt;/b&gt;") {
+		t.Fatalf("body=%s", body)
+	}
+}
+
+func TestAssetsAndHealthAreNotVariedByLanguage(t *testing.T) {
+	auth, tenancy := defaultFakes()
+	rec := localizedRequest(t, newTestHandler(auth, tenancy, true), "http://demo.localhost/health/live", "en", false)
+	if rec.Header().Get("Content-Language") != "" || len(rec.Header().Values("Vary")) != 0 {
+		t.Fatalf("headers=%v", rec.Header())
+	}
+}
+
+func postLocale(t *testing.T, handler http.Handler, origin string, form url.Values) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPost, "http://demo.localhost/locale", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	if origin != "" {
+		req.Header.Set("Origin", origin)
+	}
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	return rec
+}
+
+func TestSetLocaleStoresTheChoiceAndRedirectsLocally(t *testing.T) {
+	auth, tenancy := defaultFakes()
+	for _, test := range []struct{ returnTo, location string }{
+		{"/o/main/?q=1", "/o/main/?q=1"},
+		{"", "/"},
+		{"//evil.example/path", "/"},
+		{"https://evil.example/", "/"},
+		{"/\\evil.example", "/"},
+		{"javascript:alert(1)", "/"},
+		{"/ok\r\nSet-Cookie: x=y", "/"},
+	} {
+		rec := postLocale(t, newTestHandler(auth, tenancy, true), "", url.Values{"locale": {"en"}, "return_to": {test.returnTo}})
+		if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != test.location {
+			t.Fatalf("return_to %q: status=%d location=%q", test.returnTo, rec.Code, rec.Header().Get("Location"))
+		}
+		cookies := rec.Result().Cookies()
+		if len(cookies) != 1 || cookies[0].Name != developmentLocaleCookieName || cookies[0].Value != "en" || !cookies[0].HttpOnly || cookies[0].SameSite != http.SameSiteLaxMode || cookies[0].MaxAge <= 0 {
+			t.Fatalf("cookies=%+v", cookies)
+		}
+	}
+	production := postLocale(t, newTestHandler(auth, tenancy, false), "", url.Values{"locale": {"es"}})
+	if cookie := production.Result().Cookies()[0]; cookie.Name != productionLocaleCookieName || !cookie.Secure || cookie.Domain != "" || cookie.Path != "/" {
+		t.Fatalf("production cookie=%+v", cookie)
+	}
+}
+
+func TestSetLocaleRejectsUnsupportedLanguagesAndCrossOriginPosts(t *testing.T) {
+	auth, tenancy := defaultFakes()
+	handler := newTestHandler(auth, tenancy, true)
+	for _, locale := range []string{"", "de", "FR", "fr-CA"} {
+		if rec := postLocale(t, handler, "", url.Values{"locale": {locale}}); rec.Code != http.StatusBadRequest || len(rec.Result().Cookies()) != 0 {
+			t.Fatalf("locale %q: status=%d", locale, rec.Code)
+		}
+	}
+	if rec := postLocale(t, handler, "https://evil.example", url.Values{"locale": {"en"}}); rec.Code != http.StatusForbidden || len(rec.Result().Cookies()) != 0 {
+		t.Fatalf("cross-origin status=%d", rec.Code)
+	}
+}
+
+// The sign-in card offers the switch as a form; the application shell offers
+// it in the account menu, which shell.js submits through the hidden form.
+func TestLocaleSwitchIsOfferedWhereThePersonIs(t *testing.T) {
+	auth, tenancy := defaultFakes()
+	tenancy.organizations = []tenantdomain.Organization{tenancy.resolveOrganization}
+	handler := newTestHandler(auth, tenancy, true)
+	signIn := localizedRequest(t, handler, "http://demo.localhost/sign-in?x=1", "es", false).Body.String()
+	for _, want := range []string{`action="/locale"`, `name="return_to" value="/sign-in?x=1"`, `value="es" lang="es" aria-pressed="true"`, `value="fr" lang="fr" aria-pressed="false"`, `title="Français"`} {
+		if !strings.Contains(signIn, want) {
+			t.Fatalf("sign-in lacks %q", want)
+		}
+	}
+	shell := localizedRequest(t, handler, "http://demo.localhost/o/main/", "en", false, &http.Cookie{Name: developmentSessionCookieName, Value: "valid"})
+	body := shell.Body.String()
+	for _, want := range []string{`id="locale-form"`, `name="return_to" value="/o/main/"`, `data-locale="es"`, `data-locale="fr"`, `id="client-messages"`} {
+		if shell.Code != http.StatusOK || !strings.Contains(body, want) {
+			t.Fatalf("shell status=%d lacks %q", shell.Code, want)
+		}
+	}
+}
+
+// dynamicPrefixes are the key groups a caller completes at runtime; every
+// other catalog key must appear literally in a template, a Go file or a script.
+var dynamicPrefixes = []string{"locale.", "email."}
+
+var (
+	translateCall = regexp.MustCompile(`\bt\((?:ctx|r\.Context\(\)), "([^"]*)"`)
+	keyLiteral    = regexp.MustCompile(`"([a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+)"`)
+)
+
+// TestMessageKeysMatchTheSourceCatalog keeps the code and locales/en.json in
+// step: every key the code translates exists, and every catalog key is used.
+func TestMessageKeysMatchTheSourceCatalog(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "..", "i18n", "locales", "en.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var catalog map[string]any
+	if err := json.Unmarshal(data, &catalog); err != nil {
+		t.Fatal(err)
+	}
+	var sources []string
+	for _, pattern := range []string{"*.templ", "*.go", "components/*.templ", "components/*.go", filepath.Join("..", "..", "..", "..", "assets", "js", "*.js")} {
+		paths, err := filepath.Glob(pattern)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, path := range paths {
+			if !strings.HasSuffix(path, "_test.go") && !strings.HasSuffix(path, "_templ.go") {
+				sources = append(sources, path)
+			}
+		}
+	}
+	used := map[string]bool{}
+	for _, source := range sources {
+		content, err := os.ReadFile(source)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, match := range translateCall.FindAllStringSubmatch(string(content), -1) {
+			if key := match[1]; !strings.HasSuffix(key, ".") {
+				if _, ok := catalog[key]; !ok {
+					t.Errorf("%s: key %q is not in en.json", source, key)
+				}
+			}
+		}
+		for _, match := range keyLiteral.FindAllStringSubmatch(string(content), -1) {
+			used[match[1]] = true
+		}
+	}
+	for key := range catalog {
+		dynamic := slices.ContainsFunc(dynamicPrefixes, func(prefix string) bool { return strings.HasPrefix(key, prefix) })
+		if !dynamic && !used[key] {
+			t.Errorf("key %q in en.json is unused", key)
+		}
+	}
+}

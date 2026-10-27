@@ -23,26 +23,26 @@ const SearchDialogID = "search-dialog"
 templ ConversationActions(conversation ConversationLink) {
 	@dropdownmenu.Item(dropdownmenu.ItemProps{Href: conversation.Href + "/rename", Class: menuItem, Attributes: templ.Attributes{"data-rename-conversation": conversation.ID}}) {
 		@icon.Pencil(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
-		Renommer
+		{ t(ctx, "conversation.rename") }
 	}
 	@dropdownmenu.Item(dropdownmenu.ItemProps{Href: conversation.Href + "/export", Class: menuItem, Attributes: templ.Attributes{"download": true, "hx-boost": "false"}}) {
 		@icon.Download(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
-		Exporter en Markdown
+		{ t(ctx, "conversation.export") }
 	}
 	@dropdownmenu.Separator(dropdownmenu.SeparatorProps{Class: menuSeparator})
 	@dropdownmenu.Item(dropdownmenu.ItemProps{Href: conversation.Href + "/delete", Variant: dropdownmenu.ItemVariantDestructive, Class: menuItem, Attributes: templ.Attributes{"data-delete-conversation": conversation.Href, "data-title": conversation.Title}}) {
 		@icon.Trash2(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
-		Supprimer
+		{ t(ctx, "chat.delete") }
 	}
 }
 
 // ConversationMenu is the "..." menu of the conversation in its header.
 templ ConversationMenu(conversation ConversationLink) {
 	@dropdownmenu.DropdownMenu(dropdownmenu.Props{ID: "conversation-actions"}) {
-		@button.Button(button.Props{Variant: button.VariantGhost, Class: iconButton, Attributes: mergeAttributes(dropdownmenu.Trigger(ctx), templ.Attributes{"aria-label": "Actions sur la conversation", "title": "Actions sur la conversation"})}) {
+		@button.Button(button.Props{Variant: button.VariantGhost, Class: iconButton, Attributes: mergeAttributes(dropdownmenu.Trigger(ctx), templ.Attributes{"aria-label": t(ctx, "conversation.actions"), "title": t(ctx, "conversation.actions")})}) {
 			@icon.Ellipsis(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
 		}
-		@dropdownmenu.Content(dropdownmenu.ContentProps{Align: dropdownmenu.AlignEnd, SideOffset: 4, Class: menuContent + " min-w-[220px] rounded-xl border-0 bg-popover", Attributes: templ.Attributes{"aria-label": "Actions sur la conversation"}}) {
+		@dropdownmenu.Content(dropdownmenu.ContentProps{Align: dropdownmenu.AlignEnd, SideOffset: 4, Class: menuContent + " min-w-[220px] rounded-xl border-0 bg-popover", Attributes: templ.Attributes{"aria-label": t(ctx, "conversation.actions")}}) {
 			@ConversationActions(conversation)
 		}
 	}
@@ -66,9 +66,9 @@ templ TooltipButton(label string, props button.Props) {
 // the form before it opens, and defers the post so it can be undone. A page
 // opened on .../delete opens it with its conversation.
 templ deleteDialog(target *ConversationLink) {
-	{{ title, action := "Supprimer cette conversation ?", "" }}
+	{{ title, action := t(ctx, "conversation.delete_this"), "" }}
 	if target != nil {
-		{{ title, action = "Supprimer « "+target.Title+" » ?", target.Href+"/delete" }}
+		{{ title, action = t(ctx, "conversation.delete_named", target.Title), target.Href+"/delete" }}
 	}
 	@alertdialog.AlertDialog(alertdialog.Props{ID: DeleteDialogID, DefaultOpen: target != nil}) {
 		<button hidden { alertdialog.Trigger(ctx)... } data-delete-dialog-trigger></button>
@@ -78,15 +78,15 @@ templ deleteDialog(target *ConversationLink) {
 					{ title }
 				}
 				@alertdialog.Description(alertdialog.DescriptionProps{ID: "delete-dialog-description", Class: "text-[14px] text-muted-foreground"}) {
-					La conversation et tous ses messages seront supprimés définitivement.
+					{ t(ctx, "conversation.delete_description") }
 				}
 			}
 			<form method="post" action={ templ.SafeURL(action) } hx-boost="false" data-delete-form class="flex flex-wrap justify-end gap-2">
 				@alertdialog.Cancel(alertdialog.CancelProps{Variant: button.VariantSecondary}) {
-					Annuler
+					{ t(ctx, "chat.cancel") }
 				}
 				@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantDestructive, Class: "bg-destructive text-destructive-foreground hover:bg-destructive-hover"}) {
-					Supprimer
+					{ t(ctx, "chat.delete") }
 				}
 			</form>
 		}
@@ -105,12 +105,12 @@ const searchKey = "rounded-sm border border-border bg-raised"
 templ searchDialog(shell Shell) {
 	@dialog.Dialog(dialog.Props{ID: SearchDialogID}) {
 		<button hidden { dialog.TriggerFor(SearchDialogID)... } data-search-dialog-trigger></button>
-		@dialog.Content(dialog.ContentProps{HideCloseButton: true, Class: "top-[12vh] flex max-h-[min(640px,calc(100svh-24vh))] w-[min(620px,calc(100vw-16px))] max-w-none! translate-y-0 flex-col gap-0 overflow-hidden rounded-2xl bg-popover p-0 text-[14px] shadow-lg ring-0 sm:max-w-none!", Attributes: templ.Attributes{"aria-label": "Rechercher une conversation", "data-search-dialog": true}}) {
-			@command.Command(command.Props{ID: "search-command", Label: "Rechercher une conversation", Class: "min-h-0 flex-1 rounded-none! bg-transparent p-0"}) {
+		@dialog.Content(dialog.ContentProps{HideCloseButton: true, Class: "top-[12vh] flex max-h-[min(640px,calc(100svh-24vh))] w-[min(620px,calc(100vw-16px))] max-w-none! translate-y-0 flex-col gap-0 overflow-hidden rounded-2xl bg-popover p-0 text-[14px] shadow-lg ring-0 sm:max-w-none!", Attributes: templ.Attributes{"aria-label": t(ctx, "conversation.search_label"), "data-search-dialog": true}}) {
+			@command.Command(command.Props{ID: "search-command", Label: t(ctx, "conversation.search_label"), Class: "min-h-0 flex-1 rounded-none! bg-transparent p-0"}) {
 				<div class="px-4 pt-4 pb-3">
-					@command.Input(command.InputProps{ID: "search-dialog-query", Placeholder: "Rechercher dans les titres", Class: "text-[15px] placeholder:text-muted-foreground", Attributes: templ.Attributes{"type": "search", "maxlength": "200"}})
+					@command.Input(command.InputProps{ID: "search-dialog-query", Placeholder: t(ctx, "chat.search_placeholder"), Class: "text-[15px] placeholder:text-muted-foreground", Attributes: templ.Attributes{"type": "search", "maxlength": "200"}})
 				</div>
-				@command.List(command.ListProps{Label: "Conversations", Class: "max-h-none min-h-0 flex-1 border-t border-border px-2 py-2"}) {
+				@command.List(command.ListProps{Label: t(ctx, "conversation.list_label"), Class: "max-h-none min-h-0 flex-1 border-t border-border px-2 py-2"}) {
 					for _, group := range shell.ConversationGroups {
 						@command.Group(command.GroupProps{ID: "search-group-" + group.Key, Heading: group.Label, Class: "p-0 pb-2 **:[[cmdk-group-heading]]:px-3 **:[[cmdk-group-heading]]:pt-1.5 **:[[cmdk-group-heading]]:pb-1 **:[[cmdk-group-heading]]:text-[12px] **:[[cmdk-group-heading]]:font-medium **:[[cmdk-group-heading]]:text-muted-foreground"}) {
 							for _, conversation := range group.Conversations {
@@ -122,15 +122,15 @@ templ searchDialog(shell Shell) {
 									@icon.MessageSquare(icon.Props{Size: 16, Class: "size-4 flex-none text-muted-foreground", Attributes: templ.Attributes{"aria-hidden": "true"}})
 									<span class="min-w-0 flex-1 truncate">{ conversation.Title }</span>
 									if conversation.Href == shell.ActiveConversation {
-										<span class="flex-none text-[12px] text-muted-foreground">Ouverte</span>
+										<span class="flex-none text-[12px] text-muted-foreground">{ t(ctx, "conversation.open") }</span>
 									}
 								}
 							}
 						}
 					}
 					@command.Empty(command.EmptyProps{Class: "grid gap-1 px-4 py-8 text-center"}) {
-						<p class="m-0 font-semibold">Aucune conversation récente ne correspond</p>
-						<p class="m-0 text-[13px] text-pretty text-muted-foreground">La liste porte sur vos conversations les plus récentes : recherchez dans toutes vos conversations ci-dessous.</p>
+						<p class="m-0 font-semibold">{ t(ctx, "conversation.no_recent_match") }</p>
+						<p class="m-0 text-[13px] text-pretty text-muted-foreground">{ t(ctx, "conversation.no_recent_match_body") }</p>
 					}
 				}
 			}
@@ -146,28 +146,30 @@ templ searchDialog(shell Shell) {
 								↓
 							}
 						}
-						pour parcourir
+						{ t(ctx, "conversation.key_browse") }
 					</span>
 					<span class="inline-flex items-center gap-1.5">
 						@kbd.Kbd(kbd.Props{Class: searchKey}) {
-							Entrée
+							{ t(ctx, "conversation.key_enter") }
 						}
-						pour ouvrir
+						{ t(ctx, "conversation.key_open") }
 					</span>
 					<span class="inline-flex items-center gap-1.5">
 						@kbd.Kbd(kbd.Props{Class: searchKey}) {
-							Échap
+							{ t(ctx, "conversation.key_escape") }
 						}
-						pour fermer
+						{ t(ctx, "conversation.key_close") }
 					</span>
 				</span>
 				<span class="flex-1"></span>
 				<a href={ templ.SafeURL(shell.SearchHref) } data-search-all class={ "inline-flex items-center gap-1 rounded-md font-medium text-brand hover:text-brand-hover " + focusOutline }>
 					@icon.Search(icon.Props{Size: 14, Class: "size-3.5", Attributes: templ.Attributes{"aria-hidden": "true"}})
-					if shell.OrganizationName != "" {
-						{ "Rechercher dans toutes les conversations " + ofName(shell.OrganizationName) }
+					if shell.OrganizationName == "" {
+						{ t(ctx, "conversation.search_all") }
+					} else if elidesOf(shell.OrganizationName) {
+						{ t(ctx, "conversation.search_all_of_elided", shell.OrganizationName) }
 					} else {
-						Rechercher dans toutes les conversations
+						{ t(ctx, "conversation.search_all_of", shell.OrganizationName) }
 					}
 				</a>
 			</div>

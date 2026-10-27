@@ -86,7 +86,8 @@ type tenantAccountCreator interface {
 
 type signInState struct {
 	Providers []authdomain.Provider
-	Error     string
+	// Error is a message key, empty without an error.
+	Error string
 }
 
 func tenantFromRequest(r *http.Request) tenantdomain.Tenant {
@@ -155,7 +156,7 @@ func (h *handler) signIn(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		h.logger.ErrorContext(r.Context(), "start sign-in", "error", err)
-		h.renderSignIn(w, r, http.StatusOK, "La connexion est indisponible pour le moment. Réessayez dans un moment.")
+		h.renderSignIn(w, r, http.StatusOK, "auth.error.unavailable")
 		return
 	}
 	h.setCookie(w, h.authHandoffCookieName, binding, h.authRequestTTL)
@@ -170,12 +171,12 @@ func tenantHostname(r *http.Request) string {
 func (h *handler) continueSignIn(w http.ResponseWriter, r *http.Request) {
 	start := r.URL.Query().Get("start")
 	if start == "" || len(start) > callbackParamMaxLength {
-		http.Error(w, "Cette tentative de connexion n'est pas valide. Recommencez depuis /sign-in.", http.StatusBadRequest)
+		http.Error(w, t(r.Context(), "auth.error.invalid_restart", "/sign-in"), http.StatusBadRequest)
 		return
 	}
 	redirect, err := h.auth.ContinueSignIn(r.Context(), start)
 	if errors.Is(err, authservice.ErrInvalidState) {
-		http.Error(w, "Cette tentative de connexion a expiré. Recommencez depuis /sign-in.", http.StatusBadRequest)
+		http.Error(w, t(r.Context(), "auth.error.expired_restart", "/sign-in"), http.StatusBadRequest)
 		return
 	}
 	if err != nil {
@@ -197,7 +198,7 @@ func (h *handler) providerCallback(providerID string) http.HandlerFunc {
 func (h *handler) providerCallbackFor(w http.ResponseWriter, r *http.Request, providerID string) {
 	state := r.URL.Query().Get("state")
 	if state == "" || len(state) > callbackParamMaxLength {
-		h.render(w, r, http.StatusBadRequest, authFailurePage("Cette tentative de connexion n'est pas valide.", ""))
+		h.render(w, r, http.StatusBadRequest, authFailurePage("auth.error.invalid", ""))
 		return
 	}
 	binding := ""
@@ -212,15 +213,15 @@ func (h *handler) providerCallbackFor(w http.ResponseWriter, r *http.Request, pr
 				h.notFound(w, r)
 				return
 			}
-			h.render(w, r, http.StatusBadRequest, authFailurePage("Cette tentative de connexion a expiré. Recommencez depuis votre tenant.", ""))
+			h.render(w, r, http.StatusBadRequest, authFailurePage("auth.error.expired", ""))
 			return
 		}
-		h.render(w, r, http.StatusOK, authFailurePage("Le fournisseur d'identité a refusé la connexion.", h.trustedTenantURL(hostname, "/sign-in")))
+		h.render(w, r, http.StatusOK, authFailurePage("auth.error.provider_refused", h.trustedTenantURL(hostname, "/sign-in")))
 		return
 	}
 	code := r.URL.Query().Get("code")
 	if code == "" || len(code) > callbackParamMaxLength {
-		h.render(w, r, http.StatusBadRequest, authFailurePage("Cette tentative de connexion n'est pas valide.", ""))
+		h.render(w, r, http.StatusBadRequest, authFailurePage("auth.error.invalid", ""))
 		return
 	}
 	handoff, err := h.auth.CompleteProviderSignIn(r.Context(), authdomain.ProviderCallback{ProviderID: providerID, State: state, BrowserBinding: binding, Code: code})
@@ -243,12 +244,12 @@ func (h *handler) providerCallbackFor(w http.ResponseWriter, r *http.Request, pr
 }
 
 func (h *handler) renderProviderError(w http.ResponseWriter, r *http.Request, err error) {
-	status, message := http.StatusOK, "La connexion n'a pas pu aboutir. Recommencez depuis votre tenant."
+	status, message := http.StatusOK, "auth.error.failed"
 	if errors.Is(err, authservice.ErrInvalidState) {
-		status, message = http.StatusBadRequest, "Cette tentative de connexion a expiré. Recommencez depuis votre tenant."
+		status, message = http.StatusBadRequest, "auth.error.expired"
 	}
 	if errors.Is(err, authservice.ErrAccountDisabled) {
-		status, message = http.StatusForbidden, "Ce compte est suspendu. Contactez un administrateur."
+		status, message = http.StatusForbidden, "auth.error.account_suspended"
 	}
 	if !errors.Is(err, authservice.ErrInvalidState) && !errors.Is(err, authservice.ErrAccountDisabled) && !errors.Is(err, authservice.ErrProvider) && !errors.Is(err, authservice.ErrEmailNotVerified) && !errors.Is(err, authservice.ErrAccountNotProvisioned) && !errors.Is(err, authservice.ErrUnusableClaims) {
 		h.logger.ErrorContext(r.Context(), "complete provider sign-in", "error", err)
@@ -338,10 +339,10 @@ func (h *handler) selectTenant(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
-const signInInvalidOrExpired = "Cette tentative de connexion n'est pas valide ou a expiré."
+const signInInvalidOrExpired = "auth.error.invalid_or_expired"
 
-func (h *handler) renderSignIn(w http.ResponseWriter, r *http.Request, status int, message string) {
-	state := signInState{Providers: h.auth.Providers(), Error: message}
+func (h *handler) renderSignIn(w http.ResponseWriter, r *http.Request, status int, messageKey string) {
+	state := signInState{Providers: h.auth.Providers(), Error: messageKey}
 	h.renderPageOrFragment(w, r, status, signInPage(state), signInMain(state))
 }
 

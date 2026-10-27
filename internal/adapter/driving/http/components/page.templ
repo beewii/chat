@@ -26,10 +26,10 @@ templ PageHeader(eyebrow, title, description string) {
 // ConsoleTabs links the three tenant console pages. They are separate routes,
 // so the tabs are links rather than the shadcn-templ client-side tabs.
 templ ConsoleTabs(current string) {
-	<nav aria-label="Console du tenant" class="flex border-b border-border">
-		@consoleTab("/admin", "Organisations", current)
-		@consoleTab("/admin/accounts", "Comptes", current)
-		@consoleTab("/admin/audit", "Journal d'audit", current)
+	<nav aria-label={ t(ctx, "page.console.label") } class="flex border-b border-border">
+		@consoleTab("/admin", t(ctx, "page.console.organizations"), current)
+		@consoleTab("/admin/accounts", t(ctx, "page.console.accounts"), current)
+		@consoleTab("/admin/audit", t(ctx, "page.console.audit"), current)
 	</nav>
 }
 
@@ -53,7 +53,7 @@ var statusClasses = map[tenantdomain.Status]string{
 templ StatusBadge(status tenantdomain.Status) {
 	@badge.Badge(badge.Props{Variant: badge.VariantSecondary, Class: statusClasses[status]}) {
 		<span aria-hidden="true" class="size-1.5 shrink-0 rounded-full bg-current"></span>
-		{ StatusLabel(status) }
+		{ StatusLabel(ctx, status) }
 	}
 }
 

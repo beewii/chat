@@ -1,6 +1,7 @@
 package httpadapter
 
 import (
+	"context"
 	"errors"
 	"mime"
 	"net/http"
@@ -68,7 +69,7 @@ func (h *handler) searchConversations(w http.ResponseWriter, r *http.Request) {
 			state.Results = append(state.Results, searchResult{
 				Href:  conversationPath(access.Organization.Slug, conversation.ID),
 				Title: conversation.Title,
-				Date:  appcomponents.ConversationDate(conversation.UpdatedAt, now),
+				Date:  appcomponents.ConversationDate(r.Context(), conversation.UpdatedAt, now),
 			})
 		}
 	}
@@ -89,7 +90,7 @@ func (h *handler) renameConversation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := r.ParseForm(); err != nil {
-		h.renderConversationMode(w, r, http.StatusBadRequest, composerState{}, conversationRename, titleState{Error: formUnreadable})
+		h.renderConversationMode(w, r, http.StatusBadRequest, composerState{}, conversationRename, titleState{Error: t(r.Context(), formUnreadable)})
 		return
 	}
 	title, conversationID := r.PostFormValue("title"), r.PathValue("conversationID")
@@ -99,7 +100,7 @@ func (h *handler) renameConversation(w http.ResponseWriter, r *http.Request) {
 	case err == nil:
 		h.redirectToConversation(w, r, conversationID)
 	case errors.As(err, &validation):
-		h.renderConversationMode(w, r, http.StatusUnprocessableEntity, composerState{}, conversationRename, titleState{Draft: title, Error: titleError(validation)})
+		h.renderConversationMode(w, r, http.StatusUnprocessableEntity, composerState{}, conversationRename, titleState{Draft: title, Error: titleError(r.Context(), validation)})
 	default:
 		h.chatFailure(w, r, "rename conversation", err)
 	}
@@ -147,6 +148,7 @@ func (h *handler) exportConversation(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		h.logger.WarnContext(r.Context(), "list chat models", "error", err)
 	}
+	ctx := r.Context()
 	label := appcomponents.ModelLabel(conversation.Model, models)
 	parts := []string{"# " + conversation.Title}
 	for _, message := range messages {
@@ -154,27 +156,27 @@ func (h *handler) exportConversation(w http.ResponseWriter, r *http.Request) {
 		case message.Status == chatdomain.StatusReview:
 			// Not sent: it waits for the member's review.
 		case message.Role == chatdomain.RoleUser:
-			part := "**Vous :**\n\n" + message.Content
+			part := "**" + t(ctx, "chat.export.you") + "**\n\n" + message.Content
 			if len(message.Documents) > 0 {
 				names := make([]string, len(message.Documents))
 				for i, document := range message.Documents {
 					names[i] = document.Name
 				}
-				part += "\n\n> Documents joints : " + strings.Join(names, ", ")
+				part += "\n\n> " + t(ctx, "chat.export.documents", strings.Join(names, ", "))
 			}
 			parts = append(parts, part)
 		case message.Status == chatdomain.StatusPending:
-			parts = append(parts, "**"+label+" :**\n\n> Réponse en cours de génération.")
+			parts = append(parts, "**"+t(ctx, "chat.export.speaker", label)+"**\n\n> "+t(ctx, "chat.export.pending"))
 		default:
-			reply := "**" + label + " :**"
+			reply := "**" + t(ctx, "chat.export.speaker", label) + "**"
 			if message.Content != "" {
 				reply += "\n\n" + message.Content
 			}
 			switch message.Status {
 			case chatdomain.StatusStopped:
-				reply += "\n\n> Génération interrompue : la réponse est partielle."
+				reply += "\n\n> " + t(ctx, "chat.stopped")
 			case chatdomain.StatusFailed:
-				reply += "\n\n> " + appcomponents.FailureTitle(message.Failure)
+				reply += "\n\n> " + appcomponents.FailureTitle(ctx, message.Failure)
 			}
 			parts = append(parts, reply)
 		}
@@ -203,14 +205,14 @@ func exportFileName(title string) string {
 	return name + ".md"
 }
 
-func titleError(err *chatdomain.ValidationError) string {
+func titleError(ctx context.Context, err *chatdomain.ValidationError) string {
 	switch {
 	case err.Message == "must not be empty":
-		return "Saisissez un titre."
+		return t(ctx, "chat.title_empty")
 	case strings.HasPrefix(err.Message, "must be at most"):
-		return "Saisissez un titre de 80 caractères au plus."
+		return t(ctx, "chat.title_too_long", 80)
 	default:
-		return "Saisissez un titre en texte valide."
+		return t(ctx, "chat.title_invalid")
 	}
 }
 

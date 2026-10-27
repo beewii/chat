@@ -52,8 +52,9 @@ README and `doc.go` updated with any structural change, and `make verify`.
 - D5 Branding: runtime configuration through `CHAT_BRAND_*`, one image for
   every brand. The repository ships a neutral brand; the BeeWii brand is a
   deployment brand pack outside the code.
-- D6 Language: UI copy is French, formal "vous". Code, logs and documentation
-  stay English.
+- D6 Language: the UI is available in English, French and Spanish, French by
+  default (`CHAT_DEFAULT_LOCALE`), in the formal register. Code, logs and
+  documentation stay English.
 - D7 Retention: conversation data has a configurable retention, an export, and
   is deleted with its member or organization.
 - D8 License: AGPL-3.0, required by the go-anon dependency (GPL-3.0) and fit
@@ -498,7 +499,8 @@ implementation order.
 
 ## Deviations from repository rules (to document when implemented)
 
-1. UI copy is French (D6). Documented in `AGENTS.md` (slice 0).
+1. UI copy lives in message catalogs, French by default (D6). Documented in
+   `AGENTS.md` and `README.md`.
 2. The access token issued for the gateway is stored with the session in
    `delegated` mode (D2). Documented in `docs/authentication.md` and
    `internal/core/auth/doc.go` (slice 9).

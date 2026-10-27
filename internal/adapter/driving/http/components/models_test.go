@@ -1,6 +1,7 @@
 package components
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"testing"
@@ -19,13 +20,13 @@ var (
 )
 
 func TestModelBadges(t *testing.T) {
-	if got := ModelBadges(declaredModel); !slices.Equal(got, []string{"Lit les images", "Raisonnement"}) {
+	if got := ModelBadges(context.Background(), declaredModel); !slices.Equal(got, []string{"Lit les images", "Raisonnement"}) {
 		t.Errorf("declared badges = %v", got)
 	}
-	if got := ModelBadges(chatdomain.Model{Capabilities: &chatdomain.ModelCapabilities{}}); got == nil || len(got) != 0 {
+	if got := ModelBadges(context.Background(), chatdomain.Model{Capabilities: &chatdomain.ModelCapabilities{}}); got == nil || len(got) != 0 {
 		t.Errorf("a model declaring no capability has no badge but is declared, got %#v", got)
 	}
-	if got := ModelBadges(undeclaredModel); got != nil {
+	if got := ModelBadges(context.Background(), undeclaredModel); got != nil {
 		t.Errorf("undeclared badges = %v", got)
 	}
 }
@@ -42,7 +43,7 @@ func TestModelMeta(t *testing.T) {
 		{"tiny price", chatdomain.Model{Price: &chatdomain.ModelPrice{Prompt: 0.000001, Completion: 1.5, Currency: "USD"}}, []string{"Taille de contexte non déclarée", "moins de 0,01 $ / 1 500,00 $ par million de tokens (entrée / sortie)"}},
 		{"other currency", chatdomain.Model{Price: &chatdomain.ModelPrice{Prompt: 0.0025, Completion: 0.01, Currency: "CHF"}}, []string{"Taille de contexte non déclarée", "2,50 CHF / 10,00 CHF par million de tokens (entrée / sortie)"}},
 	} {
-		if got := modelMeta(tt.model); !slices.Equal(got, tt.want) {
+		if got := modelMeta(context.Background(), tt.model); !slices.Equal(got, tt.want) {
 			t.Errorf("%s: meta = %q, want %q", tt.name, got, tt.want)
 		}
 	}
@@ -93,7 +94,7 @@ func TestPseudonymizationNoticesTellModelsOfTheSameNameApart(t *testing.T) {
 		Profiles: map[string]chatdomain.ModelProfile{"acme/default": {Exact: true}, "acme/team/default": pseudonymizing, "acme/small": {Exact: true}},
 	}
 	var texts []string
-	for _, notice := range composer.pseudonymizations(OfferedLabels(composer.Models)) {
+	for _, notice := range composer.pseudonymizations(context.Background(), OfferedLabels(composer.Models)) {
 		texts = append(texts, notice.Text)
 	}
 	want := []string{
@@ -133,7 +134,7 @@ func TestModelDialogHelpers(t *testing.T) {
 	if got := optionID("acme/team/large.v2"); got != "acme-team-large-v2" {
 		t.Errorf("optionID = %q", got)
 	}
-	if modelCount(1) != "1 modèle disponible" || modelCount(40) != "40 modèles disponibles" {
+	if modelCount(context.Background(), 1) != "1 modèle disponible" || modelCount(context.Background(), 40) != "40 modèles disponibles" {
 		t.Error("modelCount wording")
 	}
 }

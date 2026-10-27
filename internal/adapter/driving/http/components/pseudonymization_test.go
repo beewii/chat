@@ -1,6 +1,7 @@
 package components
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"testing"
@@ -9,17 +10,17 @@ import (
 )
 
 func TestReviewSummaryNamesTheModelAndTheKinds(t *testing.T) {
-	if got := reviewSummary(2, "Mistral Large"); got != "La passerelle est configurée pour remplacer 2 valeurs personnelles de ce message avant de le transmettre à Mistral Large." {
+	if got := reviewSummary(context.Background(), 2, "Mistral Large"); got != "La passerelle est configurée pour remplacer 2 valeurs personnelles de ce message avant de le transmettre à Mistral Large." {
 		t.Errorf("reviewSummary = %q", got)
 	}
-	if got := reviewSummary(1, ""); !strings.HasSuffix(got, "1 valeur personnelle de ce message avant de le transmettre au modèle.") {
+	if got := reviewSummary(context.Background(), 1, ""); !strings.HasSuffix(got, "1 valeur personnelle de ce message avant de le transmettre au modèle.") {
 		t.Errorf("reviewSummary without a model = %q", got)
 	}
 	replacements := []chatdomain.Replacement{
 		{Kind: chatdomain.ReplacementEmail}, {Kind: chatdomain.ReplacementPerson}, {Kind: chatdomain.ReplacementPerson},
 		{Kind: chatdomain.ReplacementLocation}, {Kind: chatdomain.ReplacementIBAN}, {Kind: "vehicle"},
 	}
-	if got, want := fmt.Sprint(kindCounts(replacements)), "[2 personnes 1 lieu 1 autre entité 1 adresse e-mail 1 IBAN]"; got != want {
+	if got, want := fmt.Sprint(kindCounts(context.Background(), replacements)), "[2 personnes 1 lieu 1 autre entité 1 adresse e-mail 1 IBAN]"; got != want {
 		t.Errorf("kindCounts = %s, want %s", got, want)
 	}
 }

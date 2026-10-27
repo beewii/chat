@@ -9,38 +9,38 @@ import (
 )
 
 templ signInPage(state signInState) {
-	@layout("Se connecter") {
+	@layout(t(ctx, "sign_in.title")) {
 		@signInMain(state)
 	}
 }
 
 templ signInMain(state signInState) {
-	<title>{ appcomponents.PageTitle(ctx, "Se connecter") }</title>
+	<title>{ appcomponents.PageTitle(ctx, t(ctx, "sign_in.title")) }</title>
 	@appcomponents.CenteredShell() {
 		<div class="grid gap-1.5">
-			<h1 class="text-xl font-semibold tracking-[-0.02em]">Se connecter</h1>
+			<h1 class="text-xl font-semibold tracking-[-0.02em]">{ t(ctx, "sign_in.title") }</h1>
 			if len(state.Providers) == 0 {
-				<p class="text-sm leading-normal text-muted-foreground">Aucun fournisseur d'identité n'est configuré.</p>
+				<p class="text-sm leading-normal text-muted-foreground">{ t(ctx, "sign_in.no_provider") }</p>
 			} else {
-				<p class="text-sm leading-normal text-muted-foreground">Choisissez un fournisseur d'identité pour continuer.</p>
+				<p class="text-sm leading-normal text-muted-foreground">{ t(ctx, "sign_in.choose_provider") }</p>
 			}
 		</div>
 		if state.Error != "" {
 			@alert.Alert(alert.Props{Variant: alert.VariantDestructive}) {
 				@icon.CircleAlert(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
 				@alert.Description() {
-					{ state.Error }
+					{ t(ctx, state.Error) }
 				}
 			}
 		}
 		if len(state.Providers) == 0 {
-			<p class="text-sm leading-normal text-muted-foreground">Configurez un jeu complet d'identifiants GitHub, Google ou OpenID Connect.</p>
+			<p class="text-sm leading-normal text-muted-foreground">{ t(ctx, "sign_in.configure_provider") }</p>
 		} else {
 			<div class="grid gap-2">
 				for _, provider := range state.Providers {
 					<form method="post" action={ "/sign-in/" + provider.ID } hx-boost="false">
 						@button.Button(button.Props{Type: button.TypeSubmit, Class: "w-full"}) {
-							Continuer avec { provider.Name }
+							{ t(ctx, "sign_in.continue_with", provider.Name) }
 						}
 					</form>
 				}
@@ -50,17 +50,17 @@ templ signInMain(state signInState) {
 }
 
 templ tenantsPage(state tenantsState) {
-	@layout("Choisir un tenant") {
+	@layout(t(ctx, "tenants.choose.title")) {
 		@tenantsMain(state)
 	}
 }
 
 templ tenantsMain(state tenantsState) {
-	<title>{ appcomponents.PageTitle(ctx, "Choisir un tenant") }</title>
+	<title>{ appcomponents.PageTitle(ctx, t(ctx, "tenants.choose.title")) }</title>
 	@appcomponents.CenteredShell() {
-		<h1 class="text-xl font-semibold tracking-[-0.02em]">Choisir un tenant</h1>
+		<h1 class="text-xl font-semibold tracking-[-0.02em]">{ t(ctx, "tenants.choose.title") }</h1>
 		if len(state.Tenants) == 0 {
-			<p class="text-sm leading-normal text-muted-foreground">Aucun compte de tenant actif n'est disponible.</p>
+			<p class="text-sm leading-normal text-muted-foreground">{ t(ctx, "tenants.choose.empty") }</p>
 		} else {
 			<ul class="grid divide-y divide-border rounded-lg border border-border">
 				for _, tenant := range state.Tenants {
@@ -71,7 +71,7 @@ templ tenantsMain(state tenantsState) {
 						</div>
 						<form method="post" action={ "/tenants/" + tenant.TenantID + "/select" } hx-boost="false">
 							@button.Button(button.Props{Type: button.TypeSubmit, Size: button.SizeSm}) {
-								Ouvrir 
+								{ t(ctx, "tenants.choose.open") }
 							}
 						</form>
 					</li>
@@ -80,33 +80,34 @@ templ tenantsMain(state tenantsState) {
 		}
 		if state.PlatformAdmin {
 			@appcomponents.LinkButton(button.Props{Href: "/platform", Variant: button.VariantLink, Size: button.SizeSm, Class: "justify-self-start"}) {
-				Console de la plateforme 
+				{ t(ctx, "tenants.choose.platform_console") }
 			}
 		}
 		<form method="post" action="/sign-out" hx-boost="false">
 			@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Class: "w-full"}) {
-				Se déconnecter 
+				{ t(ctx, "common.sign_out") }
 			}
 		</form>
 	}
 }
 
-templ authFailurePage(message, returnURL string) {
-	@layout("Connexion impossible") {
-		@authFailureMain(message, returnURL)
+// authFailurePage and authFailureMain take a message key.
+templ authFailurePage(messageKey, returnURL string) {
+	@layout(t(ctx, "auth.failure.title")) {
+		@authFailureMain(messageKey, returnURL)
 	}
 }
 
-templ authFailureMain(message, returnURL string) {
-	<title>{ appcomponents.PageTitle(ctx, "Connexion impossible") }</title>
+templ authFailureMain(messageKey, returnURL string) {
+	<title>{ appcomponents.PageTitle(ctx, t(ctx, "auth.failure.title")) }</title>
 	@appcomponents.CenteredShell() {
 		<div class="grid gap-1.5">
-			<h1 class="text-xl font-semibold tracking-[-0.02em]">La connexion n'a pas abouti</h1>
-			<p class="text-sm leading-normal text-muted-foreground">{ message }</p>
+			<h1 class="text-xl font-semibold tracking-[-0.02em]">{ t(ctx, "auth.failure.heading") }</h1>
+			<p class="text-sm leading-normal text-muted-foreground">{ t(ctx, messageKey) }</p>
 		</div>
 		if returnURL != "" {
 			@appcomponents.LinkButton(button.Props{Href: returnURL, Class: "w-full"}) {
-				Revenir à la connexion 
+				{ t(ctx, "auth.failure.back_to_sign_in") }
 			}
 		}
 	}

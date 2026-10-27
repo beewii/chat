@@ -72,10 +72,10 @@ func TestAHeldMessageIsReviewedBeforeItIsSent(t *testing.T) {
 	full, fragment := pageBodies(t, f.handler, path)
 	for _, body := range []string{full, fragment} {
 		assertContains(t, body,
-			"Vérifiez votre message avant l'envoi",
+			"Vérifiez votre message avant l&#39;envoi",
 			"La passerelle est configurée pour remplacer 1 valeur personnelle de ce message avant de le transmettre à Small.",
 			`<ul aria-label="Valeurs détectées par type"`, ">1 personne</span>",
-			"Tel que vous l'avez écrit", "Version pseudonymisée",
+			"Tel que vous l&#39;avez écrit", "Version pseudonymisée",
 			`data-review-tabs hidden`, `data-review-tab="pseudonymized"`, `data-review-pane="written"`, `data-review-pane="pseudonymized"`,
 			`<mark data-pseudonym="`+pseudonymOfJean+`" title="Personne" class="rounded-[3px] bg-highlight`, "underline decoration-warning", ">Jean</mark>",
 			`<code data-pseudonym="`+pseudonymOfJean+`" title="Personne" class="rounded-[4px] bg-brand-soft px-1 font-mono`,
@@ -198,6 +198,6 @@ func TestTheStreamOfAReplyRendersANewerHeldMessageWithItsActions(t *testing.T) {
 	actions := path + "/messages/" + strconv.FormatInt(held.ID, 10)
 	events := f.streamEvents(t, path+"/replies/"+strconv.FormatInt(held.ID-1, 10)+"/stream", "done")
 	done := events[len(events)-1]
-	assertContains(t, done, "Bonjour, que puis-je faire ?", "Vérifiez votre message avant l'envoi", `action="`+actions+`/confirm"`, `action="`+actions+`/edit"`)
+	assertContains(t, done, "Bonjour, que puis-je faire ?", "Vérifiez votre message avant l&#39;envoi", `action="`+actions+`/confirm"`, `action="`+actions+`/edit"`)
 	refuteContains(t, done, `action="/confirm"`, `action="/edit"`)
 }

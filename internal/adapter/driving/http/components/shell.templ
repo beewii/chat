@@ -22,7 +22,7 @@ templ AppShell(shell Shell) {
 			ID:          SidebarID,
 			Collapsible: sidebar.CollapsibleIcon,
 			Class:       "border-r border-sidebar-border group-data-[side=left]:border-r",
-			Attributes:  templ.Attributes{"role": "navigation", "aria-label": "Navigation et compte"},
+			Attributes:  templ.Attributes{"role": "navigation", "aria-label": t(ctx, "shell.sidebar")},
 		}) {
 			@sidebarBrand(shell.Console)
 			if shell.OrganizationSlug != "" {
@@ -46,7 +46,7 @@ templ AppShell(shell Shell) {
 			// width once collapsed, so the fallback links are repeated here for
 			// browsers without it.
 			<noscript>
-				<nav aria-label="Navigation sans JavaScript" class={ "border-b border-border", templ.KV("md:hidden", !shell.Collapsed) }>
+				<nav aria-label={ t(ctx, "shell.fallback_navigation") } class={ "border-b border-border", templ.KV("md:hidden", !shell.Collapsed) }>
 					@accountFallback(shell)
 					@SourceNotice("px-4 pb-2")
 				</nav>
@@ -92,13 +92,13 @@ templ sidebarBrand(console AppLink) {
 				@BrandName()
 			}
 		</div>
-		@button.Button(button.Props{Variant: button.VariantGhost, Class: iconButton + " max-md:hidden group-data-[collapsible=icon]:hidden", Attributes: templ.Attributes{"aria-label": "Réduire la barre latérale", "title": "Réduire la barre latérale", "data-templ-sidebar-trigger": SidebarID}}) {
+		@button.Button(button.Props{Variant: button.VariantGhost, Class: iconButton + " max-md:hidden group-data-[collapsible=icon]:hidden", Attributes: templ.Attributes{"aria-label": t(ctx, "shell.collapse_sidebar"), "title": t(ctx, "shell.collapse_sidebar"), "data-templ-sidebar-trigger": SidebarID}}) {
 			@icon.PanelLeftClose(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
 		}
-		@button.Button(button.Props{Variant: button.VariantGhost, Class: iconButton + " hidden md:group-data-[collapsible=icon]:inline-flex", Attributes: templ.Attributes{"aria-label": "Afficher la barre latérale", "title": "Afficher la barre latérale", "data-templ-sidebar-trigger": SidebarID}}) {
+		@button.Button(button.Props{Variant: button.VariantGhost, Class: iconButton + " hidden md:group-data-[collapsible=icon]:inline-flex", Attributes: templ.Attributes{"aria-label": t(ctx, "shell.expand_sidebar"), "title": t(ctx, "shell.expand_sidebar"), "data-templ-sidebar-trigger": SidebarID}}) {
 			@icon.PanelLeftOpen(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
 		}
-		@button.Button(button.Props{Variant: button.VariantGhost, Class: iconButton + " md:hidden", Attributes: templ.Attributes{"aria-label": "Fermer la navigation", "title": "Fermer la navigation", "data-templ-sidebar-trigger": SidebarID}}) {
+		@button.Button(button.Props{Variant: button.VariantGhost, Class: iconButton + " md:hidden", Attributes: templ.Attributes{"aria-label": t(ctx, "shell.close_navigation"), "title": t(ctx, "shell.close_navigation"), "data-templ-sidebar-trigger": SidebarID}}) {
 			@icon.X(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
 		}
 	</div>
@@ -112,16 +112,16 @@ templ applicationSwitcher(console AppLink) {
 	@dropdownmenu.DropdownMenu(dropdownmenu.Props{ID: "application-menu"}) {
 		<button
 			{ dropdownmenu.Trigger(ctx)... }
-			aria-label={ "Changer d'application. Application actuelle : " + brand.Name }
+			aria-label={ t(ctx, "shell.switch_application", brand.Name) }
 			data-application-switcher
 			class={ "flex min-h-10 min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1 text-left hover:bg-sidebar-accent aria-expanded:bg-sidebar-accent max-md:min-h-11 " + focusOutline }
 		>
 			@BrandName()
 			@icon.ChevronsUpDown(icon.Props{Size: 16, Class: "text-muted-foreground", Attributes: templ.Attributes{"aria-hidden": "true"}})
 		</button>
-		@dropdownmenu.Content(dropdownmenu.ContentProps{SideOffset: 6, Class: menuContent + " w-[280px] rounded-xl border-0 bg-popover", Attributes: templ.Attributes{"aria-label": "Applications"}}) {
+		@dropdownmenu.Content(dropdownmenu.ContentProps{SideOffset: 6, Class: menuContent + " w-[280px] rounded-xl border-0 bg-popover", Attributes: templ.Attributes{"aria-label": t(ctx, "shell.applications")}}) {
 			@dropdownmenu.Label(dropdownmenu.LabelProps{Class: "px-2.5 pt-2 pb-1 text-[12px] leading-4"}) {
-				Applications
+				{ t(ctx, "shell.applications") }
 			}
 			@dropdownmenu.Item(dropdownmenu.ItemProps{Href: "/", Class: menuItem + " min-h-[52px] gap-3 bg-selected focus:bg-selected", Attributes: templ.Attributes{"aria-current": "page"}}) {
 				<span aria-hidden="true" class="grid size-7 flex-none place-items-center rounded-lg bg-tint-blue-soft text-tint-blue-strong">
@@ -167,10 +167,10 @@ templ BrandName() {
 templ SourceNotice(class string) {
 	{{ brand := BrandFrom(ctx) }}
 	<p class={ "text-[11px] leading-snug text-muted-foreground " + class }>
-		Logiciel libre sous licence AGPL-3.0
+		{ t(ctx, "shell.license") }
 		if brand.SourceURL != "" {
 			{ " - " }
-			<a href={ templ.URL(brand.SourceURL) } rel="noopener" class="text-muted-foreground underline underline-offset-2 hover:text-foreground">code source</a>
+			<a href={ templ.URL(brand.SourceURL) } rel="noopener" class="text-muted-foreground underline underline-offset-2 hover:text-foreground">{ t(ctx, "shell.source_code") }</a>
 		}
 	</p>
 }
@@ -178,7 +178,7 @@ templ SourceNotice(class string) {
 // SidebarOpenButton opens the navigation sheet below md; on wider screens the
 // collapsed sidebar is a rail with its own button.
 templ SidebarOpenButton() {
-	@button.Button(button.Props{Variant: button.VariantGhost, Class: iconButton + " md:hidden", Attributes: templ.Attributes{"aria-label": "Afficher la navigation", "title": "Afficher la navigation", "data-templ-sidebar-trigger": SidebarID}}) {
+	@button.Button(button.Props{Variant: button.VariantGhost, Class: iconButton + " md:hidden", Attributes: templ.Attributes{"aria-label": t(ctx, "shell.open_navigation"), "title": t(ctx, "shell.open_navigation"), "data-templ-sidebar-trigger": SidebarID}}) {
 		@icon.PanelLeft(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
 	}
 }
@@ -189,9 +189,9 @@ templ primaryActions(shell Shell) {
 	@sidebar.Menu(sidebar.MenuProps{Class: "gap-px px-2.5 pb-2 group-data-[collapsible=icon]:items-center group-data-[collapsible=icon]:px-2"}) {
 		if shell.ChatHref != "" {
 			@sidebar.MenuItem() {
-				@sidebar.MenuButton(sidebar.MenuButtonProps{Href: shell.ChatHref, Tooltip: "Nouvelle conversation", Class: navItemClass + " font-medium"}) {
+				@sidebar.MenuButton(sidebar.MenuButtonProps{Href: shell.ChatHref, Tooltip: t(ctx, "shell.new_conversation"), Class: navItemClass + " font-medium"}) {
 					@icon.SquarePen(icon.Props{Size: 16, Attributes: templ.Attributes{"aria-hidden": "true"}})
-					<span class="min-w-0 flex-1 truncate">Nouvelle conversation</span>
+					<span class="min-w-0 flex-1 truncate">{ t(ctx, "shell.new_conversation") }</span>
 				}
 			}
 		}
@@ -200,12 +200,12 @@ templ primaryActions(shell Shell) {
 				@sidebar.MenuButton(sidebar.MenuButtonProps{
 					Href:       shell.SearchHref,
 					IsActive:   shell.SearchHref == shell.ActiveConversation,
-					Tooltip:    "Rechercher",
+					Tooltip:    t(ctx, "shell.search"),
 					Class:      navItemClass,
 					Attributes: searchLinkAttributes(shell.SearchHref == shell.ActiveConversation),
 				}) {
 					@icon.Search(icon.Props{Size: 16, Attributes: templ.Attributes{"aria-hidden": "true"}})
-					<span class="min-w-0 flex-1 truncate">Rechercher</span>
+					<span class="min-w-0 flex-1 truncate">{ t(ctx, "shell.search") }</span>
 					@kbd.Kbd(kbd.Props{Class: "rounded-sm border border-border bg-raised max-md:hidden group-data-[collapsible=icon]:hidden", Attributes: templ.Attributes{"aria-hidden": "true"}}) {
 						Ctrl K
 					}
@@ -219,7 +219,7 @@ templ primaryActions(shell Shell) {
 // only part of the sidebar that scrolls, and the rail hides it.
 templ conversationHistory(shell Shell) {
 	if shell.SearchHref != "" {
-		<nav aria-label="Historique des conversations" class="grid gap-2 group-data-[collapsible=icon]:hidden">
+		<nav aria-label={ t(ctx, "shell.history") } class="grid gap-2 group-data-[collapsible=icon]:hidden">
 			for _, group := range shell.ConversationGroups {
 				@sidebar.Group(sidebar.GroupProps{Class: "p-0"}) {
 					@sidebar.GroupLabel(sidebar.GroupLabelProps{ID: "conversations-" + group.Key, Class: "h-7 px-2.5 text-[12px] font-semibold text-muted-foreground"}) {
@@ -233,7 +233,7 @@ templ conversationHistory(shell Shell) {
 				}
 			}
 			if len(shell.ConversationGroups) == 0 {
-				<p class="m-0 px-2.5 text-[13px] text-pretty text-muted-foreground">Aucune conversation pour l'instant.</p>
+				<p class="m-0 px-2.5 text-[13px] text-pretty text-muted-foreground">{ t(ctx, "shell.no_conversations") }</p>
 			}
 		</nav>
 	}
@@ -256,11 +256,11 @@ templ conversationLink(conversation ConversationLink, current bool) {
 		@dropdownmenu.DropdownMenu(dropdownmenu.Props{ID: "conversation-menu-" + conversation.ID}) {
 			@sidebar.MenuAction(sidebar.MenuActionProps{
 				Class:      "top-1/2! right-1 size-7 -translate-y-1/2 rounded-md opacity-0 group-hover/menu-item:opacity-100 group-focus-within/menu-item:opacity-100 aria-expanded:opacity-100 max-md:opacity-100 data-current:opacity-100 " + focusOutline,
-				Attributes: mergeAttributes(dropdownmenu.Trigger(ctx), templ.Attributes{"aria-label": "Actions sur « " + conversation.Title + " »", "data-current": current}),
+				Attributes: mergeAttributes(dropdownmenu.Trigger(ctx), templ.Attributes{"aria-label": t(ctx, "shell.conversation_actions", conversation.Title), "data-current": current}),
 			}) {
 				@icon.Ellipsis(icon.Props{Size: 16, Attributes: templ.Attributes{"aria-hidden": "true"}})
 			}
-			@dropdownmenu.Content(dropdownmenu.ContentProps{SideOffset: 4, Class: menuContent + " min-w-[220px] rounded-xl border-0 bg-popover", Attributes: templ.Attributes{"aria-label": "Actions sur « " + conversation.Title + " »"}}) {
+			@dropdownmenu.Content(dropdownmenu.ContentProps{SideOffset: 4, Class: menuContent + " min-w-[220px] rounded-xl border-0 bg-popover", Attributes: templ.Attributes{"aria-label": t(ctx, "shell.conversation_actions", conversation.Title)}}) {
 				@ConversationActions(conversation)
 			}
 		}
@@ -276,7 +276,7 @@ templ accountMenu(shell Shell) {
 	@dropdownmenu.DropdownMenu(dropdownmenu.Props{ID: "account-menu"}) {
 		<button
 			{ dropdownmenu.Trigger(ctx)... }
-			aria-label={ "Compte de " + shell.User.Name }
+			aria-label={ t(ctx, "shell.account_of", shell.User.Name) }
 			class={ "flex min-h-12 w-full cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1 text-left hover:bg-sidebar-accent aria-expanded:bg-sidebar-accent group-data-[collapsible=icon]:size-9 group-data-[collapsible=icon]:min-h-9 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:p-0 " + focusOutline }
 		>
 			@avatar.Avatar(avatar.Props{Class: "after:border-0", Attributes: templ.Attributes{"aria-hidden": "true"}}) {
@@ -292,7 +292,7 @@ templ accountMenu(shell Shell) {
 			</span>
 			@icon.ChevronsUpDown(icon.Props{Size: 16, Class: "text-muted-foreground group-data-[collapsible=icon]:hidden", Attributes: templ.Attributes{"aria-hidden": "true"}})
 		</button>
-		@dropdownmenu.Content(dropdownmenu.ContentProps{Side: dropdownmenu.SideTop, SideOffset: 4, Class: menuContent + " min-w-[240px] rounded-xl border-0 bg-popover", Attributes: templ.Attributes{"aria-label": "Compte"}}) {
+		@dropdownmenu.Content(dropdownmenu.ContentProps{Side: dropdownmenu.SideTop, SideOffset: 4, Class: menuContent + " min-w-[240px] rounded-xl border-0 bg-popover", Attributes: templ.Attributes{"aria-label": t(ctx, "shell.account")}}) {
 			<div class="grid px-2.5 pt-2 pb-2">
 				<span class="truncate font-medium">{ shell.User.Name }</span>
 				<span class="truncate text-[12px] text-muted-foreground">{ shell.User.Email }</span>
@@ -300,7 +300,7 @@ templ accountMenu(shell Shell) {
 			if len(shell.Organizations) > 1 {
 				@dropdownmenu.Separator(dropdownmenu.SeparatorProps{Class: menuSeparator})
 				@dropdownmenu.Label(dropdownmenu.LabelProps{Class: "px-2.5 pt-2 pb-1 text-[12px] leading-4"}) {
-					Organisation
+					{ t(ctx, "shell.organization") }
 				}
 				@dropdownmenu.RadioGroup(dropdownmenu.RadioGroupProps{DefaultValue: shell.OrganizationSlug}) {
 					for _, organization := range shell.Organizations {
@@ -312,7 +312,7 @@ templ accountMenu(shell Shell) {
 							<span aria-hidden="true" class="grid size-[26px] flex-none place-items-center rounded-md bg-tint-blue-soft text-[11px] font-semibold text-tint-blue-strong">{ Initials(organization.Name) }</span>
 							<span class="flex min-w-0 flex-1 flex-col">
 								<span class="truncate" data-organization-name>{ organization.Name }</span>
-								<span class="text-[12px] text-muted-foreground">Rôle : { organization.Role }</span>
+								<span class="text-[12px] text-muted-foreground">{ t(ctx, "shell.role", organization.Role) }</span>
 							</span>
 						}
 					}
@@ -323,19 +323,19 @@ templ accountMenu(shell Shell) {
 				if shell.HomeHref != "" {
 					@dropdownmenu.Item(dropdownmenu.ItemProps{Href: shell.HomeHref, Class: menuItem}) {
 						@icon.House(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
-						Accueil
+						{ t(ctx, "shell.home") }
 					}
 				}
 				if shell.User.MembersHref != "" {
 					@dropdownmenu.Item(dropdownmenu.ItemProps{Href: shell.User.MembersHref, Class: menuItem}) {
 						@icon.Users(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
-						Membres
+						{ t(ctx, "shell.members") }
 					}
 				}
 				if shell.User.TeamsHref != "" {
 					@dropdownmenu.Item(dropdownmenu.ItemProps{Href: shell.User.TeamsHref, Class: menuItem}) {
 						@icon.UsersRound(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
-						Équipes
+						{ t(ctx, "shell.teams") }
 					}
 				}
 			}
@@ -345,41 +345,44 @@ templ accountMenu(shell Shell) {
 			if shell.OrganizationSlug == "" {
 				@dropdownmenu.Item(dropdownmenu.ItemProps{Href: "/organizations", Class: menuItem}) {
 					@icon.ArrowLeftRight(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
-					Changer d'organisation
+					{ t(ctx, "shell.switch_organization") }
 				}
 			}
 			if shell.User.UsageHref != "" {
 				@dropdownmenu.Item(dropdownmenu.ItemProps{Href: shell.User.UsageHref, Class: menuItem}) {
 					@icon.Gauge(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
-					Consommation
+					{ t(ctx, "shell.usage") }
 				}
 			}
 			@dropdownmenu.Item(dropdownmenu.ItemProps{Class: menuItem, Attributes: templ.Attributes{"data-toggle-theme": true}}) {
 				<span class="contents dark:hidden">
 					@icon.Moon(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
-					Passer en thème sombre
+					{ t(ctx, "shell.theme_dark") }
 				</span>
 				<span class="hidden dark:contents">
 					@icon.Sun(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
-					Passer en thème clair
+					{ t(ctx, "shell.theme_light") }
 				</span>
 			}
 			if shell.User.TenantConsole {
 				@dropdownmenu.Item(dropdownmenu.ItemProps{Href: "/admin", Class: menuItem}) {
 					@icon.Layers(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
-					Console du tenant
+					{ t(ctx, "shell.tenant_console") }
 				}
 			}
+			@dropdownmenu.Separator(dropdownmenu.SeparatorProps{Class: menuSeparator})
+			@localeMenuItems()
 			@dropdownmenu.Separator(dropdownmenu.SeparatorProps{Class: menuSeparator})
 			// A menu item is not a submit button, so signing out submits the
 			// hidden form below.
 			@dropdownmenu.Item(dropdownmenu.ItemProps{Class: menuItem, Attributes: templ.Attributes{"data-sign-out": true}}) {
 				@icon.LogOut(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
-				Se déconnecter
+				{ t(ctx, "shell.sign_out") }
 			}
 		}
 	}
 	<form id="sign-out-form" method="post" action="/sign-out" hx-boost="false" hidden></form>
+	@LocaleForm()
 	<noscript>
 		@accountFallback(shell)
 	</noscript>
@@ -390,10 +393,10 @@ templ accountMenu(shell Shell) {
 templ accountFallback(shell Shell) {
 	<ul class="grid gap-1 px-4 py-2 text-sm">
 		if shell.ChatHref != "" {
-			<li><a href={ templ.SafeURL(shell.ChatHref) }>Nouvelle conversation</a></li>
+			<li><a href={ templ.SafeURL(shell.ChatHref) }>{ t(ctx, "shell.new_conversation") }</a></li>
 		}
 		if shell.SearchHref != "" {
-			<li><a href={ templ.SafeURL(shell.SearchHref) }>Rechercher</a></li>
+			<li><a href={ templ.SafeURL(shell.SearchHref) }>{ t(ctx, "shell.search") }</a></li>
 		}
 		for _, group := range shell.ConversationGroups {
 			for _, conversation := range group.Conversations {
@@ -401,29 +404,32 @@ templ accountFallback(shell Shell) {
 			}
 		}
 		if shell.HomeHref != "" {
-			<li><a href={ templ.SafeURL(shell.HomeHref) }>Accueil</a></li>
+			<li><a href={ templ.SafeURL(shell.HomeHref) }>{ t(ctx, "shell.home") }</a></li>
 		}
 		if shell.User.MembersHref != "" {
-			<li><a href={ templ.SafeURL(shell.User.MembersHref) }>Membres</a></li>
+			<li><a href={ templ.SafeURL(shell.User.MembersHref) }>{ t(ctx, "shell.members") }</a></li>
 		}
 		if shell.User.TeamsHref != "" {
-			<li><a href={ templ.SafeURL(shell.User.TeamsHref) }>Équipes</a></li>
+			<li><a href={ templ.SafeURL(shell.User.TeamsHref) }>{ t(ctx, "shell.teams") }</a></li>
 		}
 		if shell.User.UsageHref != "" {
-			<li><a href={ templ.SafeURL(shell.User.UsageHref) }>Consommation</a></li>
+			<li><a href={ templ.SafeURL(shell.User.UsageHref) }>{ t(ctx, "shell.usage") }</a></li>
 		}
 		if shell.OrganizationSlug == "" || len(shell.Organizations) > 1 {
-			<li><a href="/organizations">Changer d'organisation</a></li>
+			<li><a href="/organizations">{ t(ctx, "shell.switch_organization") }</a></li>
 		}
 		if shell.User.TenantConsole {
-			<li><a href="/admin">Console du tenant</a></li>
+			<li><a href="/admin">{ t(ctx, "shell.tenant_console") }</a></li>
 		}
 		if shell.Console.Href != "" {
 			<li><a href={ templ.SafeURL(shell.Console.Href) } hx-boost="false">{ shell.Console.Name }</a></li>
 		}
 		<li>
+			@LocaleSwitch()
+		</li>
+		<li>
 			<form method="post" action="/sign-out" hx-boost="false">
-				<button type="submit" class="cursor-pointer text-brand underline">Se déconnecter</button>
+				<button type="submit" class="cursor-pointer text-brand underline">{ t(ctx, "shell.sign_out") }</button>
 			</form>
 		</li>
 	</ul>
@@ -440,6 +446,7 @@ templ CenteredShell() {
 				</div>
 				{ children... }
 			</div>
+			@LocaleSwitch()
 			@SourceNotice("text-center")
 		</div>
 	</main>
@@ -455,10 +462,11 @@ templ ConsoleShell() {
 				<div class="flex min-w-0 flex-1 items-center gap-2.5">
 					@BrandName()
 				</div>
+				@LocaleSwitch()
 				<form method="post" action="/sign-out" hx-boost="false">
 					@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantGhost, Class: textActionButton}) {
 						@icon.LogOut(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
-						Se déconnecter
+						{ t(ctx, "shell.sign_out") }
 					}
 				</form>
 			</div>

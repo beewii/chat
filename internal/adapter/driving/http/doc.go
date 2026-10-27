@@ -58,8 +58,14 @@
 // by shell from the session identity and the organization access, so the
 // sidebar offers only what the roles permit (Options.ConsoleURL adds the
 // management console to its application switcher); signed-out pages and notices use
-// components.CenteredShell. Pages are French. Theme changes belong in the
-// assets/css sources.
+// components.CenteredShell. Theme changes belong in the assets/css sources.
+//
+// Every page is localized. The localize middleware resolves the request
+// language once: the locale cookie set by POST /locale, then Accept-Language,
+// then CHAT_DEFAULT_LOCALE (Options.DefaultLocale). Templates and handlers
+// read every user-visible string through t(ctx, key, args...) from the
+// embedded catalogs of the i18n package; maps of labels and notice templates
+// hold message keys, translated where they are rendered.
 //
 // The brand comes from Options.Brand, loaded by the brand subpackage at
 // startup. render stores it in the request context (components.WithBrand),

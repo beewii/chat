@@ -15,6 +15,8 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/text/message"
+
 	"github.com/beewii/chat/internal/core/accessmail/domain"
 	"github.com/beewii/chat/internal/core/accessmail/port/driven"
 )
@@ -23,14 +25,20 @@ type Config struct {
 	Address, From, Username, Password, BaseURL string
 	// BrandName names the product in the sender and the message.
 	BrandName string
-	StartTLS  bool
-	Timeout   time.Duration
+	// Printer formats the subject and body in the deployment's default
+	// language. It is required: New panics without it.
+	Printer  *message.Printer
+	StartTLS bool
+	Timeout  time.Duration
 }
 type Sender struct{ config Config }
 
 var _ driven.Sender = (*Sender)(nil)
 
 func New(config Config) *Sender {
+	if config.Printer == nil {
+		panic("smtp: Config.Printer is required")
+	}
 	if config.Timeout <= 0 {
 		config.Timeout = 15 * time.Second
 	}
@@ -110,7 +118,7 @@ func (s *Sender) SendAccess(ctx context.Context, message domain.Message) error {
 	return nil
 }
 
-// compose writes the access message in French. Headers that may carry
+// compose writes the access message in the printer's language. Headers that may carry
 // non-ASCII text (sender name, subject) are RFC 2047 encoded and the body is
 // quoted-printable, so no SMTP server has to accept 8-bit data.
 func (s *Sender) compose(message domain.Message) (string, error) {
@@ -121,9 +129,8 @@ func (s *Sender) compose(message domain.Message) (string, error) {
 		messageIDHost = "localhost"
 	}
 	from := foldEncodedWords((&mail.Address{Name: s.config.BrandName, Address: s.config.From}).String())
-	subject := foldEncodedWords(mime.QEncoding.Encode("utf-8", "Votre accès à "+message.TenantName+" sur "+s.config.BrandName))
-	text := "Bonjour,\r\n\r\nVotre accès à " + message.TenantName + " sur " + s.config.BrandName + " est prêt. " +
-		"Connectez-vous avec l'adresse e-mail vérifiée de votre fournisseur d'identité :\r\n" + link + "\r\n"
+	subject := foldEncodedWords(mime.QEncoding.Encode("utf-8", s.config.Printer.Sprintf("email.access.subject", message.TenantName, s.config.BrandName)))
+	text := s.config.Printer.Sprintf("email.access.greeting") + "\r\n\r\n" + s.config.Printer.Sprintf("email.access.body", message.TenantName, s.config.BrandName) + "\r\n" + link + "\r\n"
 	var body strings.Builder
 	fmt.Fprintf(&body, "From: %s\r\nTo: %s\r\nSubject: %s\r\nMessage-ID: <%s@%s>\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n", from, message.Recipient, subject, message.ID, messageIDHost)
 	encoder := quotedprintable.NewWriter(&body)

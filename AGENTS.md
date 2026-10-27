@@ -21,7 +21,8 @@ This repository is Beewii Chat, a self-hostable, brandable, server-first chat cl
 - Change the database only through numbered up/down migration pairs embedded from `internal/adapter/driven/persistence/migrations`.
 - Keep HTTP server-rendered and keep every existing middleware protection active for every route.
 - Write idiomatic Go: define narrow interfaces at the consumer, propagate `context.Context`, wrap errors with `%w`, add focused tests, and comment only non-obvious logic.
-- Keep code, comments, documentation, and logs in English with plain ASCII punctuation. UI copy and user-facing validation messages are French, using the formal "vous", with no exclamation marks and no emoji.
+- Keep code, comments, documentation, and logs in English with plain ASCII punctuation.
+- Never write UI copy or user-facing validation messages in templates, handlers, or scripts: add a key to `internal/i18n/locales/en.json`, translate it in every other catalog, and render it with `t(ctx, key)` (scripts read the `client-messages` block). Translations use the formal register ("vous", "usted"), with no exclamation marks and no emoji, and may use the accented letters their language requires. French stays the default language.
 - After a structural change, update `README.md` and the affected package `doc.go` files in the same change.
 - Preserve unrelated user changes. After generators or formatters run, inspect the diff and revert none of the user's work.
 

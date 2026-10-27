@@ -1,7 +1,9 @@
 package components
 
 import (
+	"context"
 	"strconv"
+	"strings"
 	"unicode"
 	"unicode/utf8"
 
@@ -16,24 +18,24 @@ type failureNotice struct {
 	Title, Body string
 }
 
-func failureNoticeOf(failure chatdomain.Failure) failureNotice {
+func failureNoticeOf(ctx context.Context, failure chatdomain.Failure) failureNotice {
 	switch failure {
 	case chatdomain.FailureRejected:
-		return failureNotice{"Demande refusée par la passerelle", "La passerelle de modèles a refusé l'accès, par exemple parce que votre session a expiré. Reconnectez-vous, puis régénérez la réponse. Si le refus persiste, contactez l'administrateur du déploiement."}
+		return failureNotice{t(ctx, "chat.failure.rejected_title"), t(ctx, "chat.failure.rejected_body")}
 	case chatdomain.FailureRateLimited:
-		return failureNotice{"Quota ou limite de débit atteint", "La passerelle refuse temporairement les demandes. Votre message est conservé : régénérez la réponse plus tard."}
+		return failureNotice{t(ctx, "chat.failure.rate_limited_title"), t(ctx, "chat.failure.rate_limited_body")}
 	case chatdomain.FailureContextTooLong:
-		return failureNotice{"Conversation trop longue", "La conversation dépasse ce que le modèle peut lire en une fois. Démarrez une nouvelle conversation pour continuer."}
+		return failureNotice{t(ctx, "chat.failure.context_too_long_title"), t(ctx, "chat.failure.context_too_long_body")}
 	case chatdomain.FailureModelUnavailable:
-		return failureNotice{"Modèle indisponible", "La passerelle ne sert plus le modèle de cette conversation. Démarrez une nouvelle conversation avec un autre modèle."}
+		return failureNotice{t(ctx, "chat.failure.model_unavailable_title"), t(ctx, "chat.failure.model_unavailable_body")}
 	default:
-		return failureNotice{"Réponse impossible", "La passerelle de modèles n'a pas pu répondre. Votre message est conservé : régénérez la réponse dans un instant."}
+		return failureNotice{t(ctx, "chat.failure.unavailable_title"), t(ctx, "chat.failure.unavailable_body")}
 	}
 }
 
 // FailureTitle names why a reply failed, as its notice does.
-func FailureTitle(failure chatdomain.Failure) string {
-	return failureNoticeOf(failure).Title
+func FailureTitle(ctx context.Context, failure chatdomain.Failure) string {
+	return failureNoticeOf(ctx, failure).Title
 }
 
 // Composer is the message form of a new or open conversation.
@@ -71,7 +73,7 @@ type Composer struct {
 // each with whether it is the one selected. A notice names its model as the
 // model select does (labels, from OfferedLabels), so the one shown stays true
 // without JavaScript once the member picks another.
-func (c Composer) pseudonymizations(labels map[string]string) []pseudonymizationNotice {
+func (c Composer) pseudonymizations(ctx context.Context, labels map[string]string) []pseudonymizationNotice {
 	if c.Profiles == nil {
 		return nil
 	}
@@ -85,7 +87,7 @@ func (c Composer) pseudonymizations(labels map[string]string) []pseudonymization
 	}
 	var notices []pseudonymizationNotice
 	for _, model := range models {
-		notice, ok := Pseudonymization(c.Profiles, model.id)
+		notice, ok := Pseudonymization(ctx, c.Profiles, model.id)
 		if !ok || model.id == "" {
 			continue
 		}
@@ -93,7 +95,7 @@ func (c Composer) pseudonymizations(labels map[string]string) []pseudonymization
 			ModelPseudonymization: notice,
 			Model:                 model.id,
 			ModelName:             model.name,
-			Text:                  model.name + " : " + lowerFirst(notice.Label),
+			Text:                  t(ctx, "composer.pseudonymization_status", model.name, lowerFirst(notice.Label)),
 			Selected:              len(c.Models) == 0 || model.id == c.Selected,
 		})
 	}
@@ -133,13 +135,13 @@ func messageID(m chatdomain.Message) string {
 	return "message-" + strconv.FormatInt(m.ID, 10)
 }
 
-func (c Composer) textarea() textarea.Props {
+func (c Composer) textarea(ctx context.Context) textarea.Props {
 	attributes := templ.Attributes{"aria-describedby": "composer-help"}
 	if c.FieldError != "" {
 		attributes["aria-describedby"] = "composer-error composer-help"
 		attributes["aria-invalid"] = "true"
 	}
-	placeholder := "Écrivez votre message"
+	placeholder := t(ctx, "composer.placeholder")
 	if c.Disabled {
 		placeholder = ""
 	}
@@ -155,4 +157,11 @@ func (c Composer) textarea() textarea.Props {
 		Class:      "max-h-[260px] min-h-14 resize-none border-0 bg-transparent px-[18px] pt-3.5 pb-1 text-[16px] leading-[26px] shadow-none [field-sizing:content] focus-visible:ring-0 disabled:cursor-not-allowed disabled:bg-transparent disabled:opacity-100 dark:bg-transparent dark:disabled:bg-transparent",
 		Attributes: attributes,
 	}
+}
+
+// elidesOf reports whether French elides "de" before name ("d'Orange"): the
+// catalogs then pick the elided form of a message that ends with the name.
+func elidesOf(name string) bool {
+	first, _ := utf8.DecodeRuneInString(name)
+	return strings.ContainsRune("AEIOUYÀÂÄÉÈÊËÎÏÔÖÙÛÜaeiouyàâäéèêëîïôöùûü", first)
 }

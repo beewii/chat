@@ -413,7 +413,7 @@ func newChatFixtureWithPreview(t *testing.T, profiles chatdriven.ModelProfiles, 
 	chat := chatservice.New(client, client, store, chatservice.Options{DefaultModel: "acme/large", MaxMessageBytes: 1024, TextExtractor: documents.Extractor{}, MaxDocumentTextBytes: 4096, Logger: logger, Profiles: profiles, Pseudonymizer: pseudonymizer})
 	t.Cleanup(func() { _ = chat.Close(context.Background()) })
 	auth, tenancy := defaultFakes()
-	handler := NewHandler(Options{
+	handler := NewHandler(Options{DefaultLocale: "fr",
 		Logger: logger, Readiness: fakeReadiness{}, Auth: auth, Tenancy: tenancy, BaseURL: "http://app.localhost:8080",
 		SessionTTL: time.Hour, AuthRequestTTL: 10 * time.Minute, AuthHandoffTTL: time.Minute, AuthRateLimitPerClient: 30, AuthRateLimitGlobal: 100, Development: true,
 		Chat: chat, MaxAttachmentBytes: testAttachmentBytes,
@@ -497,12 +497,12 @@ func TestNewChatOffersTheGatewayModels(t *testing.T) {
 			`aria-label="Envoyer"`, `title="Envoyer (Entrée)"`, "rounded-4xl",
 			`href="/o/main/chat"`, ">Nouvelle conversation<",
 		)
-		assertContains(t, body, "Aucune conversation pour l'instant.", `href="/o/main/chat/search"`, `aria-keyshortcuts="Control+K"`)
+		assertContains(t, body, "Aucune conversation pour l&#39;instant.", `href="/o/main/chat/search"`, `aria-keyshortcuts="Control+K"`)
 		refuteContains(t, body, ` href="/o/main/"`, `id="conversations-today"`, "data-model-pseudonymization", "Pseudonymisation", "Comparer les modèles disponibles")
 	}
 
 	// A named member is greeted by first name.
-	if got := greeting("Camille"); got != "Bonjour Camille." {
+	if got := greeting(context.Background(), "Camille"); got != "Bonjour Camille." {
 		t.Errorf("greeting = %q", got)
 	}
 }
@@ -625,7 +625,7 @@ func TestGatewayTroubleKeepsTheChatReadable(t *testing.T) {
 	f.xolo.update(func(x *fakeXolo) { x.modelsStatus, x.models = 0, `{"data":[]}` })
 	assertContains(t, pageRequest(t, f.handler, "/o/main/chat", false).Body.String(), "ne propose aucun modèle")
 	body = pageRequest(t, f.handler, path, false).Body.String()
-	assertContains(t, body, "Le modèle de cette conversation n'est plus disponible.</strong>", "Le modèle de cette conversation n&#39;est plus disponible : la saisie est désactivée.")
+	assertContains(t, body, "Le modèle de cette conversation n&#39;est plus disponible.</strong>", "Le modèle de cette conversation n&#39;est plus disponible : la saisie est désactivée.")
 }
 
 func TestPendingReplyCanBeResumed(t *testing.T) {
@@ -684,7 +684,7 @@ func TestConversationsArePrivate(t *testing.T) {
 	// A stream ends with a notice instead, which tells nothing of the
 	// conversation.
 	events := f.streamEvents(t, path+"/replies/2/stream", "done")
-	assertContains(t, events[len(events)-1], "La réponse n'a pas pu être suivie.")
+	assertContains(t, events[len(events)-1], "La réponse n&#39;a pas pu être suivie.")
 	refuteContains(t, events[len(events)-1], "Bonjour", `id="composer-form"`)
 }
 
@@ -854,7 +854,7 @@ func TestStreamThatCannotStartEndsWithANotice(t *testing.T) {
 	f.store.mu.Unlock()
 	for _, stream := range []string{"/o/main/chat/" + conversationID + "/replies/0/stream", fmt.Sprintf("/o/main/chat/missing/replies/%d/stream", replyID)} {
 		events := f.streamEvents(t, stream, "done")
-		assertContains(t, events[len(events)-1], "La réponse n'a pas pu être suivie.")
+		assertContains(t, events[len(events)-1], "La réponse n&#39;a pas pu être suivie.")
 		refuteContains(t, events[len(events)-1], `id="composer-form"`)
 	}
 	if strings.Contains(f.logs.String(), "level=ERROR") {
@@ -865,8 +865,8 @@ func TestStreamThatCannotStartEndsWithANotice(t *testing.T) {
 	f.store.readErr = errors.New("database unavailable")
 	f.store.mu.Unlock()
 	events := f.streamEvents(t, fmt.Sprintf("%s/replies/%d/stream", path, replyID), "done")
-	assertContains(t, events[len(events)-1], fmt.Sprintf(`id="message-%d"`, replyID), "La réponse n'a pas pu être suivie.", `href="`+path+`"`,
-		"La réponse continue d'être générée sur le serveur : rechargez la conversation pour la retrouver.", "Recharger la conversation", `data-slot="alert"`)
+	assertContains(t, events[len(events)-1], fmt.Sprintf(`id="message-%d"`, replyID), "La réponse n&#39;a pas pu être suivie.", `href="`+path+`"`,
+		"La réponse continue d&#39;être générée sur le serveur : rechargez la conversation pour la retrouver.", "Recharger la conversation", `data-slot="alert"`)
 	assertContains(t, f.logs.String(), "level=ERROR", "read streamed conversation")
 }
 
@@ -888,7 +888,7 @@ func TestStreamOfAReplacedReplyEndsWithANotice(t *testing.T) {
 	if len(events) != 1 {
 		t.Fatalf("events = %q", events)
 	}
-	assertContains(t, events[0], fmt.Sprintf(`id="message-%d"`, replyID), "La réponse n'a pas pu être suivie.", `href="`+path+`"`, `hx-swap-oob="true"`, "data-send")
+	assertContains(t, events[0], fmt.Sprintf(`id="message-%d"`, replyID), "La réponse n&#39;a pas pu être suivie.", `href="`+path+`"`, `hx-swap-oob="true"`, "data-send")
 	refuteContains(t, events[0], "/stop")
 	if strings.Contains(f.logs.String(), "level=ERROR") {
 		t.Fatalf("logs = %s", f.logs.String())
@@ -1106,7 +1106,7 @@ func TestFailedStreamEndsWithANotice(t *testing.T) {
 	}
 	close(hold)
 	rest, _ := io.ReadAll(reader)
-	for _, want := range []string{"event: done\n", fmt.Sprintf(`id="message-%d"`, replyID), "La réponse n'a pas pu être suivie.", `href="` + path + `"`, `id="composer-form"`, `hx-swap-oob="true"`} {
+	for _, want := range []string{"event: done\n", fmt.Sprintf(`id="message-%d"`, replyID), "La réponse n&#39;a pas pu être suivie.", `href="` + path + `"`, `id="composer-form"`, `hx-swap-oob="true"`} {
 		if !strings.Contains(string(rest), want) {
 			t.Errorf("stream end misses %q: %s", want, rest)
 		}
@@ -1130,7 +1130,7 @@ func TestStreamOfAnUnclaimableReplyEndsWithANotice(t *testing.T) {
 	f.store.mu.Unlock()
 
 	events := f.streamEvents(t, fmt.Sprintf("%s/replies/%d/stream", path, replyID), "done")
-	assertContains(t, events[len(events)-1], "La réponse n'a pas pu être suivie.", `href="`+path+`"`)
+	assertContains(t, events[len(events)-1], "La réponse n&#39;a pas pu être suivie.", `href="`+path+`"`)
 	f.xolo.mu.Lock()
 	defer f.xolo.mu.Unlock()
 	if len(f.xolo.requests) != 0 {

@@ -98,7 +98,7 @@ func TestShellApplicationSwitcherFollowsTheConsoleURL(t *testing.T) {
 		refuteContains(t, body, "application-menu", "data-application-switcher", "Changer d&#39;application", "data-console-link")
 	}
 
-	switcher := NewHandler(Options{Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Readiness: fakeReadiness{}, Auth: auth, Tenancy: tenancy, BaseURL: "http://app.localhost:8080", SessionTTL: time.Hour, AuthRequestTTL: 10 * time.Minute, AuthHandoffTTL: time.Minute, AuthRateLimitPerClient: 30, AuthRateLimitGlobal: 100, Development: true, ConsoleURL: "https://console.example.org/", ConsoleName: "BeeWii Console"})
+	switcher := NewHandler(Options{DefaultLocale: "fr", Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Readiness: fakeReadiness{}, Auth: auth, Tenancy: tenancy, BaseURL: "http://app.localhost:8080", SessionTTL: time.Hour, AuthRequestTTL: 10 * time.Minute, AuthHandoffTTL: time.Minute, AuthRateLimitPerClient: 30, AuthRateLimitGlobal: 100, Development: true, ConsoleURL: "https://console.example.org/", ConsoleName: "BeeWii Console"})
 	full, fragment = pageBodies(t, switcher, "/o/main/")
 	for _, body := range []string{full, fragment} {
 		assertContains(t, body,
@@ -131,7 +131,7 @@ func TestShellSwitcherListsOrganizationsWithTheirRole(t *testing.T) {
 	if strings.Count(full, `data-href="/o/main/"`) != 1 || strings.Count(full, "Rôle : Membre") != 2 {
 		t.Fatal("the switcher repeats or misses an organization")
 	}
-	assertContains(t, full, `<span class="truncate text-[12px] text-muted-foreground">Main</span>`, `<li><a href="/organizations">Changer d'organisation</a></li>`)
+	assertContains(t, full, `<span class="truncate text-[12px] text-muted-foreground">Main</span>`, `<li><a href="/organizations">Changer d&#39;organisation</a></li>`)
 	refuteContains(t, full, "data-organization-switcher")
 
 	// A failed list keeps the current organization alone, with nothing to
@@ -164,7 +164,7 @@ func TestTenantConsoleShellLeadsBackToTheOrganizations(t *testing.T) {
 		full, fragment := pageBodies(t, handler, path)
 		for _, body := range []string{full, fragment} {
 			assertContains(t, body, `id="app-sidebar"`, `id="contenu"`, `href="/admin/audit"`,
-				`<a href="/organizations" data-slot="dropdown-menu-item"`, "Changer d'organisation")
+				`<a href="/organizations" data-slot="dropdown-menu-item"`, "Changer d&#39;organisation")
 			refuteContains(t, body, "data-organization-switcher", "Accueil")
 		}
 	}

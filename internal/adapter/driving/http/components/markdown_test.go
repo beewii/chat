@@ -1,6 +1,7 @@
 package components
 
 import (
+	"context"
 	"regexp"
 	"strings"
 	"testing"
@@ -16,7 +17,7 @@ func TestRenderMarkdownFormatsCommonBlocks(t *testing.T) {
 		"```go\nfmt.Println(\"<hi>\")\n```\n\n" +
 		"| Left | Right |\n|:-----|------:|\n| a | b |\n\n" +
 		"See https://example.com and [docs](https://example.com/docs)."
-	got := RenderMarkdown(source)
+	got := RenderMarkdown(context.Background(), source)
 	for _, want := range []string{
 		"<h1>Title</h1>", "<strong>bold</strong>", "<em>italic</em>", "<del>gone</del>", "text<br/>",
 		"<ul>", "<li>one</li>", `<ol start="3">`, "<blockquote>",
@@ -50,7 +51,7 @@ func TestRenderMarkdownNeutralizesActiveContent(t *testing.T) {
 		"<style>body{display:none}</style>",
 		"`code` <div class=\"x\" style=\"color:red\">raw</div>",
 	} {
-		got := strings.ToLower(RenderMarkdown(source))
+		got := strings.ToLower(RenderMarkdown(context.Background(), source))
 		if activeMarkup.MatchString(got) {
 			t.Errorf("Markdown %q rendered active markup: %q", source, got)
 		}
@@ -83,7 +84,7 @@ func FuzzRenderMarkdown(f *testing.F) {
 		f.Add(seed)
 	}
 	f.Fuzz(func(t *testing.T, source string) {
-		if got := copyIcon.ReplaceAllString(strings.ToLower(RenderMarkdown(source)), ""); fuzzActiveMarkup.MatchString(got) {
+		if got := copyIcon.ReplaceAllString(strings.ToLower(RenderMarkdown(context.Background(), source)), ""); fuzzActiveMarkup.MatchString(got) {
 			t.Errorf("Markdown %q rendered active markup: %q", source, got)
 		}
 	})
@@ -97,8 +98,8 @@ func TestRenderMarkdownShowsHTMLAsText(t *testing.T) {
 		"`<b>` in code":                          "<code>&lt;b&gt;</code> in code",
 	}
 	for source, want := range tests {
-		if got := RenderMarkdown(source); !strings.Contains(got, want) {
-			t.Errorf("RenderMarkdown(%q) = %q, want it to contain %q", source, got, want)
+		if got := RenderMarkdown(context.Background(), source); !strings.Contains(got, want) {
+			t.Errorf("RenderMarkdown(context.Background(), %q) = %q, want it to contain %q", source, got, want)
 		}
 	}
 }

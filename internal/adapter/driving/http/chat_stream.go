@@ -193,7 +193,7 @@ func (h *handler) streamReply(w http.ResponseWriter, r *http.Request) {
 // renderStreamComposer renders the composer of the conversation, swapped out
 // of band by the "done" event of a stream.
 func (h *handler) renderStreamComposer(ctx context.Context, state conversationState, w io.Writer) error {
-	composer := state.composer()
+	composer := state.composer(ctx)
 	composer.SwapOOB = true
 	if err := appcomponents.ChatComposer(composer).Render(ctx, w); err != nil {
 		h.logger.ErrorContext(ctx, "render composer", "error", err)

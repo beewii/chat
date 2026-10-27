@@ -95,12 +95,3 @@ func Initials(name string) string {
 	}
 	return initials.String()
 }
-
-// ofName writes "de <name>", elided before a vowel ("d'Atelier Nord").
-func ofName(name string) string {
-	first, _ := utf8.DecodeRuneInString(name)
-	if strings.ContainsRune("AEIOUYÀÂÄÉÈÊËÎÏÔÖÙÛÜaeiouyàâäéèêëîïôöùûü", first) {
-		return "d'" + name
-	}
-	return "de " + name
-}

@@ -3,6 +3,7 @@ package components
 import (
 	"bytes"
 	"context"
+	"io"
 	"regexp"
 	"strings"
 
@@ -91,13 +92,13 @@ var markdownPolicy = func() *bluemonday.Policy {
 }()
 
 // RenderMarkdown turns assistant Markdown into sanitized HTML, then frames
-// its code blocks and tables.
-func RenderMarkdown(source string) string {
+// its code blocks and tables, captioned in the language of ctx.
+func RenderMarkdown(ctx context.Context, source string) string {
 	var rendered bytes.Buffer
 	if err := markdown.Convert([]byte(source), &rendered); err != nil {
 		return markdownPolicy.Sanitize(templ.EscapeString(source))
 	}
-	return frameBlocks(markdownPolicy.Sanitize(rendered.String()))
+	return frameBlocks(ctx, markdownPolicy.Sanitize(rendered.String()))
 }
 
 var languageClass = regexp.MustCompile(`(?:^|\s)language-(\S+)`)
@@ -105,7 +106,7 @@ var languageClass = regexp.MustCompile(`(?:^|\s)language-(\S+)`)
 // frameBlocks wraps each code block in a captioned figure with a copy button
 // and each table in a focusable region that scrolls horizontally. It runs on
 // sanitized HTML and only adds trusted markup to it.
-func frameBlocks(sanitized string) string {
+func frameBlocks(ctx context.Context, sanitized string) string {
 	container := &html.Node{Type: html.ElementNode, Data: "div", DataAtom: atom.Div}
 	nodes, err := html.ParseFragment(strings.NewReader(sanitized), container)
 	if err != nil {
@@ -131,10 +132,10 @@ func frameBlocks(sanitized string) string {
 		var err error
 		if block.DataAtom == atom.Pre {
 			language := codeLanguage(block)
-			block.Attr = append(block.Attr, html.Attribute{Key: "tabindex", Val: "0"}, html.Attribute{Key: "aria-label", Val: strings.TrimSpace("Code " + language)})
-			err = codeFrame(language).Render(context.Background(), &frame)
+			block.Attr = append(block.Attr, html.Attribute{Key: "tabindex", Val: "0"}, html.Attribute{Key: "aria-label", Val: strings.TrimSpace(t(ctx, "markdown.code", language))})
+			err = codeFrame(language).Render(ctx, &frame)
 		} else {
-			err = tableFrame().Render(context.Background(), &frame)
+			err = tableFrame().Render(ctx, &frame)
 		}
 		if err != nil {
 			return sanitized
@@ -201,5 +202,8 @@ func replaceWithFrame(block *html.Node, frameHTML string) {
 
 // Markdown renders assistant Markdown as sanitized HTML.
 func Markdown(source string) templ.Component {
-	return templ.Raw(RenderMarkdown(source))
+	return templ.ComponentFunc(func(ctx context.Context, w io.Writer) error {
+		_, err := io.WriteString(w, RenderMarkdown(ctx, source))
+		return err
+	})
 }
