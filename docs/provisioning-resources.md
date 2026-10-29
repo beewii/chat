@@ -3,7 +3,7 @@
 ## Manifest profiles
 
 `GET /v1/manifest` keeps the exact three-field App Covenant
-`0.1.0-draft.2` response. That draft disallows additional fields. A `Link` header
+`0.1.0-draft.3` response. That draft disallows additional fields. A `Link` header
 points to `GET /v1/manifest?profile=chat-v1`, the application's full discovery
 profile. Both use the same mTLS allowlist, URI rate budget, request IDs and
 `Cache-Control: no-store`. Unknown, duplicate or malformed query parameters
@@ -39,7 +39,14 @@ configuration for each resource. Locally owned resources remain readable but
 reject provisioning mutations with `409 resource_owned_locally`. The opposite
 gate applies to public-console mutations. Event types include retained local
 facts, provisioning created/updated facts, leaf deletion and parent lifecycle types.
-Changing ownership does not erase history. See [adoption](provisioning-adoption.md)
+Changing ownership does not erase history. The member `locale` is the one
+exception to the public-console gate: a signed-in person changes their own
+language through `POST /locale` even while the control plane owns `member`.
+That write touches only `locale` and publishes one `member.updated.v1` with a
+Chat-generated request ID, never one received from the control plane, in the
+transaction of the change and its audit fact; repeating the stored value
+publishes nothing. The control plane reads the member back and adopts the
+value, and its next PUT replaces it like any other field. See [adoption](provisioning-adoption.md)
 for stable UUIDs, the export format, coordinated restarts and DELETE semantics.
 Domains, organization memberships, team memberships and empty teams support
 immediate DELETE. Tenants,

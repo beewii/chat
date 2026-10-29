@@ -148,6 +148,26 @@ func TestMatchNegotiatesAcceptLanguage(t *testing.T) {
 	}
 }
 
+func TestClosestServesAStoredTagInTheNearestSupportedLanguage(t *testing.T) {
+	bundle, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for value, want := range map[string]language.Tag{
+		"en":         language.English,
+		"fr-CA":      language.French,
+		"es-419":     language.Spanish,
+		"pt-BR":      language.German,
+		"zh-Hant-TW": language.German,
+		"":           language.German,
+		"not a tag":  language.German,
+	} {
+		if got := bundle.Closest(value, language.German); got != want {
+			t.Errorf("Closest(%q)=%v, want %v", value, got, want)
+		}
+	}
+}
+
 func TestLookupAcceptsOnlySupportedCanonicalTags(t *testing.T) {
 	bundle, err := Load()
 	if err != nil {

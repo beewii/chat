@@ -214,6 +214,7 @@ type Account struct {
 	UserID              string
 	Email               string
 	DisplayName         string
+	Locale              string
 	TenantRole          TenantRole
 	Status              Status
 	FirstLoginCompleted bool

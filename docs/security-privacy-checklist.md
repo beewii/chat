@@ -71,8 +71,8 @@ purposes, data, people, and jurisdictions.
 ## Provisioning export data
 
 `provision export --output <new-file>` is an explicit operator export of account
-email, optional display name and declared issuer/subject, plus resource keys
-and roles. It writes only to a new private file (0600), never personal data on
+email, optional display name, optional interface locale and declared
+issuer/subject, plus resource keys and roles. It writes only to a new private file (0600), never personal data on
 stdout. It excludes principal IDs, browser sessions, tokens and webhook secrets.
 Include these files and any control-plane copies in the deployment's existing
 data inventory and deletion procedure. Store them in an access-controlled

@@ -166,4 +166,12 @@
 // pending reply; WithdrawMessage deletes it with its documents and returns it
 // as a draft, deleting the conversation it leaves empty; both refuse a
 // message no longer held. Rollback refuses while a message is held.
+// Migration 000024 adds users.locale, empty or a canonical App Covenant tag
+// under a check constraint, and returns it from
+// resolve_active_principal_account so sessions carry it. EnsureUser writes and
+// compares it with the other declared fields. UserStore.SetLocale, run by the
+// application role, locks the account, writes only the locale and records an
+// account.updated fact as the person, under the application's request ID, so
+// the journal publishes member.updated.v1 in the same transaction; the stored
+// value records nothing. Rollback discards every stored locale.
 package persistence

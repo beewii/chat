@@ -2,6 +2,7 @@ package httpadapter
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/url"
 	"strings"
@@ -10,6 +11,8 @@ import (
 	"golang.org/x/text/language"
 
 	appcomponents "github.com/beewii/chat/internal/adapter/driving/http/components"
+	authdomain "github.com/beewii/chat/internal/core/auth/domain"
+	authservice "github.com/beewii/chat/internal/core/auth/service"
 	"github.com/beewii/chat/internal/i18n"
 )
 
@@ -28,7 +31,8 @@ func localeCookieName(development bool) string {
 
 // localize resolves the request language once: an explicit choice stored in
 // the locale cookie, then Accept-Language, then the configured default. It
-// also records the page a language switch returns to.
+// also records the page a language switch returns to. A signed-in person's
+// account language then replaces it (withAccountLanguage).
 func localize(bundle *i18n.Bundle, fallback language.Tag, cookieName string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		tag := language.Und
@@ -51,6 +55,19 @@ func localize(bundle *i18n.Bundle, fallback language.Tag, cookieName string, nex
 	})
 }
 
+// withAccountLanguage serves a signed-in person in the language stored on
+// their account, which wins over the cookie and Accept-Language. A stored tag
+// Chat does not offer, such as pt-BR, is kept and served in the closest
+// supported language, or in the default language without a close one.
+func (h *handler) withAccountLanguage(w http.ResponseWriter, r *http.Request, identity authdomain.Identity) *http.Request {
+	if identity.Locale == "" {
+		return r
+	}
+	tag := h.locales.Closest(identity.Locale, h.defaultLocale)
+	w.Header().Set("Content-Language", tag.String())
+	return r.WithContext(h.locales.WithLanguage(r.Context(), tag))
+}
+
 // t translates a message key in the request language.
 func t(ctx context.Context, key string, args ...any) string { return i18n.T(ctx, key, args...) }
 
@@ -71,7 +88,12 @@ func localReturnPath(raw string) string {
 }
 
 // setLocale stores the choice and returns to the page it was made on. It needs
-// no session, so the sign-in page offers it too.
+// no session, so the sign-in page offers it too: signed out, the cookie alone
+// keeps it. Signed in, the account keeps it as well, so every application of
+// the deployment can follow it. The locale is the one member field a person
+// changes here whoever owns the member family, so this route is not behind
+// requireConsoleWrites; the account write publishes member.updated.v1 with
+// this request's own ID, and choosing the stored value again changes nothing.
 func (h *handler) setLocale(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
 		h.renderPageOrFragment(w, r, http.StatusBadRequest, invalidRequestPage(), invalidRequestMain())
@@ -81,6 +103,25 @@ func (h *handler) setLocale(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		h.renderPageOrFragment(w, r, http.StatusBadRequest, invalidRequestPage(), invalidRequestMain())
 		return
+	}
+	// Only a missing or unknown session means signed out: storing the cookie
+	// alone after a failed lookup would let the account language win again.
+	if cookie, err := r.Cookie(h.sessionCookieName); err == nil {
+		identity, err := h.resolveRequestSession(r, cookie.Value)
+		switch {
+		case err == nil && identity.ID != "":
+			requestID, _ := r.Context().Value(requestIDKey).(string)
+			if err := h.auth.SetAccountLocale(r.Context(), authdomain.LocaleChange{TenantID: identity.TenantID, UserID: identity.ID, RequestID: requestID, Locale: tag.String()}); err != nil {
+				h.logger.ErrorContext(r.Context(), "set account locale", "error", err)
+				http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+				return
+			}
+		case err == nil, errors.Is(err, authservice.ErrSessionNotFound):
+		default:
+			h.logger.ErrorContext(r.Context(), "resolve session", "error", err)
+			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+			return
+		}
 	}
 	h.setCookie(w, h.localeCookieName, tag.String(), localeCookieTTL)
 	http.Redirect(w, r, localReturnPath(r.PostFormValue("return_to")), http.StatusSeeOther)

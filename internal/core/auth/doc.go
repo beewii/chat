@@ -51,6 +51,13 @@
 // Global principal and host-session stores are required; no legacy fallback
 // ships. Handoff completion consumes and creates its session atomically, and
 // creation carries the original authentication start time to fence logout.
+// An account locale is empty or a canonical App Covenant language tag, kept
+// whether or not the interface offers it. EnsureUser trims and validates it
+// with the rest of the representation, so an identical PUT stays a no-op.
+// SetAccountLocale is the one account write a person makes themselves,
+// whatever the member ownership: the store writes only the locale and commits
+// it with its audit fact and member publication under the request ID the
+// application generated; the stored value is a no-op.
 // AccountDeleted is a read-only lifecycle state. Deletion sets disabled_at so
 // existing access resolution denies the account. Physical account removal keeps
 // principals shared by other tenants; orphan retention remains independent.

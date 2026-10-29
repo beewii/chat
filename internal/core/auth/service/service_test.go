@@ -47,6 +47,7 @@ type fakeUsers struct {
 	emailErr    error
 	linked      bool
 	ensured     domain.User
+	locales     []domain.LocaleChange
 }
 
 func (f *fakeUsers) ResolvePrincipal(_ context.Context, claims domain.Claims, _ string, _ bool, _ time.Time) (domain.Principal, []domain.TenantAccess, error) {
@@ -76,10 +77,15 @@ func (f *fakeUsers) EnsureUser(_ context.Context, actor domain.ProvisioningActor
 		TenantID:            account.TenantID,
 		Email:               account.Email,
 		DisplayName:         account.DisplayName,
+		Locale:              account.Locale,
 		TenantRole:          account.TenantRole,
 		Disabled:            account.Status == domain.AccountSuspended,
 	}
 	return f.ensured, nil
+}
+func (f *fakeUsers) SetLocale(_ context.Context, change domain.LocaleChange) error {
+	f.locales = append(f.locales, change)
+	return nil
 }
 
 type fakeRequestStore struct {
@@ -442,6 +448,50 @@ func TestEnsureUserNormalizesEmailAndValidatesRepresentation(t *testing.T) {
 	}
 	if _, err := f.service.EnsureUser(context.Background(), domain.ProvisioningActor{URI: "spiffe://control.example/provisioner", RequestID: "0123456789abcdef0123456789abcdef"}, domain.AccountProvisioning{TenantID: testTenant, UserID: testUser, Email: "ada@example.com\r\nBcc:x@example.com", DisplayName: "Ada", Status: domain.AccountActive}, nil); !errors.Is(err, ErrInvalidAccount) {
 		t.Fatalf("header injection error=%v", err)
+	}
+}
+
+func TestEnsureUserNormalizesAndValidatesTheLocale(t *testing.T) {
+	f := newFixture(t, validClaims())
+	actor := domain.ProvisioningActor{URI: "spiffe://control.example/provisioner", RequestID: "0123456789abcdef0123456789abcdef"}
+	account := domain.AccountProvisioning{TenantID: testTenant, UserID: testUser, Email: "ada@example.com", Status: domain.AccountActive}
+	for input, want := range map[string]string{"": "", " pt-BR ": "pt-BR", "\u2003": ""} {
+		account.Locale = input
+		user, err := f.service.EnsureUser(context.Background(), actor, account, nil)
+		if err != nil || user.Locale != want {
+			t.Fatalf("locale %q: user=%+v error=%v", input, user, err)
+		}
+	}
+	f.users.ensured = domain.User{}
+	for _, input := range []string{"FR", "fr-fr", "fr_FR", "en-US-x-test"} {
+		account.Locale = input
+		if _, err := f.service.EnsureUser(context.Background(), actor, account, nil); !errors.Is(err, ErrInvalidAccount) || f.users.ensured.ID != "" {
+			t.Fatalf("locale %q: error=%v", input, err)
+		}
+	}
+}
+
+func TestSetAccountLocaleValidatesTheChangeBeforeWriting(t *testing.T) {
+	f := newFixture(t, validClaims())
+	valid := domain.LocaleChange{TenantID: testTenant, UserID: testUser, RequestID: "0123456789abcdef0123456789abcdef", Locale: " en "}
+	if err := f.service.SetAccountLocale(context.Background(), valid); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.users.locales) != 1 || f.users.locales[0].Locale != "en" {
+		t.Fatalf("locales=%+v", f.users.locales)
+	}
+	for name, change := range map[string]domain.LocaleChange{
+		"tag":        {TenantID: testTenant, UserID: testUser, RequestID: valid.RequestID, Locale: "en-us"},
+		"tenant":     {TenantID: "tenant", UserID: testUser, RequestID: valid.RequestID, Locale: "en"},
+		"user":       {TenantID: testTenant, UserID: "{" + testUser + "}", RequestID: valid.RequestID, Locale: "en"},
+		"request ID": {TenantID: testTenant, UserID: testUser, RequestID: "0123456789ABCDEF0123456789ABCDEF", Locale: "en"},
+	} {
+		if err := f.service.SetAccountLocale(context.Background(), change); !errors.Is(err, ErrInvalidAccount) {
+			t.Fatalf("%s: error=%v", name, err)
+		}
+	}
+	if len(f.users.locales) != 1 {
+		t.Fatalf("invalid changes reached the store: %+v", f.users.locales)
 	}
 }
 

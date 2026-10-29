@@ -2,6 +2,7 @@ package httpadapter
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -215,5 +216,117 @@ func TestMessageKeysMatchTheSourceCatalog(t *testing.T) {
 		if !dynamic && !used[key] {
 			t.Errorf("key %q in en.json is unused", key)
 		}
+	}
+}
+
+func TestTheAccountLanguageWinsForASignedInPerson(t *testing.T) {
+	session := &http.Cookie{Name: developmentSessionCookieName, Value: "valid"}
+	choice := &http.Cookie{Name: developmentLocaleCookieName, Value: "es"}
+	for _, test := range []struct{ name, stored, lang string }{
+		{name: "no account choice keeps the cookie", lang: "es"},
+		{name: "supported", stored: "en", lang: "en"},
+		{name: "closest supported", stored: "en-GB", lang: "en"},
+		{name: "unsupported falls back to the default", stored: "pt-BR", lang: "fr"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			auth, tenancy := defaultFakes()
+			tenancy.organizations = []tenantdomain.Organization{tenancy.resolveOrganization}
+			auth.identity.Locale = test.stored
+			handler := newTestHandler(auth, tenancy, true)
+			for _, htmx := range []bool{false, true} {
+				rec := localizedRequest(t, handler, "http://demo.localhost/o/main/", "es", htmx, session, choice)
+				if rec.Code != http.StatusOK || rec.Header().Get("Content-Language") != test.lang {
+					t.Fatalf("htmx=%v status=%d Content-Language=%q", htmx, rec.Code, rec.Header().Get("Content-Language"))
+				}
+				if !htmx && !strings.Contains(rec.Body.String(), `<html lang="`+test.lang+`">`) {
+					t.Fatalf("body=%s", rec.Body.String())
+				}
+			}
+		})
+	}
+	// Signed out, the cookie alone decides, whatever the account stored.
+	auth, tenancy := defaultFakes()
+	auth.identity.Locale = "en"
+	rec := localizedRequest(t, newTestHandler(auth, tenancy, true), "http://demo.localhost/sign-in", "fr", false, choice)
+	if rec.Header().Get("Content-Language") != "es" {
+		t.Fatalf("signed out Content-Language=%q", rec.Header().Get("Content-Language"))
+	}
+}
+
+func postLocaleSignedIn(t *testing.T, handler http.Handler, locale string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPost, "http://demo.localhost/locale", strings.NewReader(url.Values{"locale": {locale}, "return_to": {"/o/main/"}}.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.AddCookie(&http.Cookie{Name: developmentSessionCookieName, Value: "valid"})
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	return rec
+}
+
+// The locale is the one member field a person changes in Chat whoever owns
+// the member family: under control-plane ownership every other account write
+// stays refused, and this one still reaches the account.
+func TestSetLocaleWritesTheAccountOfASignedInPerson(t *testing.T) {
+	for _, consoleWrites := range []bool{false, true} {
+		auth, tenancy := defaultFakes()
+		handler := newTestHandlerWithConsole(auth, tenancy, true, consoleWrites)
+		rec := postLocaleSignedIn(t, handler, "en")
+		if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/o/main/" {
+			t.Fatalf("consoleWrites=%v status=%d", consoleWrites, rec.Code)
+		}
+		want := authdomain.LocaleChange{TenantID: httpTenantID, UserID: httpUserID, RequestID: rec.Header().Get("X-Request-ID"), Locale: "en"}
+		if len(auth.locales) != 1 || auth.locales[0] != want || len(want.RequestID) != 32 {
+			t.Fatalf("consoleWrites=%v locales=%+v want %+v", consoleWrites, auth.locales, want)
+		}
+		if cookies := rec.Result().Cookies(); len(cookies) != 1 || cookies[0].Name != developmentLocaleCookieName || cookies[0].Value != "en" {
+			t.Fatalf("cookies=%+v", cookies)
+		}
+		if !consoleWrites {
+			refused := request(t, handler, http.MethodPost, "http://demo.localhost/admin/accounts/"+httpUserID+"/status", strings.NewReader("status=suspended"), &http.Cookie{Name: developmentSessionCookieName, Value: "valid"})
+			if refused.Code == http.StatusSeeOther || tenancy.writes != 0 {
+				t.Fatalf("managed account status write status=%d writes=%d", refused.Code, tenancy.writes)
+			}
+		}
+	}
+}
+
+func TestSetLocaleKeepsTheCookieOnlyWhenSignedOut(t *testing.T) {
+	auth, tenancy := defaultFakes()
+	rec := postLocale(t, newTestHandler(auth, tenancy, true), "", url.Values{"locale": {"es"}})
+	if rec.Code != http.StatusSeeOther || len(rec.Result().Cookies()) != 1 || len(auth.locales) != 0 {
+		t.Fatalf("status=%d cookies=%v locales=%+v", rec.Code, rec.Result().Cookies(), auth.locales)
+	}
+}
+
+func TestSetLocaleFailsWithoutTheCookieWhenTheAccountWriteFails(t *testing.T) {
+	auth, tenancy := defaultFakes()
+	auth.localeErr = errors.New("database unavailable")
+	rec := postLocaleSignedIn(t, newTestHandler(auth, tenancy, true), "en")
+	if rec.Code != http.StatusInternalServerError || len(rec.Result().Cookies()) != 0 {
+		t.Fatalf("status=%d cookies=%v", rec.Code, rec.Result().Cookies())
+	}
+	if rec := postLocaleSignedIn(t, newTestHandler(auth, tenancy, true), "pt-BR"); rec.Code != http.StatusBadRequest {
+		t.Fatalf("unsupported choice status=%d", rec.Code)
+	}
+}
+
+func TestSetLocaleFailsWithoutTheCookieWhenTheSessionLookupFails(t *testing.T) {
+	auth, tenancy := defaultFakes()
+	auth.resolveErr = errors.New("database unavailable")
+	rec := postLocaleSignedIn(t, newTestHandler(auth, tenancy, true), "en")
+	if rec.Code != http.StatusInternalServerError || len(rec.Result().Cookies()) != 0 || len(auth.locales) != 0 {
+		t.Fatalf("status=%d cookies=%v locales=%+v", rec.Code, rec.Result().Cookies(), auth.locales)
+	}
+}
+
+func TestSetLocaleKeepsTheCookieOnlyForAnUnknownSession(t *testing.T) {
+	auth, tenancy := defaultFakes()
+	req := httptest.NewRequest(http.MethodPost, "http://demo.localhost/locale", strings.NewReader(url.Values{"locale": {"es"}}.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.AddCookie(&http.Cookie{Name: developmentSessionCookieName, Value: "expired"})
+	rec := httptest.NewRecorder()
+	newTestHandler(auth, tenancy, true).ServeHTTP(rec, req)
+	if rec.Code != http.StatusSeeOther || len(rec.Result().Cookies()) != 1 || len(auth.locales) != 0 {
+		t.Fatalf("status=%d cookies=%v locales=%+v", rec.Code, rec.Result().Cookies(), auth.locales)
 	}
 }

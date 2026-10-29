@@ -293,10 +293,20 @@ edit generated templ, the bundle or compiled CSS.
 
 The interface and the access email are available in English, French, and
 Spanish; French stays the default. Each request resolves its language once,
-in this order: the locale cookie set by the language switch (the account
-menu, or under the card of the sign-in and notice pages; `POST /locale`), the
-`Accept-Language` header, then `CHAT_DEFAULT_LOCALE`. Responses carry
-`Content-Language` and `Vary: Accept-Language, Cookie`. The access email uses
+in this order: the signed-in member's account locale, the locale cookie set by
+the language switch (the account menu, or under the card of the sign-in and
+notice pages; `POST /locale`), the `Accept-Language` header, then
+`CHAT_DEFAULT_LOCALE`. An account locale Chat does not offer (`pt-BR`) is kept
+and served in the closest supported language, or in `CHAT_DEFAULT_LOCALE`
+without a close one. Responses carry `Content-Language` and
+`Vary: Accept-Language, Cookie`. Signed out, `POST /locale` sets the cookie
+only. Signed in, it also writes the account locale (`users.locale`), whoever
+owns the `member` family: it is the one member field a person changes in Chat,
+and every other account write stays refused under control-plane ownership.
+The write, its `account.updated` audit fact, and the `member.updated.v1`
+publication, which carries the browser request's own Chat-generated request
+ID, commit together; choosing the stored value again changes nothing. A
+control-plane PUT later replaces the value like any member field. The access email uses
 `CHAT_DEFAULT_LOCALE`. Logs, the CLI, and the provisioning API stay in
 English. Templates and handlers reference stable message keys, never literal
 copy; the scripts read theirs from the `client-messages` JSON block of each
@@ -617,7 +627,7 @@ requires `CHAT_SMTP_STARTTLS=true` when SMTP credentials are set.
 The common provisioning contract and independent harness now live in
 [App Covenant](https://github.com/beewii/app-covenant), a private repository in
 the Beewii organization. The local sibling directory is `../app-covenant`.
-Its `0.1.0-draft.2` contract remains a draft; supported capabilities are verified
+Its `0.1.0-draft.3` contract remains a draft; supported capabilities are verified
 by the applicable conformance profile.
 
 `make test-contract COVENANT_DIR=../app-covenant` builds that directory's harness
@@ -644,7 +654,7 @@ full contract behavior requires application tests. Application extensions do
 not become part of the common contract through this integration.
 
 The [CI workflow](.github/workflows/ci.yaml) checks out App Covenant at immutable
-commit `13dd930a719cfba8c933b1800c4fc80430c20dde` into `.tmp/app-covenant`
+commit `c2296d73736f30b612cb2c3963cb50be16cda113` into `.tmp/app-covenant`
 and runs `make test-contract COVENANT_DIR=.tmp/app-covenant` as a required step.
 The JSON report is uploaded when available, including on test failure, and
 retained for 30 days. Updating the contract requires an explicit revision change.
@@ -788,7 +798,7 @@ rejected header values are never logged.
 behind the same certificate authorization and request middleware as the PUTs.
 It returns exactly `name` (`chat`), `version` (the build's application version,
 `dev` for local builds, `unknown` if unavailable), and `contract_version`
-(`0.1.0-draft.2`), with `Cache-Control: no-store`. It has no database reads or
+(`0.1.0-draft.3`), with `Cache-Control: no-store`. It has no database reads or
 writes. The contract version identifies the target wire draft and permits the
 harness to run; the manifest alone does not certify conformance.
 
@@ -797,7 +807,7 @@ harness to run; the manifest alone does not certify conformance.
 | `PUT /v1/tenants/{tenantID}` | `slug`, `name`, `status` |
 | `PUT /v1/tenants/{tenantID}/domains/{hostname}` | `status` |
 | `PUT /v1/tenants/{tenantID}/organizations/{organizationID}` | `slug`, `name`, `status` |
-| `PUT /v1/tenants/{tenantID}/members/{memberID}` | `email`, optional `display_name`, `tenant_role`, `status` |
+| `PUT /v1/tenants/{tenantID}/members/{memberID}` | `email`, optional `display_name`, optional `locale`, `tenant_role`, `status` |
 | `PUT /v1/tenants/{tenantID}/organizations/{organizationID}/members/{memberID}` | `role`, `status` |
 | `PUT /v1/tenants/{tenantID}/organizations/{organizationID}/teams/{teamID}` | `slug`, `name`, `status` |
 | `PUT /v1/tenants/{tenantID}/organizations/{organizationID}/teams/{teamID}/members/{memberID}` | `status` |
@@ -925,7 +935,14 @@ an owner. JSON must use `application/json`, contain
 one value, use no unknown fields, and stay below 1 MiB. An omitted or empty
 `display_name` clears it and is omitted from the returned representation;
 explicit `display_name: null` returns `400 invalid_representation` without a
-write. Incorrect JSON field types return `400 invalid_json`. Create, update, and
+write. `locale` follows the same omission and null rules; it is trimmed, then
+must be empty or a canonical tag (2-3 lowercase letters, optional title-case
+script, optional uppercase or 3-digit region, at most 12 bytes), otherwise
+`400 invalid_representation`. Its case is never rewritten, and a valid tag Chat
+does not offer is stored and returned unchanged. It takes part in the identical
+PUT comparison, so repeating the same locale keeps the ETag and publishes
+nothing. A `0.1.0-draft.2` writer that never sends `locale` keeps working,
+but each of its PUTs clears a stored locale, as omission requires. Incorrect JSON field types return `400 invalid_json`. Create, update, and
 no-op requests all return `200 OK` with the normalized representation. Stable
 error envelopes use 400, 404, 409, 410, 412, 415, or 500 without database details.
 

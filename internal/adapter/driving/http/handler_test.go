@@ -76,6 +76,8 @@ type fakeAuth struct {
 	handoff                                   authdomain.SessionHandoffRequest
 	handoffToken                              string
 	signOutURL                                string
+	locales                                   []authdomain.LocaleChange
+	localeErr                                 error
 }
 
 func (f *fakeAuth) Providers() []authdomain.Provider { return f.providers }
@@ -121,6 +123,13 @@ func (f *fakeAuth) ResolveHostSession(_ context.Context, hostname, tenant, token
 }
 func (f *fakeAuth) SignOutHost(context.Context, string, string, string) (string, error) {
 	return f.signOutURL, nil
+}
+func (f *fakeAuth) SetAccountLocale(_ context.Context, change authdomain.LocaleChange) error {
+	if f.localeErr != nil {
+		return f.localeErr
+	}
+	f.locales = append(f.locales, change)
+	return nil
 }
 
 // fakeTenancy answers only for expectTenant and expectUser when they are set,

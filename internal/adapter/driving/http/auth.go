@@ -59,6 +59,7 @@ type authenticator interface {
 	ListPrincipalTenants(context.Context, string) ([]authdomain.TenantAccess, error)
 	SelectTenant(context.Context, string, string, string) (authdomain.Identity, error)
 	SignOutHost(context.Context, string, string, string) (string, error)
+	SetAccountLocale(context.Context, authdomain.LocaleChange) error
 }
 
 type tenancyResolver interface {
@@ -105,6 +106,7 @@ func (h *handler) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 			identity, err := h.resolveRequestSession(r, cookie.Value)
 			switch {
 			case err == nil:
+				r = h.withAccountLanguage(w, r, identity)
 				next(w, r.WithContext(context.WithValue(r.Context(), identityKey, identity)))
 				return
 			case errors.Is(err, authservice.ErrSessionNotFound):
