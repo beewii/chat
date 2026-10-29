@@ -2,6 +2,7 @@ package httpadapter
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/url"
 	"strings"
@@ -11,6 +12,7 @@ import (
 
 	appcomponents "github.com/beewii/chat/internal/adapter/driving/http/components"
 	authdomain "github.com/beewii/chat/internal/core/auth/domain"
+	authservice "github.com/beewii/chat/internal/core/auth/service"
 	"github.com/beewii/chat/internal/i18n"
 )
 
@@ -102,10 +104,21 @@ func (h *handler) setLocale(w http.ResponseWriter, r *http.Request) {
 		h.renderPageOrFragment(w, r, http.StatusBadRequest, invalidRequestPage(), invalidRequestMain())
 		return
 	}
-	if identity := h.signedInIdentity(r); identity != nil && identity.ID != "" {
-		requestID, _ := r.Context().Value(requestIDKey).(string)
-		if err := h.auth.SetAccountLocale(r.Context(), authdomain.LocaleChange{TenantID: identity.TenantID, UserID: identity.ID, RequestID: requestID, Locale: tag.String()}); err != nil {
-			h.logger.ErrorContext(r.Context(), "set account locale", "error", err)
+	// Only a missing or unknown session means signed out: storing the cookie
+	// alone after a failed lookup would let the account language win again.
+	if cookie, err := r.Cookie(h.sessionCookieName); err == nil {
+		identity, err := h.resolveRequestSession(r, cookie.Value)
+		switch {
+		case err == nil && identity.ID != "":
+			requestID, _ := r.Context().Value(requestIDKey).(string)
+			if err := h.auth.SetAccountLocale(r.Context(), authdomain.LocaleChange{TenantID: identity.TenantID, UserID: identity.ID, RequestID: requestID, Locale: tag.String()}); err != nil {
+				h.logger.ErrorContext(r.Context(), "set account locale", "error", err)
+				http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+				return
+			}
+		case err == nil, errors.Is(err, authservice.ErrSessionNotFound):
+		default:
+			h.logger.ErrorContext(r.Context(), "resolve session", "error", err)
 			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 			return
 		}

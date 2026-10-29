@@ -309,3 +309,24 @@ func TestSetLocaleFailsWithoutTheCookieWhenTheAccountWriteFails(t *testing.T) {
 		t.Fatalf("unsupported choice status=%d", rec.Code)
 	}
 }
+
+func TestSetLocaleFailsWithoutTheCookieWhenTheSessionLookupFails(t *testing.T) {
+	auth, tenancy := defaultFakes()
+	auth.resolveErr = errors.New("database unavailable")
+	rec := postLocaleSignedIn(t, newTestHandler(auth, tenancy, true), "en")
+	if rec.Code != http.StatusInternalServerError || len(rec.Result().Cookies()) != 0 || len(auth.locales) != 0 {
+		t.Fatalf("status=%d cookies=%v locales=%+v", rec.Code, rec.Result().Cookies(), auth.locales)
+	}
+}
+
+func TestSetLocaleKeepsTheCookieOnlyForAnUnknownSession(t *testing.T) {
+	auth, tenancy := defaultFakes()
+	req := httptest.NewRequest(http.MethodPost, "http://demo.localhost/locale", strings.NewReader(url.Values{"locale": {"es"}}.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.AddCookie(&http.Cookie{Name: developmentSessionCookieName, Value: "expired"})
+	rec := httptest.NewRecorder()
+	newTestHandler(auth, tenancy, true).ServeHTTP(rec, req)
+	if rec.Code != http.StatusSeeOther || len(rec.Result().Cookies()) != 1 || len(auth.locales) != 0 {
+		t.Fatalf("status=%d cookies=%v locales=%+v", rec.Code, rec.Result().Cookies(), auth.locales)
+	}
+}
