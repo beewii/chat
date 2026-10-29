@@ -385,7 +385,11 @@ func (s *Service) EnsureUser(ctx context.Context, actor domain.ProvisioningActor
 	if email == "" || !strings.Contains(email, "@") || len(email) > 320 || !utf8.ValidString(email) || hasControl(email) || len(displayName) > 200 || !utf8.ValidString(displayName) || hasControl(displayName) || (account.Status != domain.AccountActive && account.Status != domain.AccountSuspended) {
 		return domain.User{}, ErrInvalidAccount
 	}
-	account.Email, account.DisplayName = email, displayName
+	locale, ok := domain.NormalizeLocale(account.Locale)
+	if !ok {
+		return domain.User{}, ErrInvalidAccount
+	}
+	account.Email, account.DisplayName, account.Locale = email, displayName, locale
 	if account.Identity != nil {
 		i := account.Identity
 		u, err := url.Parse(i.Issuer)
@@ -398,6 +402,33 @@ func (s *Service) EnsureUser(ctx context.Context, actor domain.ProvisioningActor
 		return domain.User{}, fmt.Errorf("ensure user: %w", err)
 	}
 	return user, nil
+}
+
+// SetAccountLocale stores the language a signed-in person chose for their
+// own account. It is the one member field the application writes whoever
+// owns the member family; choosing the stored value again changes nothing.
+func (s *Service) SetAccountLocale(ctx context.Context, change domain.LocaleChange) error {
+	if _, err := parseUUID(change.TenantID); err != nil {
+		return ErrInvalidAccount
+	}
+	if _, err := parseUUID(change.UserID); err != nil {
+		return ErrInvalidAccount
+	}
+	if len(change.RequestID) != 32 || strings.ToLower(change.RequestID) != change.RequestID {
+		return ErrInvalidAccount
+	}
+	if _, err := hex.DecodeString(change.RequestID); err != nil {
+		return ErrInvalidAccount
+	}
+	locale, ok := domain.NormalizeLocale(change.Locale)
+	if !ok {
+		return ErrInvalidAccount
+	}
+	change.Locale = locale
+	if err := s.users.SetLocale(ctx, change); err != nil {
+		return fmt.Errorf("set account locale: %w", err)
+	}
+	return nil
 }
 
 func hasControl(value string) bool {

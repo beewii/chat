@@ -213,8 +213,8 @@ func (s *UserStore) EnsureUser(ctx context.Context, actor domain.ProvisioningAct
 		}
 		var created, changed bool
 		err := tx.QueryRow(ctx, `
-			INSERT INTO users (id, tenant_id, email, display_name, tenant_role, disabled_at, principal_id, identity_issuer, identity_subject)
-			VALUES ($1, $2, $3, NULLIF($4, ''), $5, CASE WHEN $6 THEN now() END, NULLIF($7, '')::uuid, NULLIF($8, ''), NULLIF($9, ''))
+			INSERT INTO users (id, tenant_id, email, display_name, tenant_role, disabled_at, principal_id, identity_issuer, identity_subject, locale)
+			VALUES ($1, $2, $3, NULLIF($4, ''), $5, CASE WHEN $6 THEN now() END, NULLIF($7, '')::uuid, NULLIF($8, ''), NULLIF($9, ''), $10)
 			ON CONFLICT (id) DO UPDATE SET
 				principal_id = CASE WHEN $7 <> '' THEN EXCLUDED.principal_id
 					WHEN users.email IS DISTINCT FROM EXCLUDED.email OR users.identity_issuer IS NOT NULL THEN NULL
@@ -223,19 +223,21 @@ func (s *UserStore) EnsureUser(ctx context.Context, actor domain.ProvisioningAct
 				identity_subject = EXCLUDED.identity_subject,
 				email = EXCLUDED.email,
 				display_name = EXCLUDED.display_name,
+				locale = EXCLUDED.locale,
 				tenant_role = EXCLUDED.tenant_role,
 				disabled_at = CASE WHEN $6 THEN COALESCE(users.disabled_at, now()) ELSE NULL END,
 				updated_at = CASE WHEN users.email IS DISTINCT FROM EXCLUDED.email
 					OR users.identity_issuer IS DISTINCT FROM EXCLUDED.identity_issuer
 					OR users.identity_subject IS DISTINCT FROM EXCLUDED.identity_subject
 					OR users.display_name IS DISTINCT FROM EXCLUDED.display_name
+					OR users.locale IS DISTINCT FROM EXCLUDED.locale
 					OR users.tenant_role IS DISTINCT FROM EXCLUDED.tenant_role
 					OR (users.disabled_at IS NOT NULL) IS DISTINCT FROM $6
 					THEN now() ELSE users.updated_at END
 			WHERE users.tenant_id = EXCLUDED.tenant_id
-			RETURNING id, tenant_id, email, COALESCE(display_name, ''), tenant_role, disabled_at IS NOT NULL, updated_at, old.id IS NULL, ROW(old.email, old.display_name, old.tenant_role, old.disabled_at, old.identity_issuer, old.identity_subject) IS DISTINCT FROM ROW(new.email, new.display_name, new.tenant_role, new.disabled_at, new.identity_issuer, new.identity_subject)`,
-			account.UserID, account.TenantID, account.Email, account.DisplayName, account.TenantRole, disabled, principalID, issuer, subject).
-			Scan(&user.ID, &user.TenantID, &user.Email, &user.DisplayName, &user.TenantRole, &user.Disabled, &user.UpdatedAt, &created, &changed)
+			RETURNING id, tenant_id, email, COALESCE(display_name, ''), locale, tenant_role, disabled_at IS NOT NULL, updated_at, old.id IS NULL, ROW(old.email, old.display_name, old.locale, old.tenant_role, old.disabled_at, old.identity_issuer, old.identity_subject) IS DISTINCT FROM ROW(new.email, new.display_name, new.locale, new.tenant_role, new.disabled_at, new.identity_issuer, new.identity_subject)`,
+			account.UserID, account.TenantID, account.Email, account.DisplayName, account.TenantRole, disabled, principalID, issuer, subject, account.Locale).
+			Scan(&user.ID, &user.TenantID, &user.Email, &user.DisplayName, &user.Locale, &user.TenantRole, &user.Disabled, &user.UpdatedAt, &created, &changed)
 		if err != nil {
 			return err
 		}
@@ -262,6 +264,38 @@ func (s *UserStore) EnsureUser(ctx context.Context, actor domain.ProvisioningAct
 		user.ProvisionedIdentity = &identity
 	}
 	return user, nil
+}
+
+// SetLocale writes only the locale of the account, whoever owns the member
+// family. A change bumps the representation version and records the
+// account.updated fact the journal publishes as member.updated.v1, with the
+// person as actor and the application's own request ID, in one transaction;
+// the stored value is a no-op that records nothing.
+func (s *UserStore) SetLocale(ctx context.Context, change domain.LocaleChange) error {
+	err := withTenant(ctx, s.pool, change.TenantID, func(tx pgx.Tx) error {
+		if err := RequireLiveResource(ctx, tx, "member", change.TenantID, change.UserID); err != nil {
+			return err
+		}
+		var current string
+		if err := tx.QueryRow(ctx, `SELECT locale FROM users WHERE tenant_id = $1 AND id = $2 FOR UPDATE`, change.TenantID, change.UserID).Scan(&current); err != nil {
+			return err
+		}
+		if current == change.Locale {
+			return nil
+		}
+		if _, err := tx.Exec(ctx, `UPDATE users SET locale = $3, updated_at = now() WHERE tenant_id = $1 AND id = $2`, change.TenantID, change.UserID, change.Locale); err != nil {
+			return err
+		}
+		return RecordResourceEvent(ctx, tx, ResourceEvent{TenantID: change.TenantID, ActorUserID: change.UserID, RequestID: change.RequestID,
+			Action: "account.updated", ResourceType: string(tenantdomain.SubjectAccount), SubjectID: change.UserID})
+	})
+	if errors.Is(err, pgx.ErrNoRows) || errors.Is(err, tenantdomain.ErrNotFound) || errors.Is(err, tenantdomain.ErrDeleted) {
+		return domain.ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("set account locale: %w", err)
+	}
+	return nil
 }
 
 func pgCode(err error, code string) bool {

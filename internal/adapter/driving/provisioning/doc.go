@@ -7,8 +7,9 @@
 // Discovery alone is not certification of the contract profile.
 // A single lowercase hexadecimal request ID is preserved; invalid or missing
 // IDs are replaced before context propagation, response headers and logging.
-// Omitting a member display name clears it; explicit null is rejected before
-// invoking the member service.
+// Omitting a member display name or locale clears it; explicit null is
+// rejected before invoking the member service. The locale must be empty or a
+// canonical tag of contract draft 0.1.0-draft.3 and is returned unchanged.
 // Every authorized request consumes a fixed-window budget keyed by URI SAN,
 // local to the handler/process. Certificates sharing a URI share its budget;
 // other URIs are independent. Rejections precede body reads and service calls,

@@ -16,7 +16,8 @@
 // it. Loading discovers the file; no code changes.
 //
 // The locale middleware resolves one language per request and stores it with
-// Bundle.WithLanguage; templates and their components then format copy with
+// Bundle.WithLanguage; Bundle.Closest serves a stored account locale in the
+// nearest supported language. Templates and their components then format copy with
 // T(ctx, key, args...) and list the selector entries with Options, so a
 // component package needs no dependency on the adapter. A context without a
 // resolved language, such as a component rendered directly in a test, renders

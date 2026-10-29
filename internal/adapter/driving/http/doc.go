@@ -62,7 +62,12 @@
 //
 // Every page is localized. The localize middleware resolves the request
 // language once: the locale cookie set by POST /locale, then Accept-Language,
-// then CHAT_DEFAULT_LOCALE (Options.DefaultLocale). Templates and handlers
+// then CHAT_DEFAULT_LOCALE (Options.DefaultLocale); requireAuth then serves a
+// signed-in person in their account locale, the closest supported language
+// to it, or the default without a close one. Signed in, POST /locale also
+// writes the account locale through the auth context, whoever owns the member
+// family; it is the one member field this adapter changes without
+// requireConsoleWrites. Signed out, it sets the cookie only. Templates and handlers
 // read every user-visible string through t(ctx, key, args...) from the
 // embedded catalogs of the i18n package; maps of labels and notice templates
 // hold message keys, translated where they are rendered.

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/a-h/templ"
+	"golang.org/x/text/language"
 
 	"github.com/beewii/chat/assets"
 	"github.com/beewii/chat/internal/adapter/driving/http/brand"
@@ -101,6 +102,7 @@ type handler struct {
 	authHandoffCookieName string
 	localeCookieName      string
 	locales               *i18n.Bundle
+	defaultLocale         language.Tag
 	brand                 appcomponents.Brand
 	chat                  chatService
 	gatewayDelegated      bool
@@ -159,6 +161,7 @@ func NewHandler(options Options) http.Handler {
 		authHandoffCookieName: authHandoffCookieName(options.Development),
 		localeCookieName:      localeCookieName(options.Development),
 		locales:               locales,
+		defaultLocale:         defaultLocale,
 		brand:                 options.Brand.Brand(),
 		chat:                  options.Chat,
 		gatewayDelegated:      options.GatewayDelegated,

@@ -11,6 +11,9 @@ import (
 type UserStore interface {
 	PrincipalStore
 	EnsureUser(context.Context, domain.ProvisioningActor, domain.AccountProvisioning, *domain.WriteCondition) (domain.User, error)
+	// SetLocale writes only the account locale. A change commits with its
+	// audit fact and member publication; the stored value is a no-op.
+	SetLocale(context.Context, domain.LocaleChange) error
 }
 
 // PrincipalStore resolves global provider identities and their active accounts.

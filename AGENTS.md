@@ -15,6 +15,7 @@ This repository is Beewii Chat, a self-hostable, brandable, server-first chat cl
 - Make the simplest cohesive change that satisfies the task. Do not create single-use abstractions or speculative error handling for impossible cases. Do not add placeholder users, tenants, roles, generic repositories, job abstractions, or production dependencies not justified by the task.
 - Keep core packages dependent on the standard library and packages from the same bounded context only. Move code to an adapter instead of weakening this boundary to make a change compile.
 - Keep CLI dependencies injected through `cli.Options`; do not introduce hidden globals.
+- Treat the member `locale` as the only member field Chat writes itself while the control plane owns `member` (App Covenant `0.1.0-draft.3`): `POST /locale` writes only that column, its audit fact, and one `member.updated.v1` with a Chat request ID in one transaction, and a repeated value is a no-op. Keep every other member field refused locally, and resolve the interface language from the account locale, then the cookie, `Accept-Language`, and `CHAT_DEFAULT_LOCALE`.
 - Keep prompts, replies, and documents between the chat and Xolo only; never route them through the console. Never store uploaded files, only their bounded extracted text.
 - Never hard-code a brand name, logo, or brand color in templates or styles; read them from the runtime brand configuration.
 - Read configuration only from `CHAT_*` variables. Give each field a default and an explicit validation rule.
