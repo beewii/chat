@@ -130,7 +130,14 @@ make verify
 `make test-integration` owns an isolated `postgres-test` Compose service with a
 tmpfs data directory and fixed test-only roles. It always removes the service.
 `make verify` includes this gate, so Docker is an explicit verification
-dependency. The single GitHub Actions job calls the same repository targets.
+dependency. The GitHub Actions jobs call the same repository targets, except
+that the `image` job builds the same Dockerfile through Buildx to use its cache.
+
+CI keeps one cache per job for the Go modules, `.tmp/go-build` and
+`.tmp/staticcheck`, keyed on the Go version and `go.sum`, and the BuildKit
+layers of the image in the GitHub Actions cache. Tests that depend on something
+outside the Go test cache, such as a database, must pass `-count=1` to keep
+running against a restored cache.
 
 ## Architecture
 
@@ -277,6 +284,9 @@ applies the stored light or dark theme before the first paint and
 `assets/js/shell.js` runs the account menu and its organization choice;
 `assets/js/chat.js` adds copy buttons, Enter to send and a transcript that
 follows a streamed reply. The htmx SSE extension is vendored with htmx.
+CI warns through `make shadcn-templ-latest` when a newer shadcn-templ version
+exists: upgrade with `go get github.com/axadrn/shadcn-templ/v2@latest`, then
+re-add the copied primitives with `--overwrite`.
 
 The theme has three layers: `assets/css/theme/palette.css` holds raw values
 (the palette of the design system v2 by default), `assets/css/theme/tokens.css`
@@ -653,9 +663,11 @@ runner's applicable assertions;
 full contract behavior requires application tests. Application extensions do
 not become part of the common contract through this integration.
 
-The [CI workflow](.github/workflows/ci.yaml) checks out App Covenant at immutable
-commit `c2296d73736f30b612cb2c3963cb50be16cda113` into `.tmp/app-covenant`
-and runs `make test-contract COVENANT_DIR=.tmp/app-covenant` as a required step.
+The [CI workflow](.github/workflows/ci.yaml) runs four independent jobs in parallel:
+`checks`, `integration`, `contract` and `image`, which builds and scans the production
+image. One failure hides no other result. The `contract` job checks out App Covenant at
+immutable commit `c2296d73736f30b612cb2c3963cb50be16cda113` into `.tmp/app-covenant`
+and runs `make test-contract COVENANT_DIR=.tmp/app-covenant`.
 The JSON report is uploaded when available, including on test failure, and
 retained for 30 days. Updating the contract requires an explicit revision change.
 The pinned runner supports the `provisioning` profile. Publish App Covenant
