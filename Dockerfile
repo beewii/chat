@@ -12,9 +12,17 @@ RUN npm run assets:vendor && npm run css:build
 FROM golang:1.27.3-bookworm@sha256:32fa283222e2905d9fee971f60c842e5c815fdc036cf7ea599bf36bd7ca8f67f AS build
 
 WORKDIR /src
-COPY go.mod go.sum ./
+# Only the dependency files key these layers, so a source change keeps them.
+COPY go.mod go.sum Makefile ./
 RUN go mod download
-COPY . .
+RUN make tools/templ/bin/templ tools/shadcn-templ/bin/shadcn-templ
+# Same flags as the final build, which reuses this compilation.
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath std
+# Only what the binary embeds and compiles, so a documentation change rebuilds nothing.
+COPY components.json ./
+COPY assets ./assets
+COPY cmd ./cmd
+COPY internal ./internal
 COPY --from=assets /src/assets/css/output.css ./assets/css/output.css
 COPY --from=assets /src/assets/vendor/htmx.min.js ./assets/vendor/htmx.min.js
 COPY --from=assets /src/assets/vendor/fonts ./assets/vendor/fonts

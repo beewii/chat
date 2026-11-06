@@ -18,7 +18,7 @@ LDFLAGS := -s -w \
 	-X main.commit=$(COMMIT) \
 	-X main.date=$(BUILD_DATE)
 
-.PHONY: setup tools models dev up down roles run-with-env generate assets fmt vet lint architecture vuln test test-integration test-contract build build-server docker-build verify
+.PHONY: setup tools models dev up down roles run-with-env generate assets fmt vet lint architecture vuln shadcn-templ-latest test test-integration test-contract build build-server docker-build verify
 
 setup: .env
 	$(GO) mod download
@@ -107,16 +107,21 @@ architecture:
 vuln: $(GOVULNCHECK)
 	env GOCACHE=$(GOCACHE) $(GOVULNCHECK) ./...
 
+shadcn-templ-latest:
+	@update=$$($(GO) list -m -u -f '{{with .Update}}{{.Version}}{{end}}' github.com/axadrn/shadcn-templ/v2); \
+	if [ -n "$$update" ]; then echo "github.com/axadrn/shadcn-templ/v2 $$update is available"; exit 1; fi
+
 test:
 	$(GO) test ./...
 
+# -count=1 because the result depends on a database the Go test cache cannot see.
 test-integration:
 	@set -euo pipefail; \
 	trap 'docker compose --profile test stop postgres-test; docker compose --profile test rm -f -v postgres-test' EXIT; \
 	docker compose --profile test up -d --wait postgres-test; \
 	test_port="$${POSTGRES_TEST_PORT:-55439}"; \
 	CHAT_TEST_DATABASE_URL="postgres://chat:chat@localhost:$${test_port}/chat?sslmode=disable" \
-		$(GO) test -tags=integration ./internal/adapter/driven/persistence
+		$(GO) test -count=1 -tags=integration ./internal/adapter/driven/persistence
 
 COVENANT_DIR ?= ../app-covenant
 

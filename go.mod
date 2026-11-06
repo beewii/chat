@@ -4,7 +4,7 @@ go 1.27.3
 
 require (
 	github.com/Oudwins/tailwind-merge-go v0.2.2
-	github.com/a-h/templ v0.3.1070
+	github.com/a-h/templ v0.3.1100
 	github.com/bornholm/go-anon v0.3.0
 	github.com/caarlos0/env/v11 v11.4.1
 	github.com/coreos/go-oidc/v3 v3.21.0
@@ -26,8 +26,8 @@ require (
 	github.com/abadojack/whatlanggo v1.0.1 // indirect
 	github.com/alecthomas/template v0.0.0-20190718012654-fb15b899a751 // indirect
 	github.com/alecthomas/units v0.0.0-20211218093645-b94a6e3cc137 // indirect
-	github.com/andybalholm/brotli v1.2.6 // indirect
-	github.com/axadrn/shadcn-templ/v2 v2.0.0-beta.15 // indirect
+	github.com/andybalholm/brotli v1.2.7 // indirect
+	github.com/axadrn/shadcn-templ/v2 v2.0.0 // indirect
 	github.com/aymerick/douceur v0.2.0 // indirect
 	github.com/bmatcuk/doublestar v1.3.4 // indirect
 	github.com/cenkalti/backoff/v4 v4.3.0 // indirect
