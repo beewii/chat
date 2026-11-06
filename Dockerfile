@@ -24,8 +24,7 @@ COPY assets ./assets
 COPY cmd ./cmd
 COPY internal ./internal
 COPY --from=assets /src/assets/css/output.css ./assets/css/output.css
-COPY --from=assets /src/assets/vendor/htmx.min.js ./assets/vendor/htmx.min.js
-COPY --from=assets /src/assets/vendor/fonts ./assets/vendor/fonts
+COPY --from=assets /src/assets/vendor ./assets/vendor
 RUN make generate
 
 ARG VERSION=dev

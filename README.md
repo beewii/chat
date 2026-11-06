@@ -297,7 +297,9 @@ maps them to semantic roles for light and dark (`primary` is the ink action,
 Geist Mono (SIL Open Font License) are vendored under `assets/vendor/fonts`,
 since the CSP allows same-origin fonts only. Edit
 `.templ` and the CSS sources, then use repository generation targets; do not
-edit generated templ, the bundle or compiled CSS.
+edit generated templ, the bundle or compiled CSS. `make assets` copies htmx,
+its SSE extension and the fonts from the pinned npm packages into
+`assets/vendor/`, which is not committed.
 
 ## Localization
 
