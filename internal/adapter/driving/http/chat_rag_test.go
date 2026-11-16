@@ -313,8 +313,12 @@ func TestACitedReplyListsItsSourcesAsText(t *testing.T) {
 	full, fragment := pageBodies(t, f.handler, path)
 	done := f.streamEvents(t, path+"/replies/2/stream", "done")
 	for _, body := range []string{full, fragment, done[len(done)-1]} {
-		assertContains(t, body, "Réservez auprès du bureau [1], pas [4].", `data-sources`, `-sources" class="m-0 text-[13px] font-medium text-foreground">Sources</h3>`, "<li class=\"text-pretty [overflow-wrap:anywhere]\">"+source+"</li>")
-		refuteContains(t, body, "frais.md", "Le voyage se réserve", `href="politiques`)
+		assertContains(t, body,
+			`Réservez auprès du bureau <a href="#message-2-source-1" class="citation" aria-label="Source 1 : voyage.md" data-citation="1"><span class="sr-text">[</span>1<span class="sr-text">]</span></a>, pas [4].`,
+			`data-sources`, `-sources" class="m-0 text-[13px] leading-[18px] font-medium text-muted-foreground">Sources</h3>`,
+			`<li id="message-2-source-1" class="source-card" data-source="1"><span class="source-number">1</span>`,
+			`title="voyage.md">voyage.md</span>`, `title="politiques/voyage.md">politiques/voyage.md</span>`, ">Documents S3, Politiques</span>")
+		refuteContains(t, body, "frais.md", "Le voyage se réserve", `href="politiques`, `source-2`)
 	}
 
 	export := pageRequest(t, f.handler, path+"/export", false).Body.String()

@@ -427,8 +427,9 @@ then carries a system turn with the citation rules, the history, and the
 numbered passages after the last message, for that request only: neither the
 rules nor the passages are stored, logged or exported. The reply cites them as
 `[n]`, and the chat keeps, per reply, the references of the cited passages
-only (number, document name, path, source name, collection name), listed as
-text under the reply and in the Markdown export, and deleted with the reply.
+only (number, document name, path, source name, collection name), shown as
+source cards under the reply, which each `[n]` chip links to, listed in the
+Markdown export, and deleted with the reply.
 Without a passage the model gets the rules and says the sources do not hold
 the answer. When RAG cannot answer or the collection is no longer readable,
 the reply fails with an explanation and nothing is sent to Xolo. The

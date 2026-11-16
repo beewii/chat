@@ -95,9 +95,16 @@
 // one whose collections cannot be read with 503, the draft and the model
 // kept. An open conversation shows its collection beside its model, and a
 // held first message withdrawn gives it back with the draft. A reply that
-// cites sources lists them under it as text, without links, in the page and
-// in the stream's done fragment alike, and keeps its [n] markers; the
-// Markdown export lists them under the reply. A reply that failed on RAG
+// cites sources shows each stored [n] as a chip linking to the card of its
+// source under the reply, in the page and in the stream's done fragment
+// alike; a number it does not cite, or a marker in code or in a link, stays
+// text. The cards hold the document name, its path and its origin as text,
+// without links to the documents; chat.js lights a chip and its card
+// together on hover and focus, and without JavaScript the chip leads to the
+// card, which :target outlines. The chip keeps its brackets as hidden text,
+// so a copied reply reads [n], and the Markdown export lists the references
+// under the reply. A reply names its model, and chat.js shows its time in the
+// member's own time zone. A reply that failed on RAG
 // says whether the collection could not be searched or is no longer
 // accessible, and offers to regenerate it.
 //

@@ -45,16 +45,22 @@ func CitationLine(c chatdomain.Citation) string {
 	if c.DocumentPath != "" && c.DocumentPath != c.DocumentName {
 		line += " (" + c.DocumentPath + ")"
 	}
+	if origin := citationOrigin(c); origin != "" {
+		line += " - " + origin
+	}
+	return line
+}
+
+// citationOrigin names where a cited document comes from: its source, then
+// its collection.
+func citationOrigin(c chatdomain.Citation) string {
 	var origin []string
 	for _, name := range []string{c.SourceName, c.CollectionName} {
 		if name != "" {
 			origin = append(origin, name)
 		}
 	}
-	if len(origin) > 0 {
-		line += " - " + strings.Join(origin, ", ")
-	}
-	return line
+	return strings.Join(origin, ", ")
 }
 
 // FailureTitle names why a reply failed, as its notice does.

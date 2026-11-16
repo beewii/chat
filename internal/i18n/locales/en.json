@@ -252,6 +252,7 @@
   "chat.export.documents": "Attached documents: %s",
   "chat.export.pending": "Reply being generated.",
   "chat.sources": "Sources",
+  "chat.citation_label": "Source %d: %s",
   "chat.stopped": "Generation stopped: the reply is partial.",
   "chat.title_empty": "Enter a title.",
   "chat.title_too_long": "Enter a title of at most %d characters.",

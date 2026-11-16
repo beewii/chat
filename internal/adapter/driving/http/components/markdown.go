@@ -5,6 +5,7 @@ import (
 	"context"
 	"io"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/a-h/templ"
@@ -17,6 +18,8 @@ import (
 	"github.com/yuin/goldmark/util"
 	"golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
+
+	chatdomain "github.com/beewii/chat/internal/core/chat/domain"
 )
 
 // markdown shows raw HTML as text and aligns table cells with an attribute,
@@ -206,4 +209,127 @@ func Markdown(source string) templ.Component {
 		_, err := io.WriteString(w, RenderMarkdown(ctx, source))
 		return err
 	})
+}
+
+// ReplyMarkdown renders a reply's Markdown with its citations linked to the
+// cards of their sources (RenderReply).
+func ReplyMarkdown(m chatdomain.Message) templ.Component {
+	return templ.ComponentFunc(func(ctx context.Context, w io.Writer) error {
+		_, err := io.WriteString(w, RenderReply(ctx, m.Content, messageID(m), m.Citations))
+		return err
+	})
+}
+
+// RenderReply renders a reply as RenderMarkdown does, then turns each [n]
+// marker of a stored citation into a link to its source card, sourceID(id,
+// n). A number the reply does not cite, and any marker in code or in a link,
+// stays text.
+func RenderReply(ctx context.Context, source, id string, citations []chatdomain.Citation) string {
+	rendered := RenderMarkdown(ctx, source)
+	if len(citations) == 0 {
+		return rendered
+	}
+	return linkCitations(ctx, rendered, id, citations)
+}
+
+// SourceID is the id of the card of citation number under the reply id.
+func SourceID(id string, number int) string {
+	return id + "-source-" + strconv.Itoa(number)
+}
+
+var citationMarker = regexp.MustCompile(`\[(\d{1,3})\]`)
+
+// linkCitations runs on the sanitized, framed HTML of a reply and only adds
+// trusted markup to it.
+func linkCitations(ctx context.Context, rendered, id string, citations []chatdomain.Citation) string {
+	cited := make(map[int]chatdomain.Citation, len(citations))
+	for _, citation := range citations {
+		cited[citation.Number] = citation
+	}
+	container := &html.Node{Type: html.ElementNode, Data: "div", DataAtom: atom.Div}
+	nodes, err := html.ParseFragment(strings.NewReader(rendered), container)
+	if err != nil {
+		return rendered
+	}
+	for _, node := range nodes {
+		container.AppendChild(node)
+	}
+	var texts []*html.Node
+	var walk func(*html.Node)
+	walk = func(node *html.Node) {
+		if node.Type == html.ElementNode {
+			switch node.DataAtom {
+			case atom.Pre, atom.Code, atom.A, atom.Figcaption, atom.Button:
+				return
+			}
+		}
+		if node.Type == html.TextNode && strings.Contains(node.Data, "[") {
+			texts = append(texts, node)
+		}
+		for child := node.FirstChild; child != nil; child = child.NextSibling {
+			walk(child)
+		}
+	}
+	walk(container)
+	for _, text := range texts {
+		linkMarkers(ctx, text, id, cited)
+	}
+	var result strings.Builder
+	for child := container.FirstChild; child != nil; child = child.NextSibling {
+		if err := html.Render(&result, child); err != nil {
+			return rendered
+		}
+	}
+	return result.String()
+}
+
+// linkMarkers replaces the text node by its text with each cited marker
+// turned into a citation chip.
+func linkMarkers(ctx context.Context, node *html.Node, id string, cited map[int]chatdomain.Citation) {
+	text := node.Data
+	var parts []*html.Node
+	last := 0
+	for _, match := range citationMarker.FindAllStringSubmatchIndex(text, -1) {
+		number, err := strconv.Atoi(text[match[2]:match[3]])
+		citation, ok := cited[number]
+		if err != nil || !ok {
+			continue
+		}
+		if match[0] > last {
+			parts = append(parts, &html.Node{Type: html.TextNode, Data: text[last:match[0]]})
+		}
+		parts = append(parts, citationChip(ctx, id, citation))
+		last = match[1]
+	}
+	if len(parts) == 0 {
+		return
+	}
+	if last < len(text) {
+		parts = append(parts, &html.Node{Type: html.TextNode, Data: text[last:]})
+	}
+	for _, part := range parts {
+		node.Parent.InsertBefore(part, node)
+	}
+	node.Parent.RemoveChild(node)
+}
+
+// citationChip links to the card of its source. Its brackets stay as hidden
+// text, so a copied reply still reads [n].
+func citationChip(ctx context.Context, id string, citation chatdomain.Citation) *html.Node {
+	number := strconv.Itoa(citation.Number)
+	chip := &html.Node{Type: html.ElementNode, Data: "a", DataAtom: atom.A, Attr: []html.Attribute{
+		{Key: "href", Val: "#" + SourceID(id, citation.Number)},
+		{Key: "class", Val: "citation"},
+		{Key: "aria-label", Val: t(ctx, "chat.citation_label", citation.Number, citation.DocumentName)},
+		{Key: "data-citation", Val: number},
+	}}
+	bracket := func(text string) *html.Node {
+		span := &html.Node{Type: html.ElementNode, Data: "span", DataAtom: atom.Span, Attr: []html.Attribute{{Key: "class", Val: "sr-text"}}}
+		span.AppendChild(&html.Node{Type: html.TextNode, Data: text})
+		return span
+	}
+	chip.AppendChild(bracket("["))
+	chip.AppendChild(&html.Node{Type: html.TextNode, Data: number})
+	chip.AppendChild(bracket("]"))
+	return chip
 }

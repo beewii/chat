@@ -418,66 +418,104 @@ input[aria-hidden="true"][tabindex="-1"],
   height: 15px;
 }
 
-/* Assistant replies render sanitized Markdown. */
+/* Assistant replies render sanitized Markdown at the reading size, 16/26,
+   with a rhythm between blocks rather than one gap: paragraphs 16 px apart,
+   headings 28 px after the text above and 8 px before their own. */
 @layer components {
   .message-markdown {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-    font-size: 15px;
-    line-height: 1.62;
+    font-size: 16px;
+    line-height: 26px;
     overflow-wrap: anywhere;
   }
 
-  .message-markdown :where(p, ul, ol, blockquote, pre, figure, table, hr) {
+  .message-markdown :where(p, ul, ol, li, blockquote, pre, figure, table, hr, h1, h2, h3, h4, h5, h6) {
     margin: 0;
+  }
+
+  .message-markdown > * + *,
+  .message-markdown :where(li, blockquote) > * + * {
+    margin-top: 16px;
+  }
+
+  .message-markdown > :where(h1, h2, h3, h4, h5, h6):not(:first-child) {
+    margin-top: 28px;
+  }
+
+  .message-markdown > :where(h1, h2, h3, h4, h5, h6) + * {
+    margin-top: 8px;
   }
 
   .message-markdown :where(p, li) {
     text-wrap: pretty;
   }
 
-  .message-markdown :where(h1, h2, h3, h4, h5, h6) {
-    margin: 8px 0 -2px;
-    font-size: 1.06em;
-    font-weight: 700;
+  .message-markdown :where(h1, h2) {
+    font-size: 18px;
+    line-height: 26px;
+    font-weight: 600;
+    letter-spacing: -0.012em;
+  }
+
+  .message-markdown :where(h3, h4, h5, h6) {
+    font-size: 16px;
+    line-height: 26px;
+    font-weight: 600;
+  }
+
+  .message-markdown :where(strong) {
+    font-weight: 600;
+  }
+
+  .message-markdown :where(ul, ol) {
+    padding-left: 22px;
   }
 
   .message-markdown ul {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    padding-left: 1.3em;
     list-style: disc;
   }
 
   .message-markdown ol {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    padding-left: 1.4em;
     list-style: decimal;
   }
 
+  .message-markdown li {
+    padding-left: 2px;
+  }
+
+  .message-markdown li + li,
+  .message-markdown li > :where(ul, ol) {
+    margin-top: 6px;
+  }
+
+  .message-markdown li::marker {
+    color: var(--muted-foreground);
+    font-variant-numeric: tabular-nums;
+  }
+
   .message-markdown blockquote {
-    padding: 8px 12px;
-    border-radius: 8px;
-    background: var(--muted);
-    font-size: 0.9em;
+    padding: 12px 16px;
+    border-radius: calc(var(--radius) * 1.4);
+    box-shadow: inset 0 0 0 1px var(--border-strong);
+    font-size: 14px;
+    line-height: 22px;
     color: var(--muted-foreground);
   }
 
   .message-markdown :not(pre) > code {
+    padding: 1px 5px;
+    border-radius: calc(var(--radius) * 0.6);
+    background: var(--secondary);
     font-family: var(--font-mono);
-    font-size: 0.92em;
+    font-size: 13px;
   }
 
   .message-markdown pre {
-    padding: 12px 14px;
+    padding: 12px 16px;
     overflow-x: auto;
+    color: var(--code-foreground);
     font-family: var(--font-mono);
     font-size: 13px;
-    line-height: 1.55;
+    line-height: 20px;
     tab-size: 4;
   }
 
@@ -486,19 +524,28 @@ input[aria-hidden="true"][tabindex="-1"],
     min-width: 420px;
     table-layout: fixed;
     border-collapse: collapse;
-    font-size: 0.92em;
+    font-size: 14px;
+    line-height: 20px;
   }
 
   .message-markdown [data-table-block] :where(th, td) {
-    padding: 8px 12px;
+    padding: 10px 14px;
     border-bottom: 1px solid var(--border);
     text-align: left;
     vertical-align: top;
   }
 
+  .message-markdown [data-table-block] tr:last-child td {
+    border-bottom: 0;
+  }
+
   .message-markdown [data-table-block] th {
+    padding-block: 8px;
     background: var(--muted);
-    font-weight: 700;
+    color: var(--muted-foreground);
+    font-size: 13px;
+    line-height: 18px;
+    font-weight: 500;
   }
 
   .message-markdown [data-table-block] [align="center"] {
@@ -510,6 +557,105 @@ input[aria-hidden="true"][tabindex="-1"],
   }
 
   .message-markdown hr {
-    border-color: var(--border);
+    border: 0;
+    border-top: 1px solid var(--border);
+  }
+
+  /* A citation chip links to the card of its source: the soft brand tint at
+     rest, the solid brand color while it or its card is hovered or focused. */
+  .message-markdown a.citation {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 9999px;
+    background: var(--brand-soft);
+    box-shadow: inset 0 0 0 1px var(--brand-border);
+    color: var(--brand-strong);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    text-decoration: none;
+    vertical-align: 2px;
+    transition:
+      background-color var(--duration-base) var(--ease-standard),
+      color var(--duration-base) var(--ease-standard);
+  }
+
+  .message-markdown a.citation + a.citation {
+    margin-left: 3px;
+  }
+
+  .message-markdown a.citation:hover,
+  .message-markdown a.citation:focus-visible,
+  .message-markdown a.citation[data-active] {
+    background: var(--brand);
+    box-shadow: 0 0 0 3px var(--ring-soft);
+    color: var(--brand-foreground);
+  }
+
+  @media (pointer: coarse) {
+    .message-markdown a.citation {
+      min-width: 22px;
+      height: 22px;
+      padding: 0 6px;
+      font-size: 12px;
+    }
+  }
+
+  .source-card {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: 10px;
+    align-items: start;
+    padding: 10px 12px;
+    border-radius: calc(var(--radius) * 1.4);
+    background: var(--card);
+    box-shadow:
+      inset 0 0 0 1px var(--border),
+      var(--shadow-xs);
+    scroll-margin-block: 96px;
+    transition:
+      background-color var(--duration-base) var(--ease-standard),
+      box-shadow var(--duration-base) var(--ease-standard);
+  }
+
+  .source-card[data-active] {
+    background: var(--selected);
+    box-shadow: inset 0 0 0 1px var(--brand-border);
+  }
+
+  .source-card:target {
+    box-shadow:
+      inset 0 0 0 1px var(--brand-border),
+      0 0 0 3px var(--ring-soft);
+  }
+
+  .source-number {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 20px;
+    height: 20px;
+    padding: 0 5px;
+    border-radius: 9999px;
+    background: var(--brand-soft);
+    box-shadow: inset 0 0 0 1px var(--brand-border);
+    color: var(--brand-strong);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .source-card[data-active] .source-number {
+    background: var(--brand);
+    box-shadow: none;
+    color: var(--brand-foreground);
   }
 }
