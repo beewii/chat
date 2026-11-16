@@ -2,6 +2,7 @@ package domain
 
 import (
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/url"
 	"regexp"
@@ -13,6 +14,10 @@ var (
 	// ErrGatewayNotConfigured means the control plane gave the tenant no
 	// active binding to the gateway.
 	ErrGatewayNotConfigured = errors.New("chat gateway not configured for this tenant")
+	// ErrServiceSuspended means the tenant's binding to a service is
+	// suspended, which revokes the link. It matches ErrGatewayNotConfigured,
+	// so callers that only tell whether a service is usable need no change.
+	ErrServiceSuspended = fmt.Errorf("service binding suspended: %w", ErrGatewayNotConfigured)
 	// ErrQuotaUnavailable means the gateway cannot report the member's own
 	// budget: it is reached with the application's token, or it does not
 	// know the organization.
@@ -71,8 +76,9 @@ func NormalizeServiceBinding(b ServiceBinding, httpsOnly bool) (ServiceBinding, 
 	return b, nil
 }
 
-// TenantGateway is the binding the public server follows to reach the
-// gateway for a tenant.
+// TenantGateway is the binding the public server follows to reach one
+// service for a tenant, such as the gateway; Active is false when the binding
+// is suspended.
 type TenantGateway struct {
 	Endpoint, Audience string
 	Active             bool

@@ -151,8 +151,9 @@
 // provisioner writes and the application role only reads.
 // ServiceBindingStore.Ensure checks the live tenant and the write condition,
 // keeps a no-op unchanged and publishes service_binding.updated in the write's
-// transaction; TenantGateway reads the binding of the configured gateway
-// service. The tenant purge hook removes the bindings. The same migration
+// transaction; Binding reads one binding by tenant and service ID, so each
+// service of a tenant resolves, or is missing or suspended, on its own. The
+// tenant purge hook removes the bindings. The same migration
 // renames the session token columns to gateway_token, which now hold the
 // delegated access token, and discards the stored ID tokens; rollback
 // discards the access tokens and refuses while bindings exist.

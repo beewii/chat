@@ -395,7 +395,9 @@ the App Covenant service binding extension
 (`PUT /v1/tenants/{tenantID}/service-bindings/{serviceID}`: `endpoint`,
 `audience`, `status`). The chat calls that endpoint directly with the
 signed-in member's access token, issued by the identity provider for the
-binding's audience, so Xolo applies that member's rights and quotas. With Dex,
+binding's audience, so Xolo applies that member's rights and quotas. The chat
+reads each binding by tenant and service ID, so a missing or suspended binding
+of another service leaves the gateway's untouched. With Dex,
 add `audience:server:client_id:xolo` to `CHAT_AUTH_OIDC_SCOPES` and
 `trustedPeers: [chat]` to the `xolo` client. A tenant without an active
 binding, or a session without a token for its audience, is explained in the
@@ -614,7 +616,7 @@ Important variables:
 | `CHAT_XOLO_API_TOKEN` | empty (chat disabled); no whitespace; empty in `delegated` mode |
 | `CHAT_XOLO_BASE_URL` | empty; required with a token, `https` in production; empty in `delegated` mode |
 | `CHAT_XOLO_AUTH` | `api_token`; or `delegated`: managed mode, the generic OIDC provider alone, each tenant's provisioned service binding |
-| `CHAT_XOLO_SERVICE` | `xolo`; application ID (`^[a-z][a-z0-9]{0,15}$`) of the binding followed in `delegated` mode |
+| `CHAT_XOLO_SERVICE` | `xolo`; application ID (`^[a-z][a-z0-9]{0,15}$`) of the gateway's binding, among the bindings read per service in `delegated` mode |
 | `CHAT_XOLO_DEFAULT_MODEL` | empty; at most 200 bytes |
 | `CHAT_XOLO_RESPONSE_HEADER_TIMEOUT` | `30s`; one second to five minutes |
 | `CHAT_XOLO_PROVISIONING_URL` | empty (no model profile); absolute `https` URL of Xolo's provisioning listener, chat enabled |

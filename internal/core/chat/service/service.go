@@ -56,11 +56,13 @@ type Options struct {
 	// Logger records gateway failures; message content is never logged.
 	Logger *slog.Logger
 	// Gateways, when set, selects delegated mode: each tenant reaches the
-	// gateway through the binding the control plane wrote for it, with a
-	// token Credentials derives from the member's session. Nil reaches the
-	// gateway configured for the whole application.
-	Gateways    driven.GatewayDirectory
-	Credentials driven.GatewayCredentials
+	// gateway through the binding the control plane wrote for it to the
+	// service GatewayService, with a token Credentials derives from the
+	// member's session. Nil reaches the gateway configured for the whole
+	// application.
+	Gateways       driven.GatewayDirectory
+	GatewayService string
+	Credentials    driven.GatewayCredentials
 	// Quotas reads the member's own budget. It needs delegated mode, where
 	// the gateway knows the member; nil reports no budget.
 	Quotas driven.QuotaReader
@@ -163,19 +165,20 @@ func (s *Service) releaseLocked(owner domain.Owner) {
 
 // access returns how a member of tenantID reaches the gateway with their
 // session's gatewayToken. In delegated mode it fails with
-// domain.ErrGatewayNotConfigured when the tenant has no active binding, and
-// with domain.ErrGatewayRejected when the session holds no token for the
-// binding's audience, which a new sign-in fixes.
+// domain.ErrGatewayNotConfigured when the tenant has no binding to
+// GatewayService, with domain.ErrServiceSuspended when that binding is
+// suspended, and with domain.ErrGatewayRejected when the session holds no
+// token for the binding's audience, which a new sign-in fixes.
 func (s *Service) access(ctx context.Context, tenantID, gatewayToken string) (domain.GatewayAccess, error) {
 	if s.options.Gateways == nil {
 		return domain.GatewayAccess{}, nil
 	}
-	gateway, err := s.options.Gateways.TenantGateway(ctx, tenantID)
+	gateway, err := s.options.Gateways.Binding(ctx, tenantID, s.options.GatewayService)
 	if err != nil {
-		return domain.GatewayAccess{}, fmt.Errorf("read tenant gateway: %w", err)
+		return domain.GatewayAccess{}, fmt.Errorf("read %s binding: %w", s.options.GatewayService, err)
 	}
 	if !gateway.Active {
-		return domain.GatewayAccess{}, domain.ErrGatewayNotConfigured
+		return domain.GatewayAccess{}, fmt.Errorf("%s binding: %w", s.options.GatewayService, domain.ErrServiceSuspended)
 	}
 	if gatewayToken == "" {
 		return domain.GatewayAccess{}, fmt.Errorf("%w: session holds no gateway token", domain.ErrGatewayRejected)

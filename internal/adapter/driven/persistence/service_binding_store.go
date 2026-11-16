@@ -15,18 +15,16 @@ import (
 )
 
 // ServiceBindingStore keeps each tenant's service bindings. The provisioning
-// listener writes them with the provisioner role; the public server reads the
-// gateway's binding with the application role through TenantGateway.
+// listener writes them with the provisioner role; the public server reads one
+// binding by tenant and service with the application role through Binding.
 type ServiceBindingStore struct {
 	pool *pgxpool.Pool
-	// gatewayService is the service ID of the binding TenantGateway reads.
-	gatewayService string
 }
 
 var _ driven.GatewayDirectory = (*ServiceBindingStore)(nil)
 
-func NewServiceBindingStore(pool *pgxpool.Pool, gatewayService string) *ServiceBindingStore {
-	return &ServiceBindingStore{pool: pool, gatewayService: gatewayService}
+func NewServiceBindingStore(pool *pgxpool.Pool) *ServiceBindingStore {
+	return &ServiceBindingStore{pool: pool}
 }
 
 const serviceBindingColumns = `tenant_id::text, service_id, endpoint, audience, CASE WHEN disabled_at IS NULL THEN 'active' ELSE 'suspended' END, updated_at`
@@ -130,20 +128,21 @@ func (s *ServiceBindingStore) List(ctx context.Context, tenantID string, page te
 	return items, nil
 }
 
-// TenantGateway reads the tenant's binding to the gateway service.
-func (s *ServiceBindingStore) TenantGateway(ctx context.Context, tenantID string) (domain.TenantGateway, error) {
-	var gateway domain.TenantGateway
+// Binding reads the tenant's binding to serviceID, inactive when suspended.
+// A missing binding is domain.ErrGatewayNotConfigured.
+func (s *ServiceBindingStore) Binding(ctx context.Context, tenantID, serviceID string) (domain.TenantGateway, error) {
+	var binding domain.TenantGateway
 	err := withTenantReadOnly(ctx, s.pool, tenantID, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `SELECT endpoint, audience, disabled_at IS NULL FROM tenant_service_bindings WHERE tenant_id = $1 AND service_id = $2`, tenantID, s.gatewayService).
-			Scan(&gateway.Endpoint, &gateway.Audience, &gateway.Active)
+		return tx.QueryRow(ctx, `SELECT endpoint, audience, disabled_at IS NULL FROM tenant_service_bindings WHERE tenant_id = $1 AND service_id = $2`, tenantID, serviceID).
+			Scan(&binding.Endpoint, &binding.Audience, &binding.Active)
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.TenantGateway{}, domain.ErrGatewayNotConfigured
 	}
 	if err != nil {
-		return domain.TenantGateway{}, fmt.Errorf("read tenant gateway binding: %w", err)
+		return domain.TenantGateway{}, fmt.Errorf("read tenant service binding: %w", err)
 	}
-	return gateway, nil
+	return binding, nil
 }
 
 func requireTenant(ctx context.Context, tx pgx.Tx, tenantID string) error {

@@ -115,7 +115,7 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger, build Bu
 		gateway := xolo.New(cfg.XoloBaseURL, cfg.XoloAPIToken, newGatewayHTTPClient(cfg.XoloResponseHeaderTimeout), min(cfg.XoloResponseHeaderTimeout, maxModelListTimeout))
 		chatOptions := chatservice.Options{DefaultModel: cfg.XoloDefaultModel, MaxMessageBytes: cfg.MaxMessageBytes, TextExtractor: documents.Extractor{}, MaxDocumentTextBytes: cfg.MaxDocumentTextBytes, Logger: logger}
 		if cfg.GatewayDelegated() {
-			chatOptions.Gateways, chatOptions.Credentials, chatOptions.Quotas = persistence.NewServiceBindingStore(publicPool, cfg.XoloService), oidc.AudienceCredentials{}, gateway
+			chatOptions.Gateways, chatOptions.GatewayService, chatOptions.Credentials, chatOptions.Quotas = persistence.NewServiceBindingStore(publicPool), cfg.XoloService, oidc.AudienceCredentials{}, gateway
 		}
 		if cfg.ModelProfilesEnabled() {
 			client, err := newXoloProvisioningHTTPClient(cfg.XoloProvisioningCertFile, cfg.XoloProvisioningKeyFile, cfg.XoloProvisioningCAFile)
@@ -187,7 +187,7 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger, build Bu
 		if cfg.Standalone() {
 			bindingOwnership = "local"
 		}
-		bindingResource, err := newServiceBindingResource(persistence.NewServiceBindingStore(pool, cfg.XoloService), bindingOwnership, cfg.Environment == config.Production)
+		bindingResource, err := newServiceBindingResource(persistence.NewServiceBindingStore(pool), bindingOwnership, cfg.Environment == config.Production)
 		if err != nil {
 			_ = publicListener.Close()
 			return err

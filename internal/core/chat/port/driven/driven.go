@@ -37,10 +37,11 @@ type ModelProfiles interface {
 }
 
 // GatewayDirectory reads the binding the control plane wrote for a tenant to
-// reach the gateway. It fails with domain.ErrGatewayNotConfigured when there
-// is none.
+// reach the service serviceID. It fails with domain.ErrGatewayNotConfigured
+// when the tenant has no binding to that service, and reports a suspended one
+// as inactive.
 type GatewayDirectory interface {
-	TenantGateway(ctx context.Context, tenantID string) (domain.TenantGateway, error)
+	Binding(ctx context.Context, tenantID, serviceID string) (domain.TenantGateway, error)
 }
 
 // GatewayCredentials turns the member's session token into the token the

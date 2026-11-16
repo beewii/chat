@@ -30,7 +30,8 @@
 // listener, owned by the control plane in managed mode and local, hence
 // read-only, in standalone mode, and refusing plain http endpoints in
 // production. In delegated mode, serve hands the chat the binding store, which
-// reads the CHAT_XOLO_SERVICE binding, the OIDC adapter's audience credentials
+// reads bindings per service, with CHAT_XOLO_SERVICE as the gateway's service,
+// the OIDC adapter's audience credentials
 // and the Xolo quota reader, and asks authentication to keep the access tokens.
 // When CHAT_XOLO_PROVISIONING_URL is set, serve loads the client certificate,
 // key and CA once, failing at startup on bad material, and hands the chat the

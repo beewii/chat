@@ -64,7 +64,7 @@ type staticGateways struct {
 	err     error
 }
 
-func (g staticGateways) TenantGateway(context.Context, string) (chatdomain.TenantGateway, error) {
+func (g staticGateways) Binding(context.Context, string, string) (chatdomain.TenantGateway, error) {
 	return g.gateway, g.err
 }
 
@@ -109,7 +109,7 @@ func newDelegatedFixture(t *testing.T, gateways *staticGateways, token string) d
 	logger := slog.New(slog.NewTextHandler(logs, nil))
 	client := xolo.New("", "", server.Client(), time.Second)
 	store := &memoryChatStore{}
-	chat := chatservice.New(client, client, store, chatservice.Options{DefaultModel: "acme/large", MaxMessageBytes: 1024, TextExtractor: documents.Extractor{}, MaxDocumentTextBytes: 4096, Logger: logger, Gateways: gateways, Credentials: oidc.AudienceCredentials{}, Quotas: client})
+	chat := chatservice.New(client, client, store, chatservice.Options{DefaultModel: "acme/large", MaxMessageBytes: 1024, TextExtractor: documents.Extractor{}, MaxDocumentTextBytes: 4096, Logger: logger, Gateways: gateways, GatewayService: "xolo", Credentials: oidc.AudienceCredentials{}, Quotas: client})
 	t.Cleanup(func() { _ = chat.Close(context.Background()) })
 	auth, tenancy := defaultFakes()
 	auth.identity.GatewayToken = token
