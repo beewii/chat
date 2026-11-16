@@ -13,15 +13,23 @@ brand, or under a customer's own.
 This page states the intent that every change must respect. The work planned to
 get there is in [Roadmap](roadmap.md).
 
-## On the data path, alone with Xolo
+## On the data path, with Xolo and RAG
 
 Prompts, replies and document text go from the member's browser to the chat,
-from the chat to Xolo, and back. Nothing else is on that path. The chat calls
-Xolo's OpenAI-compatible API directly and stores the conversation in its own
-database, under row-level security. Out of that path, the chat may read from
-Xolo's provisioning API what the gateway applies to each model, such as its
-pseudonymization rules, so that it shows them and previews them faithfully;
-those reads carry no conversation content.
+from the chat to Xolo, and back. When the member links a conversation to a RAG
+collection, each generation starts with one more step: the chat sends the last
+user message, as typed, to RAG as the retrieval query, with the member's own
+token, and adds the passages RAG returns to the request it sends to Xolo, for
+that request only. The chat keeps the references of the passages a reply
+cites, never their text. Nothing else is on that path: RAG never receives the
+history, the replies or the documents, and passages reach the model only
+through Xolo. The chat calls Xolo's OpenAI-compatible API and RAG directly and
+stores the conversation in its own database, under row-level security.
+
+Out of that path, the chat may read from Xolo's provisioning API what the
+gateway applies to each model, such as its pseudonymization rules, so that it
+shows them and previews them faithfully, and from RAG the collections the
+member may read; those reads carry no conversation content.
 
 The Beewii console is out of band. In `managed` mode it provisions tenants,
 domains, organizations, members, memberships, teams and each tenant's gateway
@@ -37,6 +45,9 @@ and reaches one Xolo with a static token.
   stopped and regenerated, and render as sanitized Markdown.
 - History: conversations are grouped by recency, searched by title, renamed,
   deleted with a short undo, and exported as Markdown.
+- Collections: a member may link a new conversation to one RAG collection
+  they can read. Each reply is then written from the passages RAG returns,
+  cites them as `[n]`, and lists the cited sources under it.
 - Documents: a message carries up to five TXT, MD, CSV, DOCX, ODT or PDF
   files. Their text is extracted and kept, bounded; the files themselves are
   never stored.
@@ -62,11 +73,17 @@ and reaches one Xolo with a static token.
   and explained to the member, never parsed from transport text.
 - The chat sends texts as typed and read. Xolo pseudonymizes them; the chat
   only previews that pseudonymization and never sends pseudonymized text.
+  The retrieval query reaches RAG as typed; passages reach the model through
+  Xolo, which pseudonymizes them with the rest of the request.
+- RAG receives only the retrieval query of a conversation linked to a
+  collection. Passages serve one request to Xolo and are never stored, logged
+  or exported; the chat keeps only the references of the passages a reply
+  cites.
 - Conversations are private to one member of one organization. The tenant
   console never reads them.
 - Conversation data has a bounded, configurable retention, an export, and is
   deleted with its member or organization. Logs never carry prompts, replies,
-  document text or file names.
+  document text, file names, retrieval queries or passages.
 - The brand comes from runtime configuration. Templates, styles and core
   packages never name a brand.
 - Core packages depend on the standard library only. Xolo, document formats,
@@ -76,7 +93,8 @@ and reaches one Xolo with a static token.
 
 - No other model provider, no direct provider keys, no provider routing: that
   is Xolo's job.
-- No file storage, no retrieval index, no shared knowledge base.
+- No file storage, no retrieval index, no shared knowledge base: collections
+  and their index live in RAG, which the chat only queries.
 - No billing or spend administration; the member's budget is read-only.
 - No identity provider management and no bundled identity provider. Dex and the
   demo stack live in `../demo`.
