@@ -668,8 +668,10 @@ not become part of the common contract through this integration.
 The [CI workflow](.github/workflows/ci.yaml) runs four independent jobs in parallel:
 `checks`, `integration`, `contract` and `image`, which builds and scans the production
 image. One failure hides no other result. The jobs run on the labels of the
-`CI_RUNS_ON` organization variable, a JSON array such as
+`CI_RUNS_ON` repository variable, a JSON array such as
 `["self-hosted","linux","x64","beewii"]`, and on `ubuntu-latest` when it is unset.
+It is set on the repository because the organization's plan does not share
+organization variables with private repositories.
 Self-hosted runners on one machine share its Docker daemon, so the `.env` of each
 runner sets `COMPOSE_PROJECT_NAME` and the `*_TEST_PORT` variables of `compose.yaml`
 to values of its own. The `contract` job checks out App Covenant at

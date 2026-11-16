@@ -15,7 +15,7 @@ concurrency:
 
 # The jobs run in parallel and need nothing from each other, so one failure hides no
 # other result, and each can be run again on its own.
-# CI_RUNS_ON, an organization variable, holds the runner labels as a JSON array; the jobs
+# CI_RUNS_ON, a repository variable, holds the runner labels as a JSON array; the jobs
 # fall back to ubuntu-latest when it is unset, such as while the self-hosted runners are off.
 jobs:
   checks:
