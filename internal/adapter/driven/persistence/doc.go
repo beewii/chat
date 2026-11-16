@@ -189,4 +189,7 @@
 // transaction that finishes the reply, only when its claim still holds, and
 // the conversation reads load them with the messages. Rollback discards the
 // references and reads both failures as unavailable.
+// Migration 000027 adds chat_messages.served_model, the model the gateway
+// reported serving a reply, null for a member message and when it reported
+// none; FinishReply writes it with the final state, and rollback forgets it.
 package persistence

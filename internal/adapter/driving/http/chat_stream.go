@@ -174,6 +174,7 @@ func (h *handler) streamReply(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		view := appcomponents.MessageView{
+			Model:       state.Conversation.Model,
 			ModelLabel:  label,
 			ReplyPath:   replyPath(access.Organization.Slug, conversationID, m.ID),
 			MessagePath: messagePath(access.Organization.Slug, conversationID, m.ID),

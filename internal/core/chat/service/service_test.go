@@ -31,6 +31,7 @@ func (c fakeCatalog) ListModels(context.Context, domain.GatewayAccess) ([]domain
 // fakeCompleter sends deltas, then waits for hold when set, then returns err.
 type fakeCompleter struct {
 	mu     sync.Mutex
+	served string
 	deltas []string
 	err    error
 	hold   chan struct{}
@@ -40,24 +41,24 @@ type fakeCompleter struct {
 	calls  int
 }
 
-func (c *fakeCompleter) Stream(ctx context.Context, access domain.GatewayAccess, model string, turns []domain.Turn, onDelta func(string) error) error {
+func (c *fakeCompleter) Stream(ctx context.Context, access domain.GatewayAccess, model string, turns []domain.Turn, onDelta func(string) error) (string, error) {
 	c.mu.Lock()
 	c.access, c.model, c.turns, c.calls = access, model, turns, c.calls+1
-	deltas, err, hold := c.deltas, c.err, c.hold
+	served, deltas, err, hold := c.served, c.deltas, c.err, c.hold
 	c.mu.Unlock()
 	for _, delta := range deltas {
 		if err := onDelta(delta); err != nil {
-			return err
+			return served, err
 		}
 	}
 	if hold != nil {
 		select {
 		case <-hold:
 		case <-ctx.Done():
-			return ctx.Err()
+			return served, ctx.Err()
 		}
 	}
-	return err
+	return served, err
 }
 
 func (c *fakeCompleter) set(deltas []string, err error) {
@@ -259,7 +260,7 @@ func (s *fakeStore) FinishReply(_ context.Context, owner domain.Owner, conversat
 		if message.ID == replyID {
 			if message.Status == domain.StatusPending && stored.claimed[replyID] == token {
 				delete(stored.claimed, replyID)
-				message.Status, message.Failure, message.Content, message.Citations = reply.Status, reply.Failure, reply.Content, reply.Citations
+				message.Status, message.Failure, message.Content, message.Citations, message.ServedModel = reply.Status, reply.Failure, reply.Content, reply.Citations, reply.ServedModel
 				stored.messages[i] = message
 			}
 			return message, nil
@@ -1332,5 +1333,57 @@ func TestModelsReadsNoProfile(t *testing.T) {
 	down := New(fakeCatalog{err: domain.ErrGatewayUnavailable}, &fakeCompleter{}, newFakeStore(), Options{})
 	if _, err := down.Models(context.Background(), "tenant", ""); !errors.Is(err, domain.ErrGatewayUnavailable) {
 		t.Fatalf("unavailable catalog error = %v", err)
+	}
+}
+
+func TestAReplyKeepsTheModelThatServedIt(t *testing.T) {
+	store := newFakeStore()
+	completer := &fakeCompleter{served: "qwen3:8b", deltas: []string{"Salut"}}
+	var logs bytes.Buffer
+	service := newService(t, completer, store, &logs)
+	conversation, reply, _ := service.StartConversation(context.Background(), owner, "", "acme/small", "", "Salut, ça va ?", nil)
+	if final, _ := follow(t, service, conversation.ID, reply.ID); final.ServedModel != "qwen3:8b" {
+		t.Fatalf("reply = %+v", final)
+	}
+
+	// A regeneration takes the model that served it, or none.
+	completer.mu.Lock()
+	completer.served, completer.deltas = "", []string{"Bonjour"}
+	completer.mu.Unlock()
+	regenerated, err := service.RegenerateReply(context.Background(), owner, "", conversation.ID, reply.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if final, _ := follow(t, service, conversation.ID, regenerated.ID); final.ServedModel != "" {
+		t.Fatalf("regenerated reply = %+v", final)
+	}
+
+	// A failed reply keeps it, and the warning names it.
+	completer.mu.Lock()
+	completer.served, completer.deltas, completer.err = "mistral-small-latest", []string{"Une partie"}, domain.ErrGatewayUnavailable
+	completer.mu.Unlock()
+	regenerated, err = service.RegenerateReply(context.Background(), owner, "", conversation.ID, regenerated.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if final, _ := follow(t, service, conversation.ID, regenerated.ID); final.Status != domain.StatusFailed || final.ServedModel != "mistral-small-latest" {
+		t.Fatalf("failed reply = %+v", final)
+	}
+	if !strings.Contains(logs.String(), "served_model=mistral-small-latest") {
+		t.Fatalf("logs = %s", logs.String())
+	}
+}
+
+func TestAStoppedReplyKeepsTheModelThatServedIt(t *testing.T) {
+	store := newFakeStore()
+	completer := &fakeCompleter{served: "mistral-large-2411", deltas: []string{"Une partie"}, hold: make(chan struct{})}
+	service := newService(t, completer, store, nil)
+	conversation, reply, _ := service.StartConversation(context.Background(), owner, "", "acme/small", "", "Salut", nil)
+	waitFor(t, func() bool { return service.activeContent(conversation.ID, reply.ID) == "Une partie" })
+	if err := service.Stop(context.Background(), owner, conversation.ID, reply.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, messages, _ := store.Conversation(context.Background(), owner, conversation.ID); messages[1].Status != domain.StatusStopped || messages[1].ServedModel != "mistral-large-2411" {
+		t.Fatalf("stored reply = %+v", messages[1])
 	}
 }

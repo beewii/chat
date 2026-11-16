@@ -45,7 +45,7 @@ func TestTenantAccessTargetsTheBindingEndpoint(t *testing.T) {
 		t.Fatalf("ListModels() = %+v, %v", models, err)
 	}
 	var reply strings.Builder
-	if err := client.Stream(context.Background(), access, "acme/small", []domain.Turn{{Role: domain.RoleUser, Content: "Bonjour"}}, func(delta string) error {
+	if _, err := client.Stream(context.Background(), access, "acme/small", []domain.Turn{{Role: domain.RoleUser, Content: "Bonjour"}}, func(delta string) error {
 		reply.WriteString(delta)
 		return nil
 	}); err != nil || reply.String() != "Bonjour" {

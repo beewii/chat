@@ -27,7 +27,7 @@ func NewChatStore(pool *pgxpool.Pool) *ChatStore { return &ChatStore{pool: pool}
 
 const (
 	conversationColumns = `id, title, model, collection_id, collection_name, created_at, updated_at`
-	messageColumns      = `id, role, status, COALESCE(failure, ''), content, created_at, COALESCE(preview, ''), replacements`
+	messageColumns      = `id, role, status, COALESCE(failure, ''), content, created_at, COALESCE(preview, ''), replacements, COALESCE(served_model, '')`
 )
 
 // storedReplacement is the JSON form of a replacement in chat_messages.
@@ -214,11 +214,11 @@ func (s *ChatStore) FinishReply(ctx context.Context, owner domain.Owner, convers
 			return err
 		}
 		err := scanMessage(tx.QueryRow(ctx, `
-			UPDATE chat_messages SET status = $5, failure = NULLIF($6, ''), content = $7, claimed_at = NULL, claim_token = NULL
+			UPDATE chat_messages SET status = $5, failure = NULLIF($6, ''), content = $7, served_model = NULLIF($8, ''), claimed_at = NULL, claim_token = NULL
 			WHERE tenant_id = $1 AND conversation_id = $2 AND id = $3 AND role = 'assistant' AND status = 'pending'
 			  AND claim_token IS NOT DISTINCT FROM NULLIF($4, '')::uuid
 			RETURNING `+messageColumns,
-			owner.TenantID, conversationID, replyID, token, string(reply.Status), string(reply.Failure), reply.Content), &finished)
+			owner.TenantID, conversationID, replyID, token, string(reply.Status), string(reply.Failure), reply.Content, reply.ServedModel), &finished)
 		if err == nil {
 			finished.Citations, err = insertCitations(ctx, tx, owner.TenantID, replyID, reply.Citations)
 		}
@@ -557,7 +557,7 @@ func insertCitations(ctx context.Context, tx pgx.Tx, tenantID string, messageID 
 
 func scanMessage(row pgx.Row, message *domain.Message) error {
 	var replacements []byte
-	if err := row.Scan(&message.ID, &message.Role, &message.Status, &message.Failure, &message.Content, &message.CreatedAt, &message.Preview, &replacements); err != nil {
+	if err := row.Scan(&message.ID, &message.Role, &message.Status, &message.Failure, &message.Content, &message.CreatedAt, &message.Preview, &replacements, &message.ServedModel); err != nil {
 		return err
 	}
 	if len(replacements) == 0 {

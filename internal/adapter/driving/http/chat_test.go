@@ -213,7 +213,7 @@ func (s *memoryChatStore) FinishReply(_ context.Context, owner chatdomain.Owner,
 		if message.ID == replyID {
 			if message.Status == chatdomain.StatusPending && stored.claimed[replyID] == token {
 				delete(stored.claimed, replyID)
-				message.Status, message.Failure, message.Content, message.Citations = reply.Status, reply.Failure, reply.Content, reply.Citations
+				message.Status, message.Failure, message.Content, message.Citations, message.ServedModel = reply.Status, reply.Failure, reply.Content, reply.Citations, reply.ServedModel
 				stored.messages[i] = message
 			}
 			return message, nil
@@ -289,6 +289,8 @@ type fakeXolo struct {
 	modelsStatus     int
 	completionStatus int
 	reply            string
+	// served, when set, is the model its chunks name as serving the reply.
+	served string
 	// hold, when set, keeps a completion open after its first fragment.
 	hold       chan struct{}
 	requests   []string
@@ -330,14 +332,18 @@ func (x *fakeXolo) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "/api/v1/chat/completions":
 		body, _ := io.ReadAll(r.Body)
 		x.requests = append(x.requests, string(body))
-		status, reply, hold := x.completionStatus, x.reply, x.hold
+		status, reply, hold, served := x.completionStatus, x.reply, x.hold, x.served
 		x.mu.Unlock()
 		if status != 0 {
 			w.WriteHeader(status)
 			_, _ = io.WriteString(w, `{"error":{"message":"refused"}}`)
 			return
 		}
-		chunk, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"delta": map[string]string{"content": reply}}}})
+		fields := map[string]any{"choices": []any{map[string]any{"delta": map[string]string{"content": reply}}}}
+		if served != "" {
+			fields["model"] = served
+		}
+		chunk, _ := json.Marshal(fields)
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = fmt.Fprintf(w, "data: %s\n\n", chunk)
 		if hold != nil {
@@ -1232,5 +1238,26 @@ func TestRepliesBeyondTheBoundAreRefusedWithTheDraft(t *testing.T) {
 	close(hold)
 	for _, path := range generating {
 		f.settle(t, path)
+	}
+}
+
+func TestAReplyNamesTheModelThatServedIt(t *testing.T) {
+	f := newChatFixture(t)
+	f.xolo.update(func(x *fakeXolo) { x.served = "qwen3:8b" })
+	path := f.start(t, "Salut, ça va ?")
+	full, fragment := pageBodies(t, f.handler, path)
+	done := f.streamEvents(t, path+"/replies/2/stream", "done")
+	for _, body := range []string{full, fragment, done[len(done)-1]} {
+		assertContains(t, body, `aria-label="Réponse de Small, servie par qwen3:8b"`, `title="qwen3:8b" data-served-model>via qwen3:8b</span>`)
+	}
+	assertContains(t, pageRequest(t, f.handler, path+"/export", false).Body.String(), "**Small via qwen3:8b :**\n\n")
+
+	// A gateway that names the requested model, or none, adds nothing.
+	for _, served := range []string{"acme/small", "small", "Small", ""} {
+		f.xolo.update(func(x *fakeXolo) { x.served = served })
+		path := f.start(t, "Encore")
+		body := pageRequest(t, f.handler, path, false).Body.String()
+		refuteContains(t, body, "data-served-model", "servie par")
+		assertContains(t, body, `aria-label="Réponse de Small"`)
 	}
 }

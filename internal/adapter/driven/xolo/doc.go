@@ -4,7 +4,10 @@
 // Completions are always streamed: Stream reads server-sent events until
 // [DONE] and treats a stream that ends earlier as a gateway failure. Like the
 // OpenAI API, Xolo sends each event as one data line holding one JSON chunk;
-// a data field split over several lines is read as malformed.
+// a data field split over several lines is read as malformed. Stream returns
+// the first model a chunk names, the upstream identifier of the model that
+// serves the request, when it fits a model identifier: valid UTF-8, at most
+// domain.MaxModelIDBytes, without control characters.
 //
 // A call with a zero domain.GatewayAccess sends the configured bearer token
 // to the configured base URL. A tenant access instead calls its BaseURL, the

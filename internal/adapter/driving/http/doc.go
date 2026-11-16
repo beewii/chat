@@ -103,8 +103,10 @@
 // together on hover and focus, and without JavaScript the chip leads to the
 // card, which :target outlines. The chip keeps its brackets as hidden text,
 // so a copied reply reads [n], and the Markdown export lists the references
-// under the reply. A reply names its model, and chat.js shows its time in the
-// member's own time zone. A reply that failed on RAG
+// under the reply. A reply names its model, then the model that served it
+// when the gateway reported another one (ServedModel), in its header, its
+// article's label and the export's speaker line; chat.js shows its time in
+// the member's own time zone. A reply that failed on RAG
 // says whether the collection could not be searched or is no longer
 // accessible, and offers to regenerate it.
 //

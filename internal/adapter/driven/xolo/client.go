@@ -14,6 +14,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/beewii/chat/internal/core/chat/domain"
 	"github.com/beewii/chat/internal/core/chat/port/driven"
@@ -235,6 +237,10 @@ type completionRequest struct {
 }
 
 type streamChunk struct {
+	// Model is the model that serves the request, as the gateway names it
+	// upstream: for a virtual model, the provider identifier of the model its
+	// pipeline chose.
+	Model   string `json:"model"`
 	Choices []struct {
 		Delta struct {
 			Content string `json:"content"`
@@ -249,29 +255,30 @@ type streamChunk struct {
 
 // Stream reads the OpenAI-compatible event stream until [DONE]. A stream that
 // ends without it is a gateway failure, so a cut connection never passes for a
-// complete reply.
-func (c *Client) Stream(ctx context.Context, access domain.GatewayAccess, model string, turns []domain.Turn, onDelta func(string) error) error {
+// complete reply. served is the first model a chunk names, when it is one a
+// conversation could store; it is returned with a failure too.
+func (c *Client) Stream(ctx context.Context, access domain.GatewayAccess, model string, turns []domain.Turn, onDelta func(string) error) (served string, err error) {
 	payload := completionRequest{Model: model, Messages: make([]chatMessage, len(turns)), Stream: true}
 	for i, turn := range turns {
 		payload.Messages[i] = chatMessage{Role: string(turn.Role), Content: turn.Content}
 	}
 	body, err := json.Marshal(payload)
 	if err != nil {
-		return fmt.Errorf("encode completion request: %w", err)
+		return "", fmt.Errorf("encode completion request: %w", err)
 	}
 	request, err := c.newRequest(ctx, access, http.MethodPost, "/chat/completions", bytes.NewReader(body))
 	if err != nil {
-		return fmt.Errorf("build completion request: %w", err)
+		return "", fmt.Errorf("build completion request: %w", err)
 	}
 	request.Header.Set("Accept", "text/event-stream")
 	request.Header.Set("Content-Type", "application/json")
 	response, err := c.httpClient.Do(request)
 	if err != nil {
-		return fmt.Errorf("%w: stream: %w", domain.ErrGatewayUnavailable, err)
+		return "", fmt.Errorf("%w: stream: %w", domain.ErrGatewayUnavailable, err)
 	}
 	defer response.Body.Close()
 	if err := statusError(response, domain.ErrModelUnavailable); err != nil {
-		return fmt.Errorf("stream: %w", err)
+		return "", fmt.Errorf("stream: %w", err)
 	}
 
 	// Start from the default small buffer: a large first read buffer made the
@@ -285,11 +292,14 @@ func (c *Client) Stream(ctx context.Context, access domain.GatewayAccess, model 
 		}
 		data = strings.TrimSpace(data)
 		if data == "[DONE]" {
-			return nil
+			return served, nil
 		}
 		var chunk streamChunk
 		if err := json.Unmarshal([]byte(data), &chunk); err != nil {
-			return fmt.Errorf("%w: malformed stream chunk", domain.ErrGatewayUnavailable)
+			return served, fmt.Errorf("%w: malformed stream chunk", domain.ErrGatewayUnavailable)
+		}
+		if served == "" && validServedModel(chunk.Model) {
+			served = chunk.Model
 		}
 		if chunk.Error != nil {
 			kind, code := domain.ErrGatewayUnavailable, chunk.Error.Code
@@ -298,21 +308,29 @@ func (c *Client) Stream(ctx context.Context, access domain.GatewayAccess, model 
 			} else if code == "" {
 				code = chunk.Error.Type
 			}
-			return fmt.Errorf("%w: stream error %s", kind, errorCode(code))
+			return served, fmt.Errorf("%w: stream error %s", kind, errorCode(code))
 		}
 		for _, choice := range chunk.Choices {
 			if choice.Delta.Content == "" {
 				continue
 			}
 			if err := onDelta(choice.Delta.Content); err != nil {
-				return err
+				return served, err
 			}
 		}
 	}
 	if err := scanner.Err(); err != nil {
-		return fmt.Errorf("%w: read stream: %w", domain.ErrGatewayUnavailable, err)
+		return served, fmt.Errorf("%w: read stream: %w", domain.ErrGatewayUnavailable, err)
 	}
-	return fmt.Errorf("%w: stream ended before [DONE]", domain.ErrGatewayUnavailable)
+	return served, fmt.Errorf("%w: stream ended before [DONE]", domain.ErrGatewayUnavailable)
+}
+
+// validServedModel reports whether a chunk's model can be stored with a reply:
+// valid UTF-8 within the bound of a model identifier, without control
+// characters.
+func validServedModel(model string) bool {
+	return model != "" && len(model) <= domain.MaxModelIDBytes && utf8.ValidString(model) &&
+		!strings.ContainsFunc(model, unicode.IsControl)
 }
 
 // errorCodePattern accepts the machine-readable codes of OpenAI-compatible

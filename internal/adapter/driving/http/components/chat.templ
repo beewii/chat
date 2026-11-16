@@ -23,7 +23,7 @@ import (
 
 // Thread is the transcript of a conversation, oldest message first. Only
 // the latest reply can be regenerated; a held message is reviewed in place.
-templ Thread(underHeader bool, messages []chatdomain.Message, modelLabel string, replyPath, messagePath func(int64) string) {
+templ Thread(underHeader bool, messages []chatdomain.Message, model, modelLabel string, replyPath, messagePath func(int64) string) {
 	// The conversation opens at its end and follows a streamed reply while
 	// the member stays near it; scrolled up, the jump-to-end button brings it back.
 	// Without JavaScript the viewport is a plain scrolling region.
@@ -33,7 +33,7 @@ templ Thread(underHeader bool, messages []chatdomain.Message, modelLabel string,
 				@messagescroller.Content(messagescroller.ContentProps{Class: "mx-auto w-full max-w-[768px] gap-6 px-[clamp(16px,3vw,24px)] pt-7 pb-10 in-data-under-header:pt-[80px]", Attributes: templ.Attributes{"aria-label": t(ctx, "chat.thread_label"), "data-thread": true}}) {
 					for i, m := range messages {
 						@messagescroller.Item(messagescroller.ItemProps{MessageID: messageID(m), ScrollAnchor: m.Role == chatdomain.RoleUser}) {
-							@ChatMessage(m, MessageView{ModelLabel: modelLabel, ReplyPath: replyPath(m.ID), MessagePath: messagePath(m.ID), Latest: i == len(messages)-1})
+							@ChatMessage(m, MessageView{Model: model, ModelLabel: modelLabel, ReplyPath: replyPath(m.ID), MessagePath: messagePath(m.ID), Latest: i == len(messages)-1})
 						}
 					}
 				}
@@ -84,7 +84,7 @@ templ ChatMessage(m chatdomain.Message, view MessageView) {
 			}
 		</article>
 	} else {
-		<article id={ messageID(m) } class="group/turn" aria-label={ t(ctx, "chat.reply_from", view.ModelLabel) } aria-busy={ strconv.FormatBool(m.Status == chatdomain.StatusPending) }>
+		<article id={ messageID(m) } class="group/turn" aria-label={ replyLabel(ctx, m, view) } aria-busy={ strconv.FormatBool(m.Status == chatdomain.StatusPending) }>
 			@message.Message(message.Props{Class: "text-[14px]"}) {
 				@message.Content(message.ContentProps{Class: "gap-3"}) {
 					@replyHeader(m, view)
@@ -174,11 +174,15 @@ templ copyButton(label string) {
 	}
 }
 
-// replyHeader names the model of a reply; chat.js shows its time in the
-// member's own time zone.
+// replyHeader names the model of a reply, and the one that served it when
+// the gateway routed it elsewhere; chat.js shows its time in the member's own
+// time zone.
 templ replyHeader(m chatdomain.Message, view MessageView) {
 	<header class="flex min-w-0 items-baseline gap-2">
 		<span class="truncate text-[14px] leading-5 font-semibold">{ view.ModelLabel }</span>
+		if served := ServedModel(m, view.Model, view.ModelLabel); served != "" {
+			<span class="min-w-0 truncate font-mono text-[12px] leading-4 text-muted-foreground" title={ served } data-served-model>{ t(ctx, "chat.served_by", served) }</span>
+		}
 		if !m.CreatedAt.IsZero() {
 			<time datetime={ m.CreatedAt.UTC().Format(time.RFC3339) } class="flex-none text-[12px] leading-4 text-muted-foreground" data-local-time hidden></time>
 		}

@@ -389,6 +389,15 @@ disabled. Without `CHAT_XOLO_API_TOKEN`, the chat pages say that no gateway is
 configured. Prompts and replies are never logged; logs carry conversation IDs,
 model names and gateway errors only.
 
+Each reply also keeps the model Xolo reports serving it, the `model` of its
+stream chunks, and its header shows it beside the conversation's model when
+they differ: for a virtual model such as a smart router, the provider
+identifier of the model its pipeline chose (for example
+`default-smart via mistral-small-latest`). This is the provider's identifier as
+Xolo reports it, not the Xolo model name, and when a pipeline falls back to
+another candidate Xolo still names the first one. The Markdown export shows it
+on the reply's speaker line.
+
 With `CHAT_XOLO_AUTH=delegated` (managed mode only), the chat has no gateway
 of its own: each tenant reaches the endpoint of the service binding the control
 plane wrote for the `CHAT_XOLO_SERVICE` application (default `xolo`), through

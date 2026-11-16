@@ -293,8 +293,9 @@ func (s *Service) stream(active *activeReply, conversation domain.Conversation, 
 		passages, ragFailure, err = s.retrieve(streamCtx, key.owner, active.gatewayToken, *conversation.Collection, before(messages, key.replyID))
 		turns = domain.AugmentedTurns(turns, passages)
 	}
+	var served string
 	if err == nil {
-		err = s.completer.Stream(streamCtx, access, conversation.Model, turns, func(delta string) error {
+		served, err = s.completer.Stream(streamCtx, access, conversation.Model, turns, func(delta string) error {
 			// The store cannot keep NUL, so a reply carrying one is stored
 			// without it.
 			delta = strings.ReplaceAll(delta, "\x00", "")
@@ -318,13 +319,14 @@ func (s *Service) stream(active *activeReply, conversation domain.Conversation, 
 		if err == nil {
 			err = fmt.Errorf("%w: empty reply", domain.ErrGatewayUnavailable)
 		}
-		s.options.Logger.WarnContext(active.ctx, "chat reply failed", "conversation_id", conversation.ID, "model", conversation.Model, "error", err)
+		s.options.Logger.WarnContext(active.ctx, "chat reply failed", "conversation_id", conversation.ID, "model", conversation.Model, "served_model", served, "error", err)
 		failure := domain.FailureFor(err)
 		if ragFailure != domain.FailureNone {
 			failure = ragFailure
 		}
 		reply = domain.Reply{Status: domain.StatusFailed, Failure: failure, Content: content.String()}
 	}
+	reply.ServedModel = served
 
 	// The reply may have been stopped or the service closed; the final state
 	// is stored regardless, unless Close stopped waiting for it.
