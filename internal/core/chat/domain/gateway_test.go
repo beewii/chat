@@ -59,6 +59,15 @@ func TestNormalizeServiceBinding(t *testing.T) {
 	}
 }
 
+func TestASuspendedServiceIsNotConfigured(t *testing.T) {
+	if !errors.Is(ErrServiceSuspended, ErrGatewayNotConfigured) || !IsGatewayFailure(ErrServiceSuspended) {
+		t.Fatal("a suspended binding is not explained as a missing gateway")
+	}
+	if errors.Is(ErrGatewayNotConfigured, ErrServiceSuspended) {
+		t.Fatal("a missing binding reads as suspended")
+	}
+}
+
 func TestGatewayAccessKeepsTheTokenOutOfLogs(t *testing.T) {
 	var logs strings.Builder
 	slog.New(slog.NewTextHandler(&logs, nil)).Info("call", "access", GatewayAccess{BaseURL: "https://acme.xolo.example", Token: "member-token"})

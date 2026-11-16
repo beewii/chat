@@ -25,15 +25,15 @@ func TestServiceBindingStore(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	store, public := NewServiceBindingStore(provisioner, "xolo"), NewServiceBindingStore(journalPool(t, f, "chat_app"), "xolo")
+	store, public := NewServiceBindingStore(provisioner), NewServiceBindingStore(journalPool(t, f, "chat_app"))
 	changes := NewChangeStore(provisioner)
 	start, err := changes.CaptureChangePosition(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if _, err := public.TenantGateway(ctx, tenantID); !errors.Is(err, chatdomain.ErrGatewayNotConfigured) {
-		t.Fatalf("TenantGateway() before provisioning error = %v", err)
+	if _, err := public.Binding(ctx, tenantID, "xolo"); !errors.Is(err, chatdomain.ErrGatewayNotConfigured) {
+		t.Fatalf("Binding() before provisioning error = %v", err)
 	}
 	if _, err := store.Read(ctx, tenantID, "xolo"); !errors.Is(err, chatdomain.ErrGatewayNotConfigured) {
 		t.Fatalf("Read() before provisioning error = %v", err)
@@ -49,19 +49,31 @@ func TestServiceBindingStore(t *testing.T) {
 	if again, err := store.Ensure(ctx, journalActor, item, &domain.WriteCondition{UpdatedAtMicros: []int64{created.UpdatedAt.UnixMicro()}}); err != nil || !again.UpdatedAt.Equal(created.UpdatedAt) {
 		t.Fatalf("no-op write = %+v, %v", again, err)
 	}
-	if gateway, err := public.TenantGateway(ctx, tenantID); err != nil || gateway != (chatdomain.TenantGateway{Endpoint: item.Endpoint, Audience: item.Audience, Active: true}) {
-		t.Fatalf("TenantGateway() = %+v, %v", gateway, err)
+	xolo := chatdomain.TenantGateway{Endpoint: item.Endpoint, Audience: item.Audience, Active: true}
+	if gateway, err := public.Binding(ctx, tenantID, "xolo"); err != nil || gateway != xolo {
+		t.Fatalf("Binding() = %+v, %v", gateway, err)
 	}
-	if _, err := public.TenantGateway(ctx, otherTenant); !errors.Is(err, chatdomain.ErrGatewayNotConfigured) {
+	if _, err := public.Binding(ctx, otherTenant, "xolo"); !errors.Is(err, chatdomain.ErrGatewayNotConfigured) {
 		t.Fatalf("another tenant sees the binding: %v", err)
 	}
-	// Another provider's binding sits beside it and is not the gateway.
+	// Another provider's binding sits beside it, and each resolves alone.
 	search := chatdomain.ServiceBinding{TenantID: tenantID, ServiceID: "search", Endpoint: "https://acme.search.example", Audience: "search", Status: chatdomain.ServiceBindingActive}
 	if _, err := store.Ensure(ctx, journalActor, search, nil); err != nil {
 		t.Fatal(err)
 	}
-	if gateway, err := NewServiceBindingStore(journalPool(t, f, "chat_app"), "search").TenantGateway(ctx, tenantID); err != nil || gateway.Endpoint != search.Endpoint {
-		t.Fatalf("TenantGateway() of another service = %+v, %v", gateway, err)
+	searchBinding := chatdomain.TenantGateway{Endpoint: search.Endpoint, Audience: search.Audience, Active: true}
+	bindings := func(wantXolo, wantSearch chatdomain.TenantGateway) {
+		t.Helper()
+		if gateway, err := public.Binding(ctx, tenantID, "xolo"); err != nil || gateway != wantXolo {
+			t.Fatalf("Binding(xolo) = %+v, %v, want %+v", gateway, err, wantXolo)
+		}
+		if gateway, err := public.Binding(ctx, tenantID, "search"); err != nil || gateway != wantSearch {
+			t.Fatalf("Binding(search) = %+v, %v, want %+v", gateway, err, wantSearch)
+		}
+	}
+	bindings(xolo, searchBinding)
+	if _, err := public.Binding(ctx, tenantID, "rag"); !errors.Is(err, chatdomain.ErrGatewayNotConfigured) {
+		t.Fatalf("Binding() of an unbound service error = %v", err)
 	}
 
 	item.Status = chatdomain.ServiceBindingSuspended
@@ -72,9 +84,9 @@ func TestServiceBindingStore(t *testing.T) {
 	if err != nil || !suspended.UpdatedAt.After(created.UpdatedAt) {
 		t.Fatalf("suspension = %+v, %v", suspended, err)
 	}
-	if gateway, err := public.TenantGateway(ctx, tenantID); err != nil || gateway.Active {
-		t.Fatalf("suspended TenantGateway() = %+v, %v", gateway, err)
-	}
+	suspendedXolo := xolo
+	suspendedXolo.Active = false
+	bindings(suspendedXolo, searchBinding)
 	if read, err := store.Read(ctx, tenantID, "xolo"); err != nil || read != suspended {
 		t.Fatalf("Read() = %+v, %v, want %+v", read, err, suspended)
 	}
@@ -92,7 +104,7 @@ func TestServiceBindingStore(t *testing.T) {
 	if items, err := store.List(ctx, tenantID, domain.ReadPage{After: "xolo", Limit: 10}); err != nil || len(items) != 0 {
 		t.Fatalf("List() after the last binding = %+v, %v", items, err)
 	}
-	if _, err := NewServiceBindingStore(journalPool(t, f, "chat_app"), "xolo").Ensure(ctx, journalActor, item, nil); err == nil {
+	if _, err := public.Ensure(ctx, journalActor, item, nil); err == nil {
 		t.Fatal("the application role wrote a binding")
 	}
 
@@ -110,6 +122,17 @@ func TestServiceBindingStore(t *testing.T) {
 		!strings.HasSuffix(published[2], `W/"u-`+strconv.FormatInt(suspended.UpdatedAt.UnixMicro(), 10)+`"`) {
 		t.Fatalf("published = %q", published)
 	}
+
+	// Suspending the other service leaves the gateway's binding as it is.
+	item.Status, search.Status = chatdomain.ServiceBindingActive, chatdomain.ServiceBindingSuspended
+	for _, binding := range []chatdomain.ServiceBinding{item, search} {
+		if _, err := store.Ensure(ctx, journalActor, binding, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	suspendedSearch := searchBinding
+	suspendedSearch.Active = false
+	bindings(xolo, suspendedSearch)
 
 	// The tenant purge removes its bindings through the product hook.
 	tx, err := f.owner.BeginTx(ctx, nil)
@@ -178,7 +201,7 @@ func TestServiceBindingMigrationKeepsProvisionedRows(t *testing.T) {
 	if _, err := NewTenancyStore(provisioner).EnsureTenant(ctx, journalActor, domain.Tenant{ID: tenantID, Slug: "rollback", Name: "Rollback", Status: domain.StatusActive}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := NewServiceBindingStore(provisioner, "xolo").Ensure(ctx, journalActor, chatdomain.ServiceBinding{TenantID: tenantID, ServiceID: "xolo", Endpoint: "https://acme.xolo.example", Audience: "xolo", Status: chatdomain.ServiceBindingActive}, nil); err != nil {
+	if _, err := NewServiceBindingStore(provisioner).Ensure(ctx, journalActor, chatdomain.ServiceBinding{TenantID: tenantID, ServiceID: "xolo", Endpoint: "https://acme.xolo.example", Audience: "xolo", Status: chatdomain.ServiceBindingActive}, nil); err != nil {
 		t.Fatal(err)
 	}
 	engine, _, err := newMigrationEngine(ctx, f.databaseURL)
@@ -249,7 +272,7 @@ func TestConcurrentFirstServiceBindingWrites(t *testing.T) {
 	f := newPlatformStoreFixture(t)
 	ctx := t.Context()
 	provisioner := journalPool(t, f, "chat_provisioner")
-	store, changes := NewServiceBindingStore(provisioner, "xolo"), NewChangeStore(provisioner)
+	store, changes := NewServiceBindingStore(provisioner), NewChangeStore(provisioner)
 	const tenantID = "90000000-0000-0000-0000-000000000092"
 	first := chatdomain.ServiceBinding{TenantID: tenantID, ServiceID: "xolo", Endpoint: "https://acme.xolo.example/api/v1", Audience: "xolo", Status: chatdomain.ServiceBindingActive}
 	if _, err := NewTenancyStore(provisioner).EnsureTenant(ctx, journalActor, domain.Tenant{ID: tenantID, Slug: "race-92", Name: "Race", Status: domain.StatusActive}, nil); err != nil {

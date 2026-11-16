@@ -15,19 +15,32 @@ import (
 )
 
 // fakeGateways serves one tenant gateway, or fails, and records the
-// tenants asked. Set changes it between calls.
+// tenants and services asked. Set changes it between calls.
 type fakeGateways struct {
-	mu      sync.Mutex
-	gateway domain.TenantGateway
-	err     error
-	asked   []string
+	mu       sync.Mutex
+	gateway  domain.TenantGateway
+	err      error
+	asked    []string
+	services []string
 }
 
-func (f *fakeGateways) TenantGateway(_ context.Context, tenantID string) (domain.TenantGateway, error) {
+func (f *fakeGateways) Binding(_ context.Context, tenantID, serviceID string) (domain.TenantGateway, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.asked = append(f.asked, tenantID)
+	f.services = append(f.services, serviceID)
 	return f.gateway, f.err
+}
+
+// serviceBindings holds the bindings of one tenant by service ID.
+type serviceBindings map[string]domain.TenantGateway
+
+func (b serviceBindings) Binding(_ context.Context, _, serviceID string) (domain.TenantGateway, error) {
+	binding, ok := b[serviceID]
+	if !ok {
+		return domain.TenantGateway{}, domain.ErrGatewayNotConfigured
+	}
+	return binding, nil
 }
 
 func (f *fakeGateways) set(gateway domain.TenantGateway, err error) {
@@ -76,7 +89,7 @@ var activeGateway = domain.TenantGateway{Endpoint: "https://acme.xolo.example/ap
 
 func delegatedService(t *testing.T, gateways *fakeGateways, catalog *recordingCatalog, completer *fakeCompleter, quotas *fakeQuotas, logs *bytes.Buffer) *Service {
 	t.Helper()
-	options := Options{DefaultModel: "acme/large", MaxMessageBytes: 64, Gateways: gateways, Credentials: fakeCredentials{}, Logger: slog.New(slog.NewTextHandler(logs, nil))}
+	options := Options{DefaultModel: "acme/large", MaxMessageBytes: 64, Gateways: gateways, GatewayService: "xolo", Credentials: fakeCredentials{}, Logger: slog.New(slog.NewTextHandler(logs, nil))}
 	if quotas != nil {
 		options.Quotas = quotas
 	}
@@ -111,6 +124,9 @@ func TestDelegatedModeReachesTheBoundEndpointWithTheMemberToken(t *testing.T) {
 	if len(gateways.asked) == 0 || slices.ContainsFunc(gateways.asked, func(tenant string) bool { return tenant != owner.TenantID }) {
 		t.Fatalf("asked the gateways of %q", gateways.asked)
 	}
+	if slices.ContainsFunc(gateways.services, func(service string) bool { return service != "xolo" }) {
+		t.Fatalf("asked the bindings of %q", gateways.services)
+	}
 	if strings.Contains(logs.String(), "member-token") {
 		t.Fatal("the member token reached the logs")
 	}
@@ -124,7 +140,7 @@ func TestDelegatedModeFailures(t *testing.T) {
 		want    error
 	}{
 		"no gateway":            {err: domain.ErrGatewayNotConfigured, token: "member-token", want: domain.ErrGatewayNotConfigured},
-		"suspended binding":     {gateway: domain.TenantGateway{Endpoint: "https://acme.xolo.example", Audience: "xolo"}, token: "member-token", want: domain.ErrGatewayNotConfigured},
+		"suspended binding":     {gateway: domain.TenantGateway{Endpoint: "https://acme.xolo.example", Audience: "xolo"}, token: "member-token", want: domain.ErrServiceSuspended},
 		"session without token": {gateway: activeGateway, want: domain.ErrGatewayRejected},
 		"audience not granted":  {gateway: domain.TenantGateway{Endpoint: "https://acme.xolo.example", Audience: "other", Active: true}, token: "member-token", want: domain.ErrGatewayRejected},
 		"directory failure":     {err: errors.New("database down"), token: "member-token"},
@@ -140,6 +156,40 @@ func TestDelegatedModeFailures(t *testing.T) {
 			}
 			if _, _, err := service.StartConversation(context.Background(), owner, tt.token, "acme/small", "Bonjour", nil); err == nil || (tt.want != nil && !errors.Is(err, tt.want)) {
 				t.Fatalf("StartConversation() error = %v, want %v", err, tt.want)
+			}
+		})
+	}
+}
+
+func TestDelegatedModeReadsTheBindingOfTheGatewayServiceOnly(t *testing.T) {
+	bindings := serviceBindings{
+		"xolo": activeGateway,
+		"rag":  {Endpoint: "https://acme.rag.example", Audience: "rag"},
+		"llm":  {Endpoint: "https://acme.llm.example/v1", Audience: "llm", Active: true},
+	}
+	for name, tt := range map[string]struct {
+		service string
+		want    domain.GatewayAccess
+		err     error
+	}{
+		"gateway beside a suspended service": {service: "xolo", want: domain.GatewayAccess{BaseURL: activeGateway.Endpoint, Token: "member-token for xolo"}},
+		"another gateway service":            {service: "llm", want: domain.GatewayAccess{BaseURL: "https://acme.llm.example/v1", Token: "member-token for llm"}},
+		"suspended service":                  {service: "rag", err: domain.ErrServiceSuspended},
+		"service without a binding":          {service: "search", err: domain.ErrGatewayNotConfigured},
+	} {
+		t.Run(name, func(t *testing.T) {
+			catalog := &recordingCatalog{}
+			service := New(catalog, &fakeCompleter{}, newFakeStore(), Options{DefaultModel: "acme/large", MaxMessageBytes: 64, Gateways: bindings, GatewayService: tt.service, Credentials: fakeCredentials{}})
+			t.Cleanup(func() { _ = service.Close(context.Background()) })
+			_, err := service.ModelChoice(context.Background(), owner, "member-token")
+			if tt.err != nil {
+				if !errors.Is(err, tt.err) || catalog.access != (domain.GatewayAccess{}) {
+					t.Fatalf("ModelChoice() error = %v, access %+v, want %v before the gateway", err, catalog.access, tt.err)
+				}
+				return
+			}
+			if err != nil || catalog.access != tt.want {
+				t.Fatalf("ModelChoice() access = %+v, %v, want %+v", catalog.access, err, tt.want)
 			}
 		})
 	}

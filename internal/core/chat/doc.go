@@ -8,12 +8,16 @@
 // Without Options.Gateways, every call reaches the gateway configured for the
 // whole application (a zero domain.GatewayAccess). With it, delegated mode,
 // each call of a member reaches the endpoint of the service binding the
-// control plane wrote for their tenant (GatewayDirectory), with the token
+// control plane wrote for their tenant to Options.GatewayService, read by
+// tenant and service ID (GatewayDirectory), with the token
 // Options.Credentials derives from the member's session for the binding's
-// audience, an opaque credential the core only relays and never logs: a
-// tenant without an active binding fails with domain.ErrGatewayNotConfigured,
-// and a session without a token for that audience with
-// domain.ErrGatewayRejected, both before the gateway is called. A reply
+// audience, an opaque credential the core only relays and never logs. A
+// binding is a link, never a credential, and each service of a tenant
+// resolves on its own: a tenant without a binding to the service fails with
+// domain.ErrGatewayNotConfigured, one whose binding is suspended, which
+// revokes the link, with domain.ErrServiceSuspended, which matches
+// ErrGatewayNotConfigured, and a session without a token for that audience
+// with domain.ErrGatewayRejected, all before the gateway is called. A reply
 // generates with the token of the request that started it. Quota reads the
 // member's own budget in the organization, and fails with
 // domain.ErrQuotaUnavailable outside delegated mode, where the gateway would
