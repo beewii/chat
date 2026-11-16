@@ -578,7 +578,7 @@ func TestChatDefaultsAndBounds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.ChatEnabled() || cfg.XoloAuth != XoloAuthAPIToken || cfg.XoloService != "xolo" || cfg.XoloResponseHeaderTimeout != 30*time.Second || cfg.MaxMessageBytes != 16384 ||
+	if cfg.ChatEnabled() || cfg.XoloAuth != XoloAuthAPIToken || cfg.XoloService != "xolo" || cfg.RAGEnabled() || cfg.XoloResponseHeaderTimeout != 30*time.Second || cfg.MaxMessageBytes != 16384 ||
 		cfg.MaxAttachmentBytes != 10485760 || cfg.MaxDocumentTextBytes != 131072 {
 		t.Fatalf("chat defaults = %+v", cfg)
 	}
@@ -607,6 +607,7 @@ func TestChatDefaultsAndBounds(t *testing.T) {
 		"delegated with a token": {"XOLO_AUTH": "delegated"},
 		"service uppercase":      {"XOLO_SERVICE": "Xolo"},
 		"service too long":       {"XOLO_SERVICE": "x" + strings.Repeat("0", 16)},
+		"RAG without delegation": {"RAG_SERVICE": "rag"},
 		"default model too long": {"XOLO_DEFAULT_MODEL": strings.Repeat("m", 201)},
 		"default model space":    {"XOLO_DEFAULT_MODEL": "acme/a b"},
 		"header timeout short":   {"XOLO_RESPONSE_HEADER_TIMEOUT": "999ms"},
@@ -747,9 +748,21 @@ func TestGatewayDelegatedMode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !cfg.ChatEnabled() || !cfg.GatewayDelegated() || cfg.XoloService != "xolo" {
+	if !cfg.ChatEnabled() || !cfg.GatewayDelegated() || cfg.XoloService != "xolo" || cfg.RAGEnabled() {
 		t.Fatalf("delegated mode does not enable the chat: %+v", cfg)
 	}
+	t.Run("RAG service", func(t *testing.T) {
+		t.Setenv(Prefix+"RAG_SERVICE", "r"+strings.Repeat("0", 15))
+		if cfg, err := Load(); err != nil || !cfg.RAGEnabled() {
+			t.Fatalf("RAG service rejected: %v", err)
+		}
+		for name, value := range map[string]string{"uppercase": "Rag", "too long": "r" + strings.Repeat("0", 16), "the gateway's": "xolo"} {
+			t.Setenv(Prefix+"RAG_SERVICE", value)
+			if _, err := Load(); err == nil || !strings.Contains(err.Error(), "RAG service") {
+				t.Fatalf("%s: Load() error = %v, want a RAG service refusal", name, err)
+			}
+		}
+	})
 
 	for name, values := range map[string]map[string]string{
 		"API token":       {"XOLO_API_TOKEN": "token"},

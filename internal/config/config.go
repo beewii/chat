@@ -142,7 +142,12 @@ type Config struct {
 	XoloProvisioningCAFile   string        `env:"XOLO_PROVISIONING_CA_FILE" envDefault:""`
 	XoloProvisioningTenant   string        `env:"XOLO_PROVISIONING_TENANT" envDefault:"default"`
 	XoloProfileTTL           time.Duration `env:"XOLO_PROFILE_TTL" envDefault:"1m"`
-	MaxMessageBytes          int           `env:"MAX_MESSAGE_BYTES" envDefault:"16384"`
+	// RAGService, when set, is the application ID of the binding the chat
+	// follows to RAG, so that a member may link a new conversation to one
+	// collection they can read. Empty disables the feature. RAG is called
+	// with the member's own token, so it needs delegated mode.
+	RAGService      string `env:"RAG_SERVICE" envDefault:""`
+	MaxMessageBytes int    `env:"MAX_MESSAGE_BYTES" envDefault:"16384"`
 	// MaxAttachmentBytes bounds the files attached to one message, all
 	// together; MaxDocumentTextBytes bounds the text read from one of them.
 	MaxAttachmentBytes   int64 `env:"MAX_ATTACHMENT_BYTES" envDefault:"10485760"`
@@ -171,6 +176,10 @@ func (c Config) ChatEnabled() bool { return c.XoloAPIToken != "" || c.GatewayDel
 // GatewayDelegated reports whether the chat sends the member's access token
 // to the endpoint of the tenant's service binding.
 func (c Config) GatewayDelegated() bool { return c.XoloAuth == XoloAuthDelegated }
+
+// RAGEnabled reports whether a member may link a new conversation to a RAG
+// collection.
+func (c Config) RAGEnabled() bool { return c.RAGService != "" }
 
 // ModelProfilesEnabled reports whether the chat reads what the gateway
 // applies to each model from Xolo's provisioning API.
@@ -523,8 +532,19 @@ func (c Config) validateChat() []error {
 	default:
 		errs = append(errs, fmt.Errorf("chat gateway authentication must be %q or %q", XoloAuthAPIToken, XoloAuthDelegated))
 	}
-	if !xoloServicePattern.MatchString(c.XoloService) {
+	if !applicationIDPattern.MatchString(c.XoloService) {
 		errs = append(errs, errors.New("chat gateway service must be an application ID: a lowercase letter followed by at most 15 lowercase letters or digits"))
+	}
+	if c.RAGService != "" {
+		switch {
+		case !applicationIDPattern.MatchString(c.RAGService):
+			errs = append(errs, errors.New("chat RAG service must be empty or an application ID: a lowercase letter followed by at most 15 lowercase letters or digits"))
+		case c.RAGService == c.XoloService:
+			errs = append(errs, errors.New("chat RAG service must differ from the gateway service"))
+		}
+		if !c.GatewayDelegated() {
+			errs = append(errs, errors.New("chat RAG service requires the delegated gateway authentication, which keeps the member's access token"))
+		}
 	}
 	if strings.ContainsFunc(c.XoloAPIToken, invalidTokenRune) {
 		errs = append(errs, errors.New("chat gateway API token must be empty or contain no whitespace or control characters"))
@@ -621,8 +641,8 @@ func (c Config) validatePseudonymization() []error {
 	return errs
 }
 
-// xoloServicePattern matches an App Covenant application ID.
-var xoloServicePattern = regexp.MustCompile(`^[a-z][a-z0-9]{0,15}$`)
+// applicationIDPattern matches an App Covenant application ID.
+var applicationIDPattern = regexp.MustCompile(`^[a-z][a-z0-9]{0,15}$`)
 
 func invalidTokenRune(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }
 

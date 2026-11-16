@@ -26,7 +26,7 @@ type ChatStore struct{ pool *pgxpool.Pool }
 func NewChatStore(pool *pgxpool.Pool) *ChatStore { return &ChatStore{pool: pool} }
 
 const (
-	conversationColumns = `id, title, model, created_at, updated_at`
+	conversationColumns = `id, title, model, collection_id, collection_name, created_at, updated_at`
 	messageColumns      = `id, role, status, COALESCE(failure, ''), content, created_at, COALESCE(preview, ''), replacements`
 )
 
@@ -40,15 +40,19 @@ type storedReplacement struct {
 func (s *ChatStore) CreateConversation(ctx context.Context, owner domain.Owner, conversation domain.NewConversation, first domain.MemberMessage) (domain.Conversation, domain.Message, error) {
 	var created domain.Conversation
 	var reply domain.Message
+	var collectionID, collectionName *string
+	if conversation.Collection != nil {
+		collectionID, collectionName = &conversation.Collection.ID, &conversation.Collection.Name
+	}
 	err := withTenant(ctx, s.pool, owner.TenantID, func(tx pgx.Tx) error {
 		if err := requireLiveOwner(ctx, tx, owner); err != nil {
 			return err
 		}
 		if err := scanConversation(tx.QueryRow(ctx, `
-			INSERT INTO chat_conversations (tenant_id, organization_id, user_id, title, model)
-			VALUES ($1, $2, $3, $4, $5)
+			INSERT INTO chat_conversations (tenant_id, organization_id, user_id, title, model, collection_id, collection_name)
+			VALUES ($1, $2, $3, $4, $5, $6, $7)
 			RETURNING `+conversationColumns,
-			owner.TenantID, owner.OrganizationID, owner.UserID, conversation.Title, conversation.Model), &created); err != nil {
+			owner.TenantID, owner.OrganizationID, owner.UserID, conversation.Title, conversation.Model, collectionID, collectionName), &created); err != nil {
 			return err
 		}
 		var err error
@@ -153,7 +157,7 @@ func (s *ChatStore) WithdrawMessage(ctx context.Context, owner domain.Owner, con
 		} else if err != nil {
 			return err
 		}
-		draft.Model = conversation.Model
+		draft.Model, draft.Collection = conversation.Model, conversation.Collection
 		tag, err := tx.Exec(ctx, `
 			DELETE FROM chat_conversations c
 			WHERE tenant_id = $1 AND id = $2
@@ -533,7 +537,15 @@ func scanMessage(row pgx.Row, message *domain.Message) error {
 }
 
 func scanConversation(row pgx.Row, conversation *domain.Conversation) error {
-	return row.Scan(&conversation.ID, &conversation.Title, &conversation.Model, &conversation.CreatedAt, &conversation.UpdatedAt)
+	var collectionID, collectionName *string
+	if err := row.Scan(&conversation.ID, &conversation.Title, &conversation.Model, &collectionID, &collectionName, &conversation.CreatedAt, &conversation.UpdatedAt); err != nil {
+		return err
+	}
+	conversation.Collection = nil
+	if collectionID != nil && collectionName != nil {
+		conversation.Collection = &domain.Collection{ID: *collectionID, Name: *collectionName}
+	}
+	return nil
 }
 
 // chatError hides missing, foreign, malformed and deleted-scope conversations,

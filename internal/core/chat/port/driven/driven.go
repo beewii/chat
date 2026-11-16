@@ -44,6 +44,18 @@ type GatewayDirectory interface {
 	Binding(ctx context.Context, tenantID, serviceID string) (domain.TenantGateway, error)
 }
 
+// RAG reads what the member may retrieve from RAG, reached through access,
+// the tenant's RAG binding with the member's token. ListCollections lists the
+// collections of the organization the member may read; Retrieve returns the
+// passages of one of them, best first. Both fail with domain.ErrGatewayRejected
+// when RAG refuses the token or the member, and with domain.ErrRAGUnavailable
+// when it cannot answer; Retrieve fails with domain.ErrUnknownCollection for a
+// collection the member may not read.
+type RAG interface {
+	ListCollections(ctx context.Context, access domain.GatewayAccess, organizationID string) ([]domain.Collection, error)
+	Retrieve(ctx context.Context, access domain.GatewayAccess, retrieval domain.Retrieval) ([]domain.Passage, error)
+}
+
 // GatewayCredentials turns the member's session token into the token the
 // gateway accepts for audience. It fails with domain.ErrGatewayRejected when
 // the session token cannot serve that audience, which a new sign-in fixes.

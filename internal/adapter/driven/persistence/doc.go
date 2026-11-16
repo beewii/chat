@@ -175,4 +175,9 @@
 // account.updated fact as the person, under the application's request ID, so
 // the journal publishes member.updated.v1 in the same transaction; the stored
 // value records nothing. Rollback discards every stored locale.
+// Migration 000025 adds the RAG collection a conversation is linked to,
+// chat_conversations.collection_id and collection_name, both or neither,
+// bounded, under the table's forced RLS; the conversation columns read them,
+// CreateConversation writes them, and WithdrawMessage gives the collection
+// back with the draft. Rollback unlinks every conversation.
 package persistence

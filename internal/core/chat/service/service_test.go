@@ -122,7 +122,7 @@ func (s *fakeStore) CreateConversation(_ context.Context, owner domain.Owner, co
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	id := fmt.Sprintf("conversation-%d", len(s.conversations)+1)
-	stored := &storedConversation{conversation: domain.Conversation{ID: id, Title: conversation.Title, Model: conversation.Model}, owner: owner, claimed: map[int64]string{}}
+	stored := &storedConversation{conversation: domain.Conversation{ID: id, Title: conversation.Title, Model: conversation.Model, Collection: conversation.Collection}, owner: owner, claimed: map[int64]string{}}
 	s.conversations[id] = stored
 	return stored.conversation, s.addTurn(stored, first), nil
 }
@@ -195,7 +195,7 @@ func (s *fakeStore) WithdrawMessage(_ context.Context, owner domain.Owner, conve
 	if i < 0 {
 		return domain.Draft{}, domain.ErrNoReview
 	}
-	draft := domain.Draft{Content: stored.messages[i].Content, Model: stored.conversation.Model}
+	draft := domain.Draft{Content: stored.messages[i].Content, Model: stored.conversation.Model, Collection: stored.conversation.Collection}
 	for _, document := range stored.messages[i].Documents {
 		draft.Documents = append(draft.Documents, document.Name)
 	}
@@ -460,15 +460,15 @@ func TestStartConversationValidatesMessageAndModel(t *testing.T) {
 	service := newService(t, &fakeCompleter{deltas: []string{"ok"}}, newFakeStore(), nil)
 	for _, content := range []string{"  ", strings.Repeat("a", 65), "\xff", "a\x00b"} {
 		var validation *domain.ValidationError
-		if _, _, err := service.StartConversation(context.Background(), owner, "", "acme/small", content, nil); !errors.As(err, &validation) {
+		if _, _, err := service.StartConversation(context.Background(), owner, "", "acme/small", "", content, nil); !errors.As(err, &validation) {
 			t.Errorf("message %q error = %v, want a validation error", content, err)
 		}
 	}
-	if _, _, err := service.StartConversation(context.Background(), owner, "", "acme/other", "Bonjour", nil); !errors.Is(err, domain.ErrUnknownModel) {
+	if _, _, err := service.StartConversation(context.Background(), owner, "", "acme/other", "", "Bonjour", nil); !errors.Is(err, domain.ErrUnknownModel) {
 		t.Fatalf("unknown model error = %v", err)
 	}
 
-	conversation, reply, err := service.StartConversation(context.Background(), owner, "", "acme/small", "  Bonjour\n  le monde ", nil)
+	conversation, reply, err := service.StartConversation(context.Background(), owner, "", "acme/small", "", "  Bonjour\n  le monde ", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -482,7 +482,7 @@ func TestRepliesGenerateInTheBackgroundAndKeepTheHistory(t *testing.T) {
 	hold := make(chan struct{})
 	completer := &fakeCompleter{deltas: []string{"Bon", "jour "}, hold: hold}
 	service := newService(t, completer, store, nil)
-	conversation, reply, err := service.StartConversation(context.Background(), owner, "", "acme/small", "Salut", nil)
+	conversation, reply, err := service.StartConversation(context.Background(), owner, "", "acme/small", "", "Salut", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -521,7 +521,7 @@ func TestRepliesGenerateInTheBackgroundAndKeepTheHistory(t *testing.T) {
 func TestFollowersJoinARunningReply(t *testing.T) {
 	hold := make(chan struct{})
 	service := newService(t, &fakeCompleter{deltas: []string{"Déjà ", "là"}, hold: hold}, newFakeStore(), nil)
-	conversation, reply, _ := service.StartConversation(context.Background(), owner, "", "acme/small", "Salut", nil)
+	conversation, reply, _ := service.StartConversation(context.Background(), owner, "", "acme/small", "", "Salut", nil)
 
 	// A follower that leaves does not stop the reply.
 	ctx, cancel := context.WithCancel(context.Background())
@@ -554,7 +554,7 @@ func TestStopKeepsThePartialReply(t *testing.T) {
 	store := newFakeStore()
 	completer := &fakeCompleter{deltas: []string{"Une partie"}, hold: make(chan struct{})}
 	service := newService(t, completer, store, nil)
-	conversation, reply, _ := service.StartConversation(context.Background(), owner, "", "acme/small", "Salut", nil)
+	conversation, reply, _ := service.StartConversation(context.Background(), owner, "", "acme/small", "", "Salut", nil)
 	waitFor(t, func() bool { return service.activeContent(conversation.ID, reply.ID) == "Une partie" })
 	if err := service.Stop(context.Background(), owner, conversation.ID, reply.ID); err != nil {
 		t.Fatal(err)
@@ -598,7 +598,7 @@ func TestStopKeepsThePartialReply(t *testing.T) {
 func TestStopFailsWhenTheStoppedReplyIsNotStored(t *testing.T) {
 	store := newFakeStore()
 	service := newService(t, &fakeCompleter{deltas: []string{"Une partie"}, hold: make(chan struct{})}, store, nil)
-	conversation, reply, _ := service.StartConversation(context.Background(), owner, "", "acme/small", "Salut", nil)
+	conversation, reply, _ := service.StartConversation(context.Background(), owner, "", "acme/small", "", "Salut", nil)
 	waitFor(t, func() bool { return service.activeContent(conversation.ID, reply.ID) == "Une partie" })
 	unavailable := errors.New("database unavailable")
 	store.mu.Lock()
@@ -612,7 +612,7 @@ func TestStopFailsWhenTheStoppedReplyIsNotStored(t *testing.T) {
 func TestCloseStopsRunningReplies(t *testing.T) {
 	store := newFakeStore()
 	service := New(fakeCatalog{models: models}, &fakeCompleter{deltas: []string{"Coupé"}, hold: make(chan struct{})}, store, Options{MaxMessageBytes: 64})
-	conversation, reply, _ := service.StartConversation(context.Background(), owner, "", "acme/small", "Salut", nil)
+	conversation, reply, _ := service.StartConversation(context.Background(), owner, "", "acme/small", "", "Salut", nil)
 	waitFor(t, func() bool { return service.activeContent(conversation.ID, reply.ID) == "Coupé" })
 	if err := service.Close(context.Background()); err != nil {
 		t.Fatal(err)
@@ -629,7 +629,7 @@ func TestCloseStopsRunningReplies(t *testing.T) {
 func TestRegenerateReplyAnswersTheSameHistory(t *testing.T) {
 	completer := &fakeCompleter{deltas: []string{"Premier"}}
 	service := newService(t, completer, newFakeStore(), nil)
-	conversation, reply, _ := service.StartConversation(context.Background(), owner, "", "acme/small", "Salut", nil)
+	conversation, reply, _ := service.StartConversation(context.Background(), owner, "", "acme/small", "", "Salut", nil)
 	follow(t, service, conversation.ID, reply.ID)
 
 	completer.set([]string{"Second"}, nil)
@@ -653,7 +653,7 @@ func TestRegenerateReplyAnswersTheSameHistory(t *testing.T) {
 
 func TestSendMessageIsRefusedWhileAReplyIsPending(t *testing.T) {
 	service := newService(t, &fakeCompleter{hold: make(chan struct{})}, newFakeStore(), nil)
-	conversation, _, err := service.StartConversation(context.Background(), owner, "", "acme/small", "Salut", nil)
+	conversation, _, err := service.StartConversation(context.Background(), owner, "", "acme/small", "", "Salut", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -685,7 +685,7 @@ func TestRepliesRecordFailureKinds(t *testing.T) {
 				completer.deltas = []string{"  "}
 			}
 			service := newService(t, completer, newFakeStore(), &logs)
-			conversation, reply, err := service.StartConversation(context.Background(), owner, "", "acme/small", "Question confidentielle", nil)
+			conversation, reply, err := service.StartConversation(context.Background(), owner, "", "acme/small", "", "Question confidentielle", nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -711,7 +711,7 @@ func TestTitleFromKeepsEightyCharacters(t *testing.T) {
 func TestRepliesDropNUL(t *testing.T) {
 	hold := make(chan struct{})
 	service := newService(t, &fakeCompleter{deltas: []string{"Bon\x00", "jour"}, hold: hold}, newFakeStore(), nil)
-	conversation, reply, _ := service.StartConversation(context.Background(), owner, "", "acme/small", "Salut", nil)
+	conversation, reply, _ := service.StartConversation(context.Background(), owner, "", "acme/small", "", "Salut", nil)
 	if final, delivered := followHeld(t, service, conversation.ID, reply.ID, hold); final.Content != "Bonjour" || delivered != "Bonjour" {
 		t.Fatalf("final = %+v, delivered = %q", final, delivered)
 	}
@@ -721,7 +721,7 @@ func TestRepliesDropNUL(t *testing.T) {
 // gateway failure.
 func TestOversizedRepliesAreStopped(t *testing.T) {
 	service := newService(t, &fakeCompleter{deltas: []string{"début ", strings.Repeat("a", domain.MaxReplyBytes)}}, newFakeStore(), nil)
-	conversation, reply, _ := service.StartConversation(context.Background(), owner, "", "acme/small", "Salut", nil)
+	conversation, reply, _ := service.StartConversation(context.Background(), owner, "", "acme/small", "", "Salut", nil)
 	if final, _ := follow(t, service, conversation.ID, reply.ID); final.Status != domain.StatusStopped || final.Failure != domain.FailureNone || final.Content != "début " {
 		t.Fatalf("final = %+v", final.Status)
 	}
@@ -769,7 +769,7 @@ func TestStopDuringTheClaimStopsTheReply(t *testing.T) {
 	store.claimGate = make(chan struct{})
 	completer := &fakeCompleter{deltas: []string{"Ne doit pas venir"}}
 	service := newService(t, completer, store, nil)
-	conversation, reply, err := service.StartConversation(context.Background(), owner, "", "acme/small", "Salut", nil)
+	conversation, reply, err := service.StartConversation(context.Background(), owner, "", "acme/small", "", "Salut", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -797,7 +797,7 @@ func TestStoppedWaitForAnotherInstanceIsNoFinalState(t *testing.T) {
 	store := newFakeStore()
 	var logs bytes.Buffer
 	service := newService(t, &fakeCompleter{deltas: []string{"Bonjour"}}, store, &logs)
-	conversation, reply, _ := service.StartConversation(context.Background(), owner, "", "acme/small", "Salut", nil)
+	conversation, reply, _ := service.StartConversation(context.Background(), owner, "", "acme/small", "", "Salut", nil)
 	follow(t, service, conversation.ID, reply.ID)
 	pending, err := store.SubmitMessage(context.Background(), owner, conversation.ID, domain.MemberMessage{Content: "Encore"})
 	if err != nil {
@@ -833,7 +833,7 @@ func TestStoppedWaitForAnotherInstanceIsNoFinalState(t *testing.T) {
 func TestAMemberFollowsABoundedNumberOfReplies(t *testing.T) {
 	hold := make(chan struct{})
 	service := newService(t, &fakeCompleter{deltas: []string{"Long"}, hold: hold}, newFakeStore(), nil)
-	conversation, reply, _ := service.StartConversation(context.Background(), owner, "", "acme/small", "Salut", nil)
+	conversation, reply, _ := service.StartConversation(context.Background(), owner, "", "acme/small", "", "Salut", nil)
 	ctx, cancel := context.WithCancel(context.Background())
 	var followers sync.WaitGroup
 	for range maxFollowsPerOwner {
@@ -877,7 +877,7 @@ func TestRefusedClaimFailsTheFollowersWithoutAskingTheGateway(t *testing.T) {
 	store.claimErr = unavailable
 	completer := &fakeCompleter{deltas: []string{"Ne doit pas venir"}}
 	service := newService(t, completer, store, nil)
-	conversation, reply, err := service.StartConversation(context.Background(), owner, "", "acme/small", "Salut", nil)
+	conversation, reply, err := service.StartConversation(context.Background(), owner, "", "acme/small", "", "Salut", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -897,7 +897,7 @@ func TestCloseWaitsNoLongerThanItsContext(t *testing.T) {
 	store.claimGate = make(chan struct{})
 	service := newService(t, &fakeCompleter{deltas: []string{"Salut"}}, store, nil)
 	t.Cleanup(func() { close(store.claimGate) })
-	if _, _, err := service.StartConversation(context.Background(), owner, "", "acme/small", "Salut", nil); err != nil {
+	if _, _, err := service.StartConversation(context.Background(), owner, "", "acme/small", "", "Salut", nil); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
@@ -917,7 +917,7 @@ func TestAMemberGeneratesABoundedNumberOfReplies(t *testing.T) {
 	completer := &fakeCompleter{deltas: []string{"Réponse"}}
 	store := newFakeStore()
 	service := newService(t, completer, store, nil)
-	first, firstReply, _ := service.StartConversation(context.Background(), owner, "", "acme/small", "Salut", nil)
+	first, firstReply, _ := service.StartConversation(context.Background(), owner, "", "acme/small", "", "Salut", nil)
 	follow(t, service, first.ID, firstReply.ID)
 
 	hold := make(chan struct{})
@@ -930,7 +930,7 @@ func TestAMemberGeneratesABoundedNumberOfReplies(t *testing.T) {
 	}
 	var held []generating
 	for range MaxConcurrentReplies {
-		conversation, reply, err := service.StartConversation(context.Background(), owner, "", "acme/small", "Encore", nil)
+		conversation, reply, err := service.StartConversation(context.Background(), owner, "", "acme/small", "", "Encore", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -938,7 +938,7 @@ func TestAMemberGeneratesABoundedNumberOfReplies(t *testing.T) {
 	}
 
 	// Nothing is stored for a refused reply.
-	if _, _, err := service.StartConversation(context.Background(), owner, "", "acme/small", "De trop", nil); !errors.Is(err, domain.ErrTooManyReplies) {
+	if _, _, err := service.StartConversation(context.Background(), owner, "", "acme/small", "", "De trop", nil); !errors.Is(err, domain.ErrTooManyReplies) {
 		t.Fatalf("start error = %v", err)
 	}
 	if conversations, _ := store.ListConversations(context.Background(), owner, 50); len(conversations) != MaxConcurrentReplies+1 {
@@ -951,7 +951,7 @@ func TestAMemberGeneratesABoundedNumberOfReplies(t *testing.T) {
 		t.Fatalf("regenerate error = %v", err)
 	}
 	stranger := domain.Owner{TenantID: "tenant", OrganizationID: "organization", UserID: "someone-else"}
-	if _, _, err := service.StartConversation(context.Background(), stranger, "", "acme/small", "Bonjour", nil); err != nil {
+	if _, _, err := service.StartConversation(context.Background(), stranger, "", "acme/small", "", "Bonjour", nil); err != nil {
 		t.Fatalf("another member's start error = %v", err)
 	}
 
@@ -986,7 +986,7 @@ func TestConcurrentRepliesBeyondTheBoundAreRefused(t *testing.T) {
 	var refusals atomic.Int32
 	for range 3 * MaxConcurrentReplies {
 		requests.Go(func() {
-			if _, _, err := service.StartConversation(context.Background(), owner, "", "acme/small", "Salut", nil); errors.Is(err, domain.ErrTooManyReplies) {
+			if _, _, err := service.StartConversation(context.Background(), owner, "", "acme/small", "", "Salut", nil); errors.Is(err, domain.ErrTooManyReplies) {
 				refusals.Add(1)
 			} else if err != nil {
 				t.Error(err)
@@ -1017,7 +1017,7 @@ func TestStopReachesAGenerationThatClaimedTheReplyMeanwhile(t *testing.T) {
 	store := newFakeStore()
 	completer := &fakeCompleter{deltas: []string{"Bonjour"}}
 	service := newService(t, completer, store, nil)
-	conversation, reply, _ := service.StartConversation(context.Background(), owner, "", "acme/small", "Salut", nil)
+	conversation, reply, _ := service.StartConversation(context.Background(), owner, "", "acme/small", "", "Salut", nil)
 	follow(t, service, conversation.ID, reply.ID)
 	pending, err := store.SubmitMessage(context.Background(), owner, conversation.ID, domain.MemberMessage{Content: "Encore"})
 	if err != nil {
@@ -1055,7 +1055,7 @@ func TestStopReachesAGenerationThatClaimedTheReplyMeanwhile(t *testing.T) {
 func TestRenameConversationNormalizesTheTitle(t *testing.T) {
 	store := newFakeStore()
 	service := newService(t, &fakeCompleter{deltas: []string{"Bonjour"}}, store, nil)
-	conversation, reply, _ := service.StartConversation(context.Background(), owner, "", "acme/small", "Salut", nil)
+	conversation, reply, _ := service.StartConversation(context.Background(), owner, "", "acme/small", "", "Salut", nil)
 	follow(t, service, conversation.ID, reply.ID)
 
 	if err := service.RenameConversation(context.Background(), owner, conversation.ID, "  Projet \n  été  "); err != nil {
@@ -1089,7 +1089,7 @@ func TestSearchConversationsMatchesTitles(t *testing.T) {
 	store := newFakeStore()
 	service := newService(t, &fakeCompleter{deltas: []string{"Bonjour"}}, store, nil)
 	for _, title := range []string{"Budget 2026", "Recette de crêpes"} {
-		conversation, reply, _ := service.StartConversation(context.Background(), owner, "", "acme/small", title, nil)
+		conversation, reply, _ := service.StartConversation(context.Background(), owner, "", "acme/small", "", title, nil)
 		follow(t, service, conversation.ID, reply.ID)
 	}
 	found, err := service.SearchConversations(context.Background(), owner, "  BUDGET  ")
@@ -1111,7 +1111,7 @@ func TestDeleteConversationStopsItsReply(t *testing.T) {
 	store := newFakeStore()
 	completer := &fakeCompleter{deltas: []string{"Une partie"}, hold: make(chan struct{})}
 	service := newService(t, completer, store, nil)
-	conversation, reply, _ := service.StartConversation(context.Background(), owner, "", "acme/small", "Salut", nil)
+	conversation, reply, _ := service.StartConversation(context.Background(), owner, "", "acme/small", "", "Salut", nil)
 	waitFor(t, func() bool { return service.activeContent(conversation.ID, reply.ID) == "Une partie" })
 
 	stranger := owner
@@ -1151,7 +1151,7 @@ func TestDeleteConversationStopsAReplyStartedMeanwhile(t *testing.T) {
 	store := newFakeStore()
 	completer := &fakeCompleter{deltas: []string{"Bonjour"}}
 	service := newService(t, completer, store, nil)
-	conversation, reply, _ := service.StartConversation(context.Background(), owner, "", "acme/small", "Salut", nil)
+	conversation, reply, _ := service.StartConversation(context.Background(), owner, "", "acme/small", "", "Salut", nil)
 	follow(t, service, conversation.ID, reply.ID)
 	pending, err := store.SubmitMessage(context.Background(), owner, conversation.ID, domain.MemberMessage{Content: "Encore"})
 	if err != nil {
@@ -1196,10 +1196,11 @@ func TestDocumentsReachTheModelAfterTheirMessage(t *testing.T) {
 	store := newFakeStore()
 	completer := &fakeCompleter{deltas: []string{"Lu"}}
 	service := newService(t, completer, store, nil)
-	conversation, reply, err := service.StartConversation(context.Background(), owner, "", "acme/small", "Résume", []domain.Upload{
+	conversation, reply, err := service.StartConversation(context.Background(), owner, "", "acme/small", "", "Résume", []domain.Upload{
 		{Name: `C:\dossier\jean.txt`, Data: []byte("  Bonjour Jean \n")},
 		{Name: "liste.csv", Data: []byte("nom\nJean")},
 	})
+
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1246,7 +1247,7 @@ func TestDocumentRefusalsStoreNothing(t *testing.T) {
 		"too long":    {uploads: []domain.Upload{{Name: "long.txt", Data: []byte(strings.Repeat("a", 65))}}, want: domain.ErrDocumentTooLarge, document: "long.txt"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, _, err := service.StartConversation(context.Background(), owner, "", "acme/small", "Salut", tt.uploads)
+			_, _, err := service.StartConversation(context.Background(), owner, "", "acme/small", "", "Salut", tt.uploads)
 			var document *domain.DocumentError
 			if !errors.Is(err, tt.want) || (tt.document != "" && (!errors.As(err, &document) || document.Name != tt.document)) {
 				t.Fatalf("error = %v, want %v for %q", err, tt.want, tt.document)
@@ -1257,11 +1258,11 @@ func TestDocumentRefusalsStoreNothing(t *testing.T) {
 		t.Fatalf("refused documents stored %d conversations", len(listed))
 	}
 	// 64 bytes of text pass.
-	if _, _, err := service.StartConversation(context.Background(), owner, "", "acme/small", "Salut", []domain.Upload{{Name: "max.txt", Data: []byte(strings.Repeat("a", 64))}}); err != nil {
+	if _, _, err := service.StartConversation(context.Background(), owner, "", "acme/small", "", "Salut", []domain.Upload{{Name: "max.txt", Data: []byte(strings.Repeat("a", 64))}}); err != nil {
 		t.Fatalf("64 bytes of text: %v", err)
 	}
 
-	_, _, err := service.StartConversation(context.Background(), owner, "", "acme/small", "Salut", []domain.Upload{{Name: "a.tmp", Data: []byte("x")}})
+	_, _, err := service.StartConversation(context.Background(), owner, "", "acme/small", "", "Salut", []domain.Upload{{Name: "a.tmp", Data: []byte("x")}})
 	var document *domain.DocumentError
 	if err == nil || errors.As(err, &document) {
 		t.Fatalf("infrastructure failure = %v, want an error naming no document", err)
@@ -1269,7 +1270,7 @@ func TestDocumentRefusalsStoreNothing(t *testing.T) {
 
 	without := New(fakeCatalog{models: models}, &fakeCompleter{}, newFakeStore(), Options{DefaultModel: "acme/large", MaxMessageBytes: 64})
 	t.Cleanup(func() { _ = without.Close(context.Background()) })
-	if _, _, err := without.StartConversation(context.Background(), owner, "", "acme/small", "Salut", []domain.Upload{{Name: "a.txt", Data: []byte("x")}}); !errors.Is(err, domain.ErrUnsupportedDocument) {
+	if _, _, err := without.StartConversation(context.Background(), owner, "", "acme/small", "", "Salut", []domain.Upload{{Name: "a.txt", Data: []byte("x")}}); !errors.Is(err, domain.ErrUnsupportedDocument) {
 		t.Fatalf("without an extractor error = %v", err)
 	}
 }

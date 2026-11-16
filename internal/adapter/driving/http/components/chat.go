@@ -54,6 +54,13 @@ type Composer struct {
 	// Profiles tell what the gateway applies to each model; nil when the
 	// chat does not read them.
 	Profiles map[string]chatdomain.ModelProfile
+	// Collections offer the RAG collection of a new conversation beside the
+	// model, with Collection the one chosen, empty for none; none is offered
+	// when the list is empty. CollectionsFailed says that they could not be
+	// read.
+	Collections       []chatdomain.Collection
+	Collection        string
+	CollectionsFailed bool
 	// Disabled refuses input; Help then says why.
 	Disabled bool
 	Help     string

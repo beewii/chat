@@ -96,7 +96,7 @@ func TestAMessageWithReplacedValuesIsHeldForReview(t *testing.T) {
 	pseudonymizer := &fakePseudonymizer{}
 	service := newPreviewService(t, completer, store, pseudonymizer, previewProfiles{}, nil)
 
-	conversation, held, err := service.StartConversation(context.Background(), owner, "", "acme/large", "Je suis Jean", []domain.Upload{{Name: "cv.txt", Data: []byte("Jean Dupont")}})
+	conversation, held, err := service.StartConversation(context.Background(), owner, "", "acme/large", "", "Je suis Jean", []domain.Upload{{Name: "cv.txt", Data: []byte("Jean Dupont")}})
 	if err != nil {
 		t.Fatalf("StartConversation() error = %v", err)
 	}
@@ -141,7 +141,7 @@ func TestAMessageWithReplacedValuesIsHeldForReview(t *testing.T) {
 func TestAWithdrawnMessageIsGivenBackAsADraft(t *testing.T) {
 	store := newFakeStore()
 	service := newPreviewService(t, &fakeCompleter{}, store, &fakePseudonymizer{}, previewProfiles{}, nil)
-	conversation, held, err := service.StartConversation(context.Background(), owner, "", "acme/large", "Je suis Jean", []domain.Upload{{Name: "cv.txt", Data: []byte("CV")}})
+	conversation, held, err := service.StartConversation(context.Background(), owner, "", "acme/large", "", "Je suis Jean", []domain.Upload{{Name: "cv.txt", Data: []byte("CV")}})
 	if err != nil || held.Status != domain.StatusReview {
 		t.Fatalf("StartConversation() = %+v, %v", held, err)
 	}
@@ -175,7 +175,7 @@ func TestMessagesTheGatewayDoesNotPseudonymizeAreSentAtOnce(t *testing.T) {
 			var logs bytes.Buffer
 			completer := &fakeCompleter{deltas: []string{"Bonjour"}}
 			service := newPreviewService(t, completer, newFakeStore(), tt.pseudonymizer, tt.profiles, &logs)
-			conversation, reply, err := service.StartConversation(context.Background(), owner, "", tt.model, tt.content, nil)
+			conversation, reply, err := service.StartConversation(context.Background(), owner, "", tt.model, "", tt.content, nil)
 			if err != nil || reply.Status != domain.StatusPending {
 				t.Fatalf("StartConversation() = %+v, %v, want a pending reply", reply, err)
 			}
@@ -194,7 +194,7 @@ func TestOnlyTheConfigurationsTheGatewayUsesArePreviewed(t *testing.T) {
 	// configure: only the virtual model's step is left to preview.
 	pseudonymizer := &fakePseudonymizer{invalid: `{"language":"fr"}`}
 	service := newPreviewService(t, &fakeCompleter{}, newFakeStore(), pseudonymizer, previewProfiles{}, nil)
-	if _, held, err := service.StartConversation(context.Background(), owner, "", "acme/large", "Je suis Jean", nil); err != nil || held.Status != domain.StatusReview {
+	if _, held, err := service.StartConversation(context.Background(), owner, "", "acme/large", "", "Je suis Jean", nil); err != nil || held.Status != domain.StatusReview {
 		t.Fatalf("StartConversation() = %+v, %v", held, err)
 	}
 	if calls := pseudonymizer.recorded(); len(calls) != 1 || len(calls[0].steps) != 1 || calls[0].steps[0].Source != "large" {
@@ -206,7 +206,7 @@ func TestSendMessagePreviewsWithTheConversationsModelAndHistory(t *testing.T) {
 	store := newFakeStore()
 	pseudonymizer := &fakePseudonymizer{}
 	service := newPreviewService(t, &fakeCompleter{deltas: []string{"Oui"}}, store, pseudonymizer, previewProfiles{}, nil)
-	conversation, reply, err := service.StartConversation(context.Background(), owner, "", "acme/large", "Bonjour", nil)
+	conversation, reply, err := service.StartConversation(context.Background(), owner, "", "acme/large", "", "Bonjour", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -242,11 +242,11 @@ func TestThePreviewRunsOnlyWithinTheMembersAllowance(t *testing.T) {
 	pseudonymizer := &fakePseudonymizer{}
 	service := newPreviewService(t, &fakeCompleter{hold: hold}, newFakeStore(), pseudonymizer, previewProfiles{}, nil)
 	for range MaxConcurrentReplies {
-		if _, _, err := service.StartConversation(context.Background(), owner, "", "acme/small", "Bonjour", nil); err != nil {
+		if _, _, err := service.StartConversation(context.Background(), owner, "", "acme/small", "", "Bonjour", nil); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, _, err := service.StartConversation(context.Background(), owner, "", "acme/large", "Je suis Jean", nil); !errors.Is(err, domain.ErrTooManyReplies) {
+	if _, _, err := service.StartConversation(context.Background(), owner, "", "acme/large", "", "Je suis Jean", nil); !errors.Is(err, domain.ErrTooManyReplies) {
 		t.Fatalf("StartConversation() beyond the allowance error = %v, want ErrTooManyReplies", err)
 	}
 	if calls := pseudonymizer.recorded(); len(calls) != 0 {
@@ -259,7 +259,7 @@ func TestAHeldMessageGivesItsPlaceBack(t *testing.T) {
 	service := newPreviewService(t, &fakeCompleter{}, newFakeStore(), pseudonymizer, previewProfiles{}, nil)
 	var conversation domain.Conversation
 	for range MaxConcurrentReplies + 1 {
-		started, held, err := service.StartConversation(context.Background(), owner, "", "acme/large", "Je suis Jean", nil)
+		started, held, err := service.StartConversation(context.Background(), owner, "", "acme/large", "", "Je suis Jean", nil)
 		if err != nil || held.Status != domain.StatusReview {
 			t.Fatalf("StartConversation() = %+v, %v, want a held message within the allowance", held, err)
 		}

@@ -590,3 +590,72 @@ func TestChatStoreHoldsAMessageForReview(t *testing.T) {
 		t.Error("a sent message accepted a preview")
 	}
 }
+
+func TestChatStoreKeepsTheCollectionOfAConversation(t *testing.T) {
+	f := newPlatformStoreFixture(t)
+	ctx := t.Context()
+	owner := journalPool(t, f, "chat")
+	app := journalPool(t, f, "chat_app")
+	store := NewChatStore(app)
+	tenant, err := f.store.CreateTenant(ctx, platform.Actor{PrincipalID: f.actor.ID, PlatformRole: "admin:platform"}, platform.CreateTenant{Slug: "chat-collection", Name: "Chat collection", Domain: "chat-collection.test", OwnerEmail: f.actor.Email})
+	if err != nil {
+		t.Fatal(err)
+	}
+	alice := chat.Owner{TenantID: tenant.ID}
+	if err := owner.QueryRow(ctx, `SELECT o.id, u.id FROM organizations o JOIN users u ON u.tenant_id = o.tenant_id WHERE o.tenant_id = $1`, tenant.ID).Scan(&alice.OrganizationID, &alice.UserID); err != nil {
+		t.Fatal(err)
+	}
+	policies := &chat.Collection{ID: "21111111-2222-4333-8444-555555555555", Name: "Politiques été"}
+
+	linked, reply, err := store.CreateConversation(ctx, alice, chat.NewConversation{Title: "Lié", Model: "acme/a", Collection: policies}, chat.MemberMessage{Content: "Bonjour"})
+	if err != nil || !reflect.DeepEqual(linked.Collection, policies) {
+		t.Fatalf("CreateConversation() = %+v, %v", linked, err)
+	}
+	unlinked, _, err := store.CreateConversation(ctx, alice, chat.NewConversation{Title: "Seul", Model: "acme/a"}, chat.MemberMessage{Content: "Bonjour"})
+	if err != nil || unlinked.Collection != nil {
+		t.Fatalf("unlinked CreateConversation() = %+v, %v", unlinked, err)
+	}
+
+	// A reply and a further message leave the link as it was.
+	_, _, token, err := store.ClaimReply(ctx, alice, linked.ID, reply.ID, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.FinishReply(ctx, alice, linked.ID, reply.ID, token, chat.Reply{Status: chat.StatusComplete, Content: "Lu"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.SubmitMessage(ctx, alice, linked.ID, chat.MemberMessage{Content: "Encore"}); err != nil {
+		t.Fatal(err)
+	}
+	if read, _, err := store.Conversation(ctx, alice, linked.ID); err != nil || !reflect.DeepEqual(read.Collection, policies) {
+		t.Fatalf("Conversation() = %+v, %v", read, err)
+	}
+	conversations, err := store.ListConversations(ctx, alice, 10)
+	if err != nil || len(conversations) != 2 {
+		t.Fatalf("ListConversations() = %+v, %v", conversations, err)
+	}
+	for _, conversation := range conversations {
+		if want := map[string]*chat.Collection{linked.ID: policies, unlinked.ID: nil}[conversation.ID]; !reflect.DeepEqual(conversation.Collection, want) {
+			t.Fatalf("listed %s with collection %+v, want %+v", conversation.ID, conversation.Collection, want)
+		}
+	}
+
+	// A held first message withdrawn gives its collection back with the
+	// draft.
+	held, first, err := store.CreateConversation(ctx, alice, chat.NewConversation{Title: "Retenu", Model: "acme/b", Collection: policies}, chat.MemberMessage{Content: "Jean", Preview: "⟦PERSON_1_a⟧", Replacements: []chat.Replacement{{Kind: chat.ReplacementPerson, Original: "Jean", Replacement: "⟦PERSON_1_a⟧"}}, Held: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if draft, err := store.WithdrawMessage(ctx, alice, held.ID, first.ID); err != nil || !draft.ConversationDeleted || !reflect.DeepEqual(draft.Collection, policies) {
+		t.Fatalf("WithdrawMessage() = %+v, %v", draft, err)
+	}
+
+	// Half a link is refused.
+	err = withTenant(ctx, app, tenant.ID, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE chat_conversations SET collection_name = NULL WHERE id = $1`, linked.ID)
+		return err
+	})
+	if err == nil {
+		t.Error("a conversation kept a collection identifier without its name")
+	}
+}

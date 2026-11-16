@@ -309,6 +309,14 @@ and `CHAT_XOLO_BASE_URL`.
 - Before each call, `oidc.AudienceCredentials` checks that the session's
   token carries the binding's audience, read without verifying the
   signature, which Xolo does; otherwise the call is not made.
+- With `CHAT_RAG_SERVICE`, the same session token also reaches RAG, at the
+  endpoint of the tenant's RAG binding, which RAG verifies on every call. It
+  must then carry the RAG binding's audience as well: with Dex, add
+  `audience:server:client_id:rag` to `CHAT_AUTH_OIDC_SCOPES` and list `chat`
+  in the `trustedPeers` of the `rag` client, so the access token holds
+  `aud: ["xolo", "rag", "chat"]`. A session without that audience is not
+  sent to RAG: the new conversation page offers no collection and says that
+  the collections cannot be read.
 - A tenant without an active binding says that no gateway is active for the
   tenant; a missing, refused or mismatched token asks the member to sign out
   and in again. Both render as a full document and as an htmx fragment, and

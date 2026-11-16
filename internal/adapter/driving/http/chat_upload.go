@@ -27,10 +27,13 @@ var errAttachmentsTooLarge = errors.New("attached documents are too large")
 // composerForm is a composer post: its fields, the files to read and the
 // names of every file chosen, which a refusal asks to attach again.
 type composerForm struct {
-	Model   string
-	Message string
-	Uploads []chatdomain.Upload
-	Files   []string
+	Model string
+	// Collection is the RAG collection chosen for a new conversation, empty
+	// for none.
+	Collection string
+	Message    string
+	Uploads    []chatdomain.Upload
+	Files      []string
 }
 
 // refused is the composer given back after a refusal: the message, and the
@@ -81,7 +84,7 @@ func (h *handler) readComposerForm(w http.ResponseWriter, r *http.Request) (comp
 		if err := r.ParseForm(); err != nil {
 			return form, err
 		}
-		form.Model, form.Message = r.PostFormValue("model"), r.PostFormValue("message")
+		form.Model, form.Collection, form.Message = r.PostFormValue("model"), r.PostFormValue("collection"), r.PostFormValue("message")
 		return form, nil
 	}
 	// The member is authorized: give the files time to arrive.
@@ -107,15 +110,18 @@ func (h *handler) readComposerForm(w http.ResponseWriter, r *http.Request) (comp
 			return form, uploadError(refused, err)
 		}
 		switch name := part.FormName(); {
-		case name == "message" || name == "model":
+		case name == "message" || name == "model" || name == "collection":
 			value, err := io.ReadAll(io.LimitReader(part, maxRequestBody))
 			if err != nil {
 				return form, uploadError(refused, err)
 			}
-			if name == "message" {
+			switch name {
+			case "message":
 				form.Message = string(value)
-			} else {
+			case "model":
 				form.Model = string(value)
+			default:
+				form.Collection = string(value)
 			}
 		case name == "documents" && part.FileName() != "":
 			// An empty file input still sends a part without a file name.

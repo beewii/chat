@@ -206,6 +206,14 @@ it is not an authenticity signature. See [adoption](provisioning-adoption.md).
       organization membership, or purged with its member, organization or
       tenant. They follow the conversation's retention. A reply that quotes a
       passage is part of the reply and follows its rules.
+- [ ] A conversation linked to a RAG collection keeps the collection's ID and
+      its name when it was linked, in `chat_conversations`, under the same
+      forced tenant RLS, and they go with the conversation. A collection name
+      may itself be personal data. Listing the readable collections, as the
+      new conversation page renders and again at the first message, sends
+      RAG only the organization ID and the member's access token, never
+      conversation content, and logs carry the error class of a failed list,
+      never the token.
 - [ ] Unsent drafts stay in the member's browser (`localStorage`, key
       `chat-drafts`), never on the server, keyed by account so another account of
       the browser never sees them; they are removed once the server accepts

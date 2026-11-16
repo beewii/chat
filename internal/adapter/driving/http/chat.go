@@ -26,12 +26,13 @@ type chatService interface {
 	ModelChoice(ctx context.Context, owner chatdomain.Owner, gatewayToken string) (chatdomain.ModelChoice, error)
 	Models(ctx context.Context, tenantID, gatewayToken string) ([]chatdomain.Model, error)
 	Quota(ctx context.Context, owner chatdomain.Owner, gatewayToken string) (chatdomain.Quota, error)
+	Collections(ctx context.Context, owner chatdomain.Owner, gatewayToken string) ([]chatdomain.Collection, error)
 	ListConversations(context.Context, chatdomain.Owner) ([]chatdomain.Conversation, error)
 	SearchConversations(ctx context.Context, owner chatdomain.Owner, query string) ([]chatdomain.Conversation, error)
 	RenameConversation(ctx context.Context, owner chatdomain.Owner, conversationID, title string) error
 	DeleteConversation(ctx context.Context, owner chatdomain.Owner, conversationID string) error
 	Conversation(context.Context, chatdomain.Owner, string) (chatdomain.Conversation, []chatdomain.Message, error)
-	StartConversation(ctx context.Context, owner chatdomain.Owner, gatewayToken, model, content string, uploads []chatdomain.Upload) (chatdomain.Conversation, chatdomain.Message, error)
+	StartConversation(ctx context.Context, owner chatdomain.Owner, gatewayToken, model, collectionID, content string, uploads []chatdomain.Upload) (chatdomain.Conversation, chatdomain.Message, error)
 	ConfirmMessage(ctx context.Context, owner chatdomain.Owner, gatewayToken, conversationID string, messageID int64) (chatdomain.Message, error)
 	WithdrawMessage(ctx context.Context, owner chatdomain.Owner, conversationID string, messageID int64) (chatdomain.Draft, error)
 	SendMessage(ctx context.Context, owner chatdomain.Owner, gatewayToken, conversationID, content string, uploads []chatdomain.Upload) (chatdomain.Message, error)
@@ -99,6 +100,12 @@ type chatState struct {
 	Shell        appcomponents.Shell
 	Choice       chatdomain.ModelChoice
 	Problem      chatProblem
+	// Collections are the RAG collections the member may link the
+	// conversation to, and Collection the one chosen; CollectionsFailed
+	// tells that they could not be read, so none is offered.
+	Collections       []chatdomain.Collection
+	Collection        string
+	CollectionsFailed bool
 }
 
 type conversationState struct {
@@ -206,8 +213,27 @@ func (h *handler) renderNewChat(w http.ResponseWriter, r *http.Request, status i
 		if slices.ContainsFunc(choice.Models, func(model chatdomain.Model) bool { return model.ID == selected }) {
 			state.Choice.Selected = selected
 		}
+		if state.Problem == chatProblemNone {
+			h.offerCollections(r, &state)
+		}
 	}
 	h.renderPageOrFragment(w, r, status, chatPage(state), chatMain(state))
+}
+
+// offerCollections reads the collections the member may link a new
+// conversation to. Their failure only hides the choice, with an explanation:
+// a conversation without a collection never needs RAG.
+func (h *handler) offerCollections(r *http.Request, state *chatState) {
+	collections, err := h.chat.Collections(r.Context(), chatOwner(r), gatewayToken(r))
+	if err != nil {
+		h.logger.WarnContext(r.Context(), "list rag collections", "error", err)
+		state.Collections, state.CollectionsFailed = nil, true
+		return
+	}
+	state.Collections = collections
+	if !slices.ContainsFunc(collections, func(collection chatdomain.Collection) bool { return collection.ID == state.Collection }) {
+		state.Collection = ""
+	}
 }
 
 func (h *handler) startChat(w http.ResponseWriter, r *http.Request) {
@@ -217,7 +243,7 @@ func (h *handler) startChat(w http.ResponseWriter, r *http.Request) {
 	}
 	form, err := h.readComposerForm(w, r)
 	refused := func(status int, fieldError string, problem chatProblem) {
-		h.renderNewChat(w, r, status, chatState{composerState: form.refused(fieldError), Choice: chatdomain.ModelChoice{Selected: form.Model}, Problem: problem})
+		h.renderNewChat(w, r, status, chatState{composerState: form.refused(fieldError), Choice: chatdomain.ModelChoice{Selected: form.Model}, Problem: problem, Collection: form.Collection})
 	}
 	if err != nil && !isAttachmentRefusal(err) {
 		refused(http.StatusBadRequest, t(r.Context(), formUnreadable), chatProblemNone)
@@ -225,7 +251,7 @@ func (h *handler) startChat(w http.ResponseWriter, r *http.Request) {
 	}
 	var conversation chatdomain.Conversation
 	if err == nil {
-		conversation, _, err = h.chat.StartConversation(r.Context(), chatOwner(r), gatewayToken(r), form.Model, form.Message, form.Uploads)
+		conversation, _, err = h.chat.StartConversation(r.Context(), chatOwner(r), gatewayToken(r), form.Model, form.Collection, form.Message, form.Uploads)
 	}
 	if status, message, ok := h.composerRefusal(r.Context(), err); ok {
 		refused(status, message, chatProblemNone)
@@ -236,6 +262,12 @@ func (h *handler) startChat(w http.ResponseWriter, r *http.Request) {
 		h.redirectToSentMessage(w, r, conversation.ID)
 	case errors.Is(err, chatdomain.ErrUnknownModel):
 		refused(http.StatusUnprocessableEntity, t(r.Context(), "chat.unknown_model"), chatProblemNone)
+	case errors.Is(err, chatdomain.ErrUnknownCollection):
+		refused(http.StatusUnprocessableEntity, t(r.Context(), "chat.unknown_collection"), chatProblemNone)
+	// Before the gateway failures: a token RAG refuses is not the gateway's.
+	case errors.Is(err, chatdomain.ErrRAGUnavailable):
+		h.logger.WarnContext(r.Context(), "start conversation", "error", err)
+		refused(http.StatusServiceUnavailable, t(r.Context(), "chat.collection_unavailable"), chatProblemNone)
 	case chatdomain.IsGatewayFailure(err):
 		h.logger.WarnContext(r.Context(), "start conversation", "error", err)
 		refused(http.StatusServiceUnavailable, "", h.chatProblemFor(err))
@@ -361,7 +393,11 @@ func (h *handler) editMessage(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		h.chatFailure(w, r, "withdraw chat message", err)
 	case draft.ConversationDeleted:
-		h.renderNewChat(w, r, http.StatusOK, chatState{composerState: composerState{Draft: draft.Content, Reattach: draft.Documents}, Choice: chatdomain.ModelChoice{Selected: draft.Model}})
+		state := chatState{composerState: composerState{Draft: draft.Content, Reattach: draft.Documents}, Choice: chatdomain.ModelChoice{Selected: draft.Model}}
+		if draft.Collection != nil {
+			state.Collection = draft.Collection.ID
+		}
+		h.renderNewChat(w, r, http.StatusOK, state)
 	default:
 		h.renderConversation(w, r, http.StatusOK, composerState{Draft: draft.Content, Reattach: draft.Documents})
 	}

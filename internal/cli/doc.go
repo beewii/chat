@@ -32,7 +32,9 @@
 // production. In delegated mode, serve hands the chat the binding store, which
 // reads bindings per service, with CHAT_XOLO_SERVICE as the gateway's service,
 // the OIDC adapter's audience credentials
-// and the Xolo quota reader, and asks authentication to keep the access tokens.
+// and the Xolo quota reader, and asks authentication to keep the access tokens;
+// with CHAT_RAG_SERVICE, it also hands the chat the RAG adapter over the same
+// kind of HTTP client as the gateway's, its calls bounded like a model list.
 // When CHAT_XOLO_PROVISIONING_URL is set, serve loads the client certificate,
 // key and CA once, failing at startup on bad material, and hands the chat the
 // Xolo provisioning adapter over a TLS 1.3 client that refuses redirects and

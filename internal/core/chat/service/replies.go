@@ -279,7 +279,7 @@ func (s *Service) stream(active *activeReply, conversation domain.Conversation, 
 	err := active.ctx.Err()
 	var access domain.GatewayAccess
 	if err == nil {
-		access, err = s.access(streamCtx, key.owner.TenantID, active.gatewayToken)
+		access, err = s.access(streamCtx, key.owner.TenantID, s.options.GatewayService, active.gatewayToken)
 	}
 	if err == nil {
 		err = s.completer.Stream(streamCtx, access, conversation.Model, domain.History(before(messages, key.replyID)), func(delta string) error {
