@@ -169,8 +169,10 @@ func (h *handler) exportConversation(w http.ResponseWriter, r *http.Request) {
 			parts = append(parts, "**"+t(ctx, "chat.export.speaker", label)+"**\n\n> "+t(ctx, "chat.export.pending"))
 		default:
 			speaker := t(ctx, "chat.export.speaker", label)
+			// The gateway names the served model: it reads literally, as the
+			// references below do.
 			if served := appcomponents.ServedModel(message, conversation.Model, label); served != "" {
-				speaker = t(ctx, "chat.export.speaker_served", label, served)
+				speaker = t(ctx, "chat.export.speaker_served", label, markdownText(served))
 			}
 			reply := "**" + speaker + "**"
 			if message.Content != "" {

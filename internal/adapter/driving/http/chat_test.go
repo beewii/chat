@@ -1252,6 +1252,13 @@ func TestAReplyNamesTheModelThatServedIt(t *testing.T) {
 	}
 	assertContains(t, pageRequest(t, f.handler, path+"/export", false).Body.String(), "**Small via qwen3:8b :**\n\n")
 
+	// A served model reads literally in the export.
+	f.xolo.update(func(x *fakeXolo) { x.served = "x](https://evil.example)*" })
+	path = f.start(t, "Lien")
+	export := pageRequest(t, f.handler, path+"/export", false).Body.String()
+	assertContains(t, export, "**Small via x\\]\\(https://evil.example\\)\\* :**")
+	refuteContains(t, export, "](https://evil.example)")
+
 	// A gateway that names the requested model, or none, adds nothing.
 	for _, served := range []string{"acme/small", "small", "Small", ""} {
 		f.xolo.update(func(x *fakeXolo) { x.served = served })
