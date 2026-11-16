@@ -16,7 +16,7 @@ This repository is Beewii Chat, a self-hostable, brandable, server-first chat cl
 - Keep core packages dependent on the standard library and packages from the same bounded context only. Move code to an adapter instead of weakening this boundary to make a change compile.
 - Keep CLI dependencies injected through `cli.Options`; do not introduce hidden globals.
 - Treat the member `locale` as the only member field Chat writes itself while the control plane owns `member` (App Covenant `0.1.0-draft.3`): `POST /locale` writes only that column, its audit fact, and one `member.updated.v1` with a Chat request ID in one transaction, and a repeated value is a no-op. Keep every other member field refused locally, and resolve the interface language from the account locale, then the cookie, `Accept-Language`, and `CHAT_DEFAULT_LOCALE`.
-- Keep prompts, replies, and documents between the chat and Xolo only; never route them through the console. Never store uploaded files, only their bounded extracted text.
+- Keep prompts, replies, and documents between the chat and Xolo; never route them through the console. RAG is the one other recipient: in a conversation linked to a collection, it receives only the retrieval query (the last user message as typed), never the history, the replies, or document text, and the passages it returns go to Xolo in that request only. Keep the references of cited passages, never their text. Never store uploaded files, only their bounded extracted text.
 - Never hard-code a brand name, logo, or brand color in templates or styles; read them from the runtime brand configuration.
 - Read configuration only from `CHAT_*` variables. Give each field a default and an explicit validation rule.
 - Change the database only through numbered up/down migration pairs embedded from `internal/adapter/driven/persistence/migrations`.
@@ -51,4 +51,4 @@ Keep detailed formatting policy in the repository tooling and CI rather than dup
 
 ## Review checklist
 
-Review changes for bypassed HTTP protections, drift from the `CHAT_*` prefix, unsafe or incomplete migrations, manual generated-file edits, unjustified dependencies, demo-specific code or seed data, hard-coded branding, and prompts or document content in logs or outside the chat-to-Xolo path. Confirm tests cover the behavior and relevant failure boundaries.
+Review changes for bypassed HTTP protections, drift from the `CHAT_*` prefix, unsafe or incomplete migrations, manual generated-file edits, unjustified dependencies, demo-specific code or seed data, hard-coded branding, prompts, document content, retrieval queries, or passages in logs, content outside the chat-to-Xolo path other than the retrieval query sent to RAG, and stored passage text. Confirm tests cover the behavior and relevant failure boundaries.

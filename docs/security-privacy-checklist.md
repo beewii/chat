@@ -85,6 +85,8 @@ it is not an authenticity signature. See [adoption](provisioning-adoption.md).
 - [ ] The user purpose and every secondary purpose are written down.
 - [ ] Every collected data item is necessary for an identified purpose.
 - [ ] Derived data, exports, attachments, and logs are included in the inventory.
+- [ ] Every recipient of conversation content is named with what it receives:
+      Xolo for the conversation, RAG for the retrieval query only.
 - [ ] The controller, processors, and their roles are identified.
 - [ ] The legal basis, information provided to individuals, and required evidence
       are validated with appropriate legal expertise.
@@ -183,6 +185,27 @@ it is not an authenticity signature. See [adoption](provisioning-adoption.md).
       binding, written by the control plane, and it also receives the
       member's access token and organization ID, to apply and report the
       member's own budget. The binding itself holds no personal data.
+- [ ] In a conversation linked to a RAG collection, RAG receives the
+      retrieval query, the last user message as typed, before each
+      generation, with the member's access token for the `rag` audience, at
+      the endpoint of the tenant's RAG service binding. It receives nothing
+      else of the conversation: no history, no reply, no document text, no
+      file name. Xolo's pseudonymization does not apply to that query. Record
+      RAG in the processor inventory, with where it processes and retains
+      queries; the chat's retention does not cover RAG's own logs or caches.
+      The passages it returns are added to the last user turn of one request
+      to Xolo, which pseudonymizes them with the rest of the request, and are
+      never stored, logged, exported or rendered. Retrieval queries and
+      passages never enter logs, audit, publication or webhooks.
+- [ ] The chat stores, per reply, the references of the passages it cites,
+      never their text: citation number, document name, path, source name and
+      collection name. Names and paths may themselves be personal data. The
+      references are private to the conversation under forced tenant RLS,
+      appear in its Markdown export under their reply, and go with their
+      message or conversation when it is deleted, removed with its
+      organization membership, or purged with its member, organization or
+      tenant. They follow the conversation's retention. A reply that quotes a
+      passage is part of the reply and follows its rules.
 - [ ] Unsent drafts stay in the member's browser (`localStorage`, key
       `chat-drafts`), never on the server, keyed by account so another account of
       the browser never sees them; they are removed once the server accepts
@@ -190,7 +213,8 @@ it is not an authenticity signature. See [adoption](provisioning-adoption.md).
       and deletes it, with its messages, at once; the undo only delays the
       request in the browser.
 - [ ] Conversations are removed with their organization membership, and when
-      the member, organization or tenant is purged. They have no retention
+      the member, organization or tenant is purged, with their cited-passage
+      references. They have no retention
       period and no export of all of a member's data yet: define both before
       production (see the
       retention and export slice of the [Roadmap](roadmap.md)).
