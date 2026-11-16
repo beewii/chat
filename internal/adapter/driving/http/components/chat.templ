@@ -105,6 +105,9 @@ templ ChatMessage(m chatdomain.Message, view MessageView) {
 							case chatdomain.StatusFailed:
 								@failedReply(failureNoticeOf(ctx, m.Failure))
 						}
+						if len(m.Citations) > 0 {
+							@citedSources(m)
+						}
 						@message.Footer(message.FooterProps{Class: messageActions(view.Latest)}) {
 							if m.Content != "" {
 								@copyButton(t(ctx, "chat.copy_reply"))
@@ -169,6 +172,19 @@ templ copyButton(label string) {
 	@TooltipButton(label, button.Props{Variant: button.VariantGhost, Class: messageAction, Attributes: templ.Attributes{"data-copy-message": true, "hidden": true}}) {
 		@icon.Copy(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
 	}
+}
+
+// citedSources lists the sources a reply cites, as text: the [n] markers stay
+// in the reply, and nothing links to the documents.
+templ citedSources(m chatdomain.Message) {
+	<section class="grid gap-1 text-[13px] text-muted-foreground" aria-labelledby={ messageID(m) + "-sources" } data-sources>
+		<h3 id={ messageID(m) + "-sources" } class="m-0 text-[13px] font-medium text-foreground">{ t(ctx, "chat.sources") }</h3>
+		<ul class="m-0 grid list-none gap-0.5 p-0">
+			for _, citation := range m.Citations {
+				<li class="text-pretty [overflow-wrap:anywhere]">{ CitationLine(citation) }</li>
+			}
+		</ul>
+	</section>
 }
 
 templ failedReply(notice failureNotice) {

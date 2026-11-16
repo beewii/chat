@@ -213,7 +213,7 @@ func (s *memoryChatStore) FinishReply(_ context.Context, owner chatdomain.Owner,
 		if message.ID == replyID {
 			if message.Status == chatdomain.StatusPending && stored.claimed[replyID] == token {
 				delete(stored.claimed, replyID)
-				message.Status, message.Failure, message.Content = reply.Status, reply.Failure, reply.Content
+				message.Status, message.Failure, message.Content, message.Citations = reply.Status, reply.Failure, reply.Content, reply.Citations
 				stored.messages[i] = message
 			}
 			return message, nil

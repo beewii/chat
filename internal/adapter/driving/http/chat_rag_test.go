@@ -28,23 +28,38 @@ var ragToken = "eyJhbGciOiJSUzI1NiJ9." + base64.RawURLEncoding.EncodeToString([]
 
 const ragCollections = `{"collections": [{"id": "21111111-2222-4333-8444-555555555555", "name": "Politiques"}, {"id": "31111111-2222-4333-8444-555555555555", "name": "Juridique"}]}`
 
-// tenantRAG answers the collection list with status and body, and records
-// the token of each request.
+// tenantRAG answers the collection list with status and body, and a
+// retrieval with retrieveStatus and retrieveBody, by default the passages of
+// ragPassages; it records the token of each request and each retrieval body.
 type tenantRAG struct {
-	mu     sync.Mutex
-	status int
-	body   string
-	seen   []string
+	mu             sync.Mutex
+	status         int
+	body           string
+	retrieveStatus int
+	retrieveBody   string
+	seen           []string
+	retrievals     []string
 }
+
+const ragPassages = `{"passages": [
+	{"text": "Le voyage se réserve auprès du bureau des voyages.", "score": 0.031, "document": {"id": "d1", "name": "voyage.md", "path": "politiques/voyage.md"}, "source": {"id": "s1", "name": "Documents S3"}, "collection": {"id": "21111111-2222-4333-8444-555555555555", "name": "Politiques"}},
+	{"text": "Les frais sont remboursés au forfait.", "score": 0.02, "document": {"id": "d2", "name": "frais.md", "path": "politiques/frais.md"}, "source": {"id": "s1", "name": "Documents S3"}, "collection": {"id": "21111111-2222-4333-8444-555555555555", "name": "Politiques"}}]}`
 
 func (r *tenantRAG) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	r.mu.Lock()
 	r.seen = append(r.seen, req.Header.Get("Authorization"))
 	status, body := r.status, r.body
-	r.mu.Unlock()
-	if req.Method != http.MethodGet || !strings.HasSuffix(req.URL.Path, "/collections") {
+	if req.Method == http.MethodPost && strings.HasSuffix(req.URL.Path, "/retrieve") {
+		data, _ := io.ReadAll(req.Body)
+		r.retrievals = append(r.retrievals, string(data))
+		status, body = r.retrieveStatus, r.retrieveBody
+		if status == 0 {
+			status, body = http.StatusOK, ragPassages
+		}
+	} else if req.Method != http.MethodGet || !strings.HasSuffix(req.URL.Path, "/collections") {
 		status, body = http.StatusNotFound, `{"code": "not_found"}`
 	}
+	r.mu.Unlock()
 	if status != http.StatusOK {
 		w.Header().Set("Content-Type", "application/problem+json")
 	}
@@ -256,4 +271,102 @@ func TestAHeldFirstMessageIsGivenBackWithItsCollection(t *testing.T) {
 		t.Fatalf("edit status=%d", rec.Code)
 	}
 	assertContains(t, rec.Body.String(), ">Je suis Jean</textarea>", `value="acme/small" selected>Small</option>`, `value="21111111-2222-4333-8444-555555555555" selected>Politiques</option>`)
+}
+
+func (r *tenantRAG) failRetrievals(status int, body string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.retrieveStatus, r.retrieveBody = status, body
+}
+
+func (r *tenantRAG) retrieved() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]string(nil), r.retrievals...)
+}
+
+// startLinked starts a conversation linked to Politiques, waits for its reply
+// and returns its path.
+func (f ragFixture) startLinked(t *testing.T, message string) string {
+	t.Helper()
+	path := sentLocation(t, f.post(t, "/o/main/chat", url.Values{"model": {"acme/large"}, "collection": {"21111111-2222-4333-8444-555555555555"}, "message": {message}}))
+	f.settle(t, path)
+	return path
+}
+
+func TestACitedReplyListsItsSourcesAsText(t *testing.T) {
+	f := newRAGFixture(t, nil, ragToken, http.StatusOK, ragCollections)
+	f.xolo.update(func(x *fakeXolo) { x.reply = "Réservez auprès du bureau [1], pas [4]." })
+	path := f.startLinked(t, "Comment réserver un voyage ?")
+
+	if retrievals := f.rag.retrieved(); len(retrievals) != 1 || !strings.Contains(retrievals[0], `"query":"Comment réserver un voyage ?"`) || !strings.Contains(retrievals[0], `"limit":6`) {
+		t.Fatalf("retrievals = %q", retrievals)
+	}
+	f.xolo.mu.Lock()
+	sent := f.xolo.requests[len(f.xolo.requests)-1]
+	f.xolo.mu.Unlock()
+	if !strings.Contains(sent, `"role":"system"`) || !strings.Contains(sent, "Le voyage se réserve auprès du bureau des voyages.") {
+		t.Fatalf("gateway request = %s", sent)
+	}
+
+	source := "[1] voyage.md (politiques/voyage.md) - Documents S3, Politiques"
+	full, fragment := pageBodies(t, f.handler, path)
+	done := f.streamEvents(t, path+"/replies/2/stream", "done")
+	for _, body := range []string{full, fragment, done[len(done)-1]} {
+		assertContains(t, body, "Réservez auprès du bureau [1], pas [4].", `data-sources`, `-sources" class="m-0 text-[13px] font-medium text-foreground">Sources</h3>`, "<li class=\"text-pretty [overflow-wrap:anywhere]\">"+source+"</li>")
+		refuteContains(t, body, "frais.md", "Le voyage se réserve", `href="politiques`)
+	}
+
+	export := pageRequest(t, f.handler, path+"/export", false).Body.String()
+	assertContains(t, export, "Réservez auprès du bureau [1], pas [4].\n\nSources\n\n- "+source+"\n")
+	refuteContains(t, export, "Le voyage se réserve", "frais.md")
+	if strings.Contains(f.logs.String(), "Comment réserver") || strings.Contains(f.logs.String(), "Le voyage se réserve") {
+		t.Fatalf("logs = %s", f.logs.String())
+	}
+}
+
+func TestARetrievalFailureIsExplainedWithoutReachingTheGateway(t *testing.T) {
+	for name, tt := range map[string]struct {
+		status      int
+		body, title string
+		explanation string
+	}{
+		"RAG unreachable": {http.StatusServiceUnavailable, `{"code": "unavailable"}`, "Collection indisponible", "La collection de cette conversation n&#39;a pas pu être consultée : rien n&#39;a été envoyé au modèle."},
+		"access revoked":  {http.StatusNotFound, `{"code": "collection_not_found"}`, "Collection plus accessible", "Vous ne pouvez plus lire la collection de cette conversation, ou votre accès a expiré : rien n&#39;a été envoyé au modèle."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newRAGFixture(t, nil, ragToken, http.StatusOK, ragCollections)
+			f.rag.failRetrievals(tt.status, tt.body)
+			path := f.startLinked(t, "Comment réserver un voyage ?")
+			if f.xolo.completions() != 0 {
+				t.Fatal("the gateway was asked")
+			}
+			full, fragment := pageBodies(t, f.handler, path)
+			for _, body := range []string{full, fragment} {
+				assertContains(t, body, tt.title, tt.explanation, `/regenerate"`)
+				refuteContains(t, body, "data-sources")
+			}
+
+			// The regeneration retrieves again.
+			f.rag.failRetrievals(0, "")
+			rec := f.post(t, path+"/replies/2/regenerate", nil)
+			if rec.Code != http.StatusSeeOther {
+				t.Fatalf("regenerate status=%d", rec.Code)
+			}
+			f.settle(t, path)
+			if len(f.rag.retrieved()) != 2 || f.xolo.completions() != 1 {
+				t.Fatalf("retrievals = %d, completions = %d", len(f.rag.retrieved()), f.xolo.completions())
+			}
+		})
+	}
+}
+
+func TestTheExportReadsSourceNamesLiterally(t *testing.T) {
+	f := newRAGFixture(t, nil, ragToken, http.StatusOK, ragCollections)
+	f.rag.failRetrievals(http.StatusOK, `{"passages": [{"text": "Texte", "score": 0.1, "document": {"id": "d", "name": "![x](https://tracker.example/p)\n# Titre <b>&amp;", "path": "a_b/*c*.md"}, "source": {"id": "s", "name": "[S3]"}, "collection": {"id": "c", "name": "Politiques"}}]}`)
+	f.xolo.update(func(x *fakeXolo) { x.reply = "Voir [1]." })
+	path := f.startLinked(t, "Comment réserver un voyage ?")
+	export := pageRequest(t, f.handler, path+"/export", false).Body.String()
+	assertContains(t, export, "\n- [1] \\!\\[x\\]\\(https://tracker.example/p\\) \\# Titre \\<b\\>\\&amp; (a\\_b/\\*c\\*.md) - \\[S3\\], Politiques\n")
+	refuteContains(t, export, "\n# Titre", "](https://tracker")
 }

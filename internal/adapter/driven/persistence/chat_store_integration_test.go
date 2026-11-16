@@ -659,3 +659,103 @@ func TestChatStoreKeepsTheCollectionOfAConversation(t *testing.T) {
 		t.Error("a conversation kept a collection identifier without its name")
 	}
 }
+
+func TestChatStoreKeepsTheCitationsOfAReply(t *testing.T) {
+	f := newPlatformStoreFixture(t)
+	ctx := t.Context()
+	owner := journalPool(t, f, "chat")
+	app := journalPool(t, f, "chat_app")
+	store := NewChatStore(app)
+	tenant, err := f.store.CreateTenant(ctx, platform.Actor{PrincipalID: f.actor.ID, PlatformRole: "admin:platform"}, platform.CreateTenant{Slug: "chat-citations", Name: "Chat citations", Domain: "chat-citations.test", OwnerEmail: f.actor.Email})
+	if err != nil {
+		t.Fatal(err)
+	}
+	alice := chat.Owner{TenantID: tenant.ID}
+	if err := owner.QueryRow(ctx, `SELECT o.id, u.id FROM organizations o JOIN users u ON u.tenant_id = o.tenant_id WHERE o.tenant_id = $1`, tenant.ID).Scan(&alice.OrganizationID, &alice.UserID); err != nil {
+		t.Fatal(err)
+	}
+	citations := []chat.Citation{
+		{Number: 1, DocumentName: "voyage.md", DocumentPath: "politiques/voyage.md", SourceName: "Documents S3", CollectionName: "Politiques"},
+		{Number: 3, DocumentName: "frais.md", DocumentPath: "politiques/frais.md", SourceName: "Documents S3", CollectionName: "Politiques"},
+	}
+	conversation, reply, err := store.CreateConversation(ctx, alice, chat.NewConversation{Title: "Cité", Model: "acme/a", Collection: &chat.Collection{ID: "c", Name: "Politiques"}}, chat.MemberMessage{Content: "Voyage ?"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	finish := func(reply chat.Message, final chat.Reply) chat.Message {
+		t.Helper()
+		_, _, token, err := store.ClaimReply(ctx, alice, conversation.ID, reply.ID, time.Hour)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// A finisher whose claim was taken over stores nothing.
+		if stale, err := store.FinishReply(ctx, alice, conversation.ID, reply.ID, "00000000-0000-0000-0000-000000000000", final); err != nil || stale.Status != chat.StatusPending || len(stale.Citations) != 0 {
+			t.Fatalf("stale FinishReply() = %+v, %v", stale, err)
+		}
+		finished, err := store.FinishReply(ctx, alice, conversation.ID, reply.ID, token, final)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return finished
+	}
+	finished := finish(reply, chat.Reply{Status: chat.StatusComplete, Content: "Par le bureau [1], au forfait [3].", Citations: citations})
+	if !reflect.DeepEqual(finished.Citations, citations) {
+		t.Fatalf("FinishReply() citations = %+v", finished.Citations)
+	}
+	_, messages, err := store.Conversation(ctx, alice, conversation.ID)
+	if err != nil || len(messages) != 2 || !reflect.DeepEqual(messages[1].Citations, citations) || messages[0].Citations != nil {
+		t.Fatalf("Conversation() = %+v, %v", messages, err)
+	}
+
+	// Regenerating the reply removes its references with it, and the RAG
+	// failures can be stored.
+	regenerated, err := store.RegenerateReply(ctx, alice, conversation.ID, finished.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if failed := finish(regenerated, chat.Reply{Status: chat.StatusFailed, Failure: chat.FailureCollectionUnreadable}); failed.Failure != chat.FailureCollectionUnreadable || failed.Citations != nil {
+		t.Fatalf("failed reply = %+v", failed)
+	}
+	countCitations := func() int {
+		t.Helper()
+		var count int
+		if err := withTenant(ctx, app, tenant.ID, func(tx pgx.Tx) error {
+			return tx.QueryRow(ctx, `SELECT count(*) FROM chat_message_citations`).Scan(&count)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return count
+	}
+	if n := countCitations(); n != 0 {
+		t.Fatalf("%d references outlived their regenerated reply", n)
+	}
+	regenerated, err = store.RegenerateReply(ctx, alice, conversation.ID, regenerated.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if failed := finish(regenerated, chat.Reply{Status: chat.StatusFailed, Failure: chat.FailureRAGUnavailable}); failed.Failure != chat.FailureRAGUnavailable {
+		t.Fatalf("failed reply = %+v", failed)
+	}
+	regenerated, err = store.RegenerateReply(ctx, alice, conversation.ID, regenerated.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	finish(regenerated, chat.Reply{Status: chat.StatusComplete, Content: "[1]", Citations: citations[:1]})
+
+	// Another tenant reads none, and deleting the conversation removes them.
+	if err := withTenant(ctx, app, "00000000-0000-0000-0000-000000000001", func(tx pgx.Tx) error {
+		var count int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM chat_message_citations`).Scan(&count); err != nil || count != 0 {
+			t.Errorf("another tenant reads %d references: %v", count, err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.DeleteConversation(ctx, alice, conversation.ID); err != nil {
+		t.Fatal(err)
+	}
+	if n := countCitations(); n != 0 {
+		t.Fatalf("%d references outlived their conversation", n)
+	}
+}

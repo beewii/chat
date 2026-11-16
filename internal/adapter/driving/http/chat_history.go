@@ -178,6 +178,16 @@ func (h *handler) exportConversation(w http.ResponseWriter, r *http.Request) {
 			case chatdomain.StatusFailed:
 				reply += "\n\n> " + appcomponents.FailureTitle(ctx, message.Failure)
 			}
+			// The references of the passages the reply cites, never their
+			// text, which the chat does not keep.
+			if len(message.Citations) > 0 {
+				reply += "\n\n" + t(ctx, "chat.sources") + "\n"
+				for _, citation := range message.Citations {
+					citation.DocumentName, citation.DocumentPath = markdownText(citation.DocumentName), markdownText(citation.DocumentPath)
+					citation.SourceName, citation.CollectionName = markdownText(citation.SourceName), markdownText(citation.CollectionName)
+					reply += "\n- " + appcomponents.CitationLine(citation)
+				}
+			}
 			parts = append(parts, reply)
 		}
 	}
@@ -188,6 +198,18 @@ func (h *handler) exportConversation(w http.ResponseWriter, r *http.Request) {
 	if _, err := w.Write([]byte(strings.Join(parts, "\n\n") + "\n")); err != nil {
 		h.logger.WarnContext(r.Context(), "write conversation export", "error", err)
 	}
+}
+
+// markdownPunctuation escapes the ASCII punctuation Markdown reads as
+// syntax, and the ampersand of entities.
+var markdownPunctuation = strings.NewReplacer(`\`, `\\`, "`", "\\`", `*`, `\*`, `_`, `\_`, `[`, `\[`, `]`, `\]`, `(`, `\(`, `)`, `\)`,
+	`#`, `\#`, `!`, `\!`, `<`, `\<`, `>`, `\>`, `|`, `\|`, `~`, `\~`, `{`, `\{`, `}`, `\}`, `&`, `\&`)
+
+// markdownText is text from outside the conversation, such as a document
+// name RAG gives, as Markdown reads it literally: on one line, with its
+// punctuation escaped, so it adds no link, image, HTML or block.
+func markdownText(text string) string {
+	return markdownPunctuation.Replace(strings.Join(strings.Fields(text), " "))
 }
 
 // exportFileName keeps the letters, digits, single spaces, hyphens and

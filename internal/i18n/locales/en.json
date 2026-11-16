@@ -251,6 +251,7 @@
   "chat.export.speaker": "%s:",
   "chat.export.documents": "Attached documents: %s",
   "chat.export.pending": "Reply being generated.",
+  "chat.sources": "Sources",
   "chat.stopped": "Generation stopped: the reply is partial.",
   "chat.title_empty": "Enter a title.",
   "chat.title_too_long": "Enter a title of at most %d characters.",
@@ -274,6 +275,10 @@
   "chat.failure.model_unavailable_body": "The gateway no longer serves the model of this conversation. Start a new conversation with another model.",
   "chat.failure.unavailable_title": "Reply failed",
   "chat.failure.unavailable_body": "The model gateway could not answer. Your message is kept: regenerate the reply in a moment.",
+  "chat.failure.rag_unavailable_title": "Collection unavailable",
+  "chat.failure.rag_unavailable_body": "The collection of this conversation could not be searched, so nothing was sent to the model. Your message is kept: regenerate the reply in a moment.",
+  "chat.failure.collection_unreadable_title": "Collection no longer accessible",
+  "chat.failure.collection_unreadable_body": "You can no longer read the collection of this conversation, or your access expired, so nothing was sent to the model. Sign in again, or start a new conversation.",
 
   "composer.placeholder": "Write your message",
   "composer.pseudonymization_status": "%s: %s",

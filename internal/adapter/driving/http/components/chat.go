@@ -28,9 +28,33 @@ func failureNoticeOf(ctx context.Context, failure chatdomain.Failure) failureNot
 		return failureNotice{t(ctx, "chat.failure.context_too_long_title"), t(ctx, "chat.failure.context_too_long_body")}
 	case chatdomain.FailureModelUnavailable:
 		return failureNotice{t(ctx, "chat.failure.model_unavailable_title"), t(ctx, "chat.failure.model_unavailable_body")}
+	case chatdomain.FailureRAGUnavailable:
+		return failureNotice{t(ctx, "chat.failure.rag_unavailable_title"), t(ctx, "chat.failure.rag_unavailable_body")}
+	case chatdomain.FailureCollectionUnreadable:
+		return failureNotice{t(ctx, "chat.failure.collection_unreadable_title"), t(ctx, "chat.failure.collection_unreadable_body")}
 	default:
 		return failureNotice{t(ctx, "chat.failure.unavailable_title"), t(ctx, "chat.failure.unavailable_body")}
 	}
+}
+
+// CitationLine is the reference of a cited passage as a reply lists it, in
+// plain text: its number as the reply cites it, the document and its path,
+// then the source and the collection.
+func CitationLine(c chatdomain.Citation) string {
+	line := "[" + strconv.Itoa(c.Number) + "] " + c.DocumentName
+	if c.DocumentPath != "" && c.DocumentPath != c.DocumentName {
+		line += " (" + c.DocumentPath + ")"
+	}
+	var origin []string
+	for _, name := range []string{c.SourceName, c.CollectionName} {
+		if name != "" {
+			origin = append(origin, name)
+		}
+	}
+	if len(origin) > 0 {
+		line += " - " + strings.Join(origin, ", ")
+	}
+	return line
 }
 
 // FailureTitle names why a reply failed, as its notice does.

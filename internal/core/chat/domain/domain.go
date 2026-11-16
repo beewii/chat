@@ -109,6 +109,9 @@ type Role string
 const (
 	RoleUser      Role = "user"
 	RoleAssistant Role = "assistant"
+	// RoleSystem carries the rules of one request to the gateway; it is
+	// never stored.
+	RoleSystem Role = "system"
 )
 
 type MessageStatus string
@@ -139,6 +142,11 @@ const (
 	FailureRateLimited      Failure = "rate_limited"
 	FailureModelUnavailable Failure = "model_unavailable"
 	FailureContextTooLong   Failure = "context_too_long"
+	// FailureRAGUnavailable and FailureCollectionUnreadable fail the reply of
+	// a conversation linked to a RAG collection before the gateway is asked:
+	// RAG could not answer, or the member may no longer read the collection.
+	FailureRAGUnavailable       Failure = "rag_unavailable"
+	FailureCollectionUnreadable Failure = "collection_unreadable"
 )
 
 type Conversation struct {
@@ -173,6 +181,9 @@ type Message struct {
 	// stay once it is sent.
 	Preview      string
 	Replacements []Replacement
+	// Citations are the references of the passages a reply cites, in their
+	// number order.
+	Citations []Citation
 }
 
 // MemberMessage is a member message ready to store. A Held message waits for
@@ -206,6 +217,8 @@ type Reply struct {
 	Status  MessageStatus
 	Failure Failure
 	Content string
+	// Citations are the references of the passages a complete reply cites.
+	Citations []Citation
 }
 
 // Turn is one message of the history sent to the gateway.

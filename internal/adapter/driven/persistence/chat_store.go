@@ -219,6 +219,9 @@ func (s *ChatStore) FinishReply(ctx context.Context, owner domain.Owner, convers
 			  AND claim_token IS NOT DISTINCT FROM NULLIF($4, '')::uuid
 			RETURNING `+messageColumns,
 			owner.TenantID, conversationID, replyID, token, string(reply.Status), string(reply.Failure), reply.Content), &finished)
+		if err == nil {
+			finished.Citations, err = insertCitations(ctx, tx, owner.TenantID, replyID, reply.Citations)
+		}
 		if !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
@@ -514,7 +517,42 @@ func readMessages(ctx context.Context, tx pgx.Tx, tenantID, conversationID strin
 		}
 		return nil
 	})
+	if err != nil {
+		return nil, err
+	}
+	rows, err = tx.Query(ctx, `
+		SELECT c.message_id, c.number, c.document_name, c.document_path, c.source_name, c.collection_name FROM chat_message_citations c
+		JOIN chat_messages m ON m.tenant_id = c.tenant_id AND m.id = c.message_id
+		WHERE c.tenant_id = $1 AND m.conversation_id = $2
+		ORDER BY c.message_id, c.number`, tenantID, conversationID)
+	if err != nil {
+		return nil, err
+	}
+	var citation domain.Citation
+	_, err = pgx.ForEachRow(rows, []any{&messageID, &citation.Number, &citation.DocumentName, &citation.DocumentPath, &citation.SourceName, &citation.CollectionName}, func() error {
+		if i, ok := index[messageID]; ok {
+			messages[i].Citations = append(messages[i].Citations, citation)
+		}
+		return nil
+	})
 	return messages, err
+}
+
+// insertCitations stores the references a finished reply cites and returns
+// them.
+func insertCitations(ctx context.Context, tx pgx.Tx, tenantID string, messageID int64, citations []domain.Citation) ([]domain.Citation, error) {
+	for _, citation := range citations {
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO chat_message_citations (tenant_id, message_id, number, document_name, document_path, source_name, collection_name)
+			VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+			tenantID, messageID, citation.Number, citation.DocumentName, citation.DocumentPath, citation.SourceName, citation.CollectionName); err != nil {
+			return nil, err
+		}
+	}
+	if len(citations) == 0 {
+		return nil, nil
+	}
+	return citations, nil
 }
 
 func scanMessage(row pgx.Row, message *domain.Message) error {

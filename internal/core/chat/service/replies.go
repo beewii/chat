@@ -268,7 +268,10 @@ func (s *Service) generate(active *activeReply) (domain.Message, error) {
 
 // stream generates a claimed reply and stores its final state: complete,
 // failed with its kind, or stopped with its partial text when the member
-// stops it, the service closes or the reply reaches MaxReplyBytes.
+// stops it, the service closes or the reply reaches MaxReplyBytes. In a
+// conversation linked to a collection, each generation first retrieves the
+// passages of the last member message, sent to the gateway for this request
+// only, and the reply keeps the references of those it cites.
 func (s *Service) stream(active *activeReply, conversation domain.Conversation, messages []domain.Message, token string) (domain.Message, error) {
 	key := active.key
 	streamCtx, cancel := context.WithTimeout(active.ctx, ReplyTimeout)
@@ -281,8 +284,17 @@ func (s *Service) stream(active *activeReply, conversation domain.Conversation, 
 	if err == nil {
 		access, err = s.access(streamCtx, key.owner.TenantID, s.options.GatewayService, active.gatewayToken)
 	}
+	turns := domain.History(before(messages, key.replyID))
+	// A retrieval failure fails the reply with its own kind, before the
+	// gateway is asked.
+	var passages []domain.Passage
+	var ragFailure domain.Failure
+	if err == nil && conversation.Collection != nil {
+		passages, ragFailure, err = s.retrieve(streamCtx, key.owner, active.gatewayToken, *conversation.Collection, before(messages, key.replyID))
+		turns = domain.AugmentedTurns(turns, passages)
+	}
 	if err == nil {
-		err = s.completer.Stream(streamCtx, access, conversation.Model, domain.History(before(messages, key.replyID)), func(delta string) error {
+		err = s.completer.Stream(streamCtx, access, conversation.Model, turns, func(delta string) error {
 			// The store cannot keep NUL, so a reply carrying one is stored
 			// without it.
 			delta = strings.ReplaceAll(delta, "\x00", "")
@@ -298,14 +310,20 @@ func (s *Service) stream(active *activeReply, conversation domain.Conversation, 
 	reply := domain.Reply{Status: domain.StatusComplete, Content: strings.TrimSpace(content.String())}
 	switch {
 	case err == nil && reply.Content != "":
+		reply.Citations = domain.Citations(reply.Content, passages)
 	case err != nil && (active.ctx.Err() != nil || errors.Is(err, errReplyTooLarge)):
 		reply = domain.Reply{Status: domain.StatusStopped, Content: content.String()}
+		reply.Citations = domain.Citations(reply.Content, passages)
 	default:
 		if err == nil {
 			err = fmt.Errorf("%w: empty reply", domain.ErrGatewayUnavailable)
 		}
 		s.options.Logger.WarnContext(active.ctx, "chat reply failed", "conversation_id", conversation.ID, "model", conversation.Model, "error", err)
-		reply = domain.Reply{Status: domain.StatusFailed, Failure: domain.FailureFor(err), Content: content.String()}
+		failure := domain.FailureFor(err)
+		if ragFailure != domain.FailureNone {
+			failure = ragFailure
+		}
+		reply = domain.Reply{Status: domain.StatusFailed, Failure: failure, Content: content.String()}
 	}
 
 	// The reply may have been stopped or the service closed; the final state
@@ -317,4 +335,36 @@ func (s *Service) stream(active *activeReply, conversation domain.Conversation, 
 		return domain.Message{}, fmt.Errorf("finish reply: %w", err)
 	}
 	return final, nil
+}
+
+// retrieve asks RAG for the passages of collection that match the last member
+// message of messages, as typed, with the member's gatewayToken. A query RAG
+// refuses gives no passage. A failure comes with the failure kind of the
+// reply: the collection is no longer readable when RAG refuses the member or
+// the collection, and RAG is unavailable otherwise, a missing or suspended
+// binding included.
+func (s *Service) retrieve(ctx context.Context, owner domain.Owner, gatewayToken string, collection domain.Collection, messages []domain.Message) ([]domain.Passage, domain.Failure, error) {
+	if s.options.RAG == nil {
+		return nil, domain.FailureRAGUnavailable, fmt.Errorf("%w: the chat offers no RAG", domain.ErrRAGUnavailable)
+	}
+	var query string
+	for i := len(messages) - 1; i >= 0; i-- {
+		if messages[i].Role == domain.RoleUser && messages[i].Status == domain.StatusComplete {
+			query = domain.RetrievalQuery(messages[i].Content)
+			break
+		}
+	}
+	access, err := s.access(ctx, owner.TenantID, s.options.RAGService, gatewayToken)
+	if err == nil {
+		var passages []domain.Passage
+		passages, err = s.options.RAG.Retrieve(ctx, access, domain.Retrieval{OrganizationID: owner.OrganizationID, CollectionID: collection.ID, Query: query, Limit: domain.RetrievalLimit})
+		if err == nil || errors.Is(err, domain.ErrRetrievalRefused) {
+			return passages, domain.FailureNone, nil
+		}
+	}
+	err = fmt.Errorf("retrieve passages: %w", err)
+	if errors.Is(err, domain.ErrUnknownCollection) || errors.Is(err, domain.ErrGatewayRejected) {
+		return nil, domain.FailureCollectionUnreadable, err
+	}
+	return nil, domain.FailureRAGUnavailable, err
 }

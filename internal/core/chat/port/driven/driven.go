@@ -50,7 +50,8 @@ type GatewayDirectory interface {
 // passages of one of them, best first. Both fail with domain.ErrGatewayRejected
 // when RAG refuses the token or the member, and with domain.ErrRAGUnavailable
 // when it cannot answer; Retrieve fails with domain.ErrUnknownCollection for a
-// collection the member may not read.
+// collection the member may not read, and with domain.ErrRetrievalRefused for
+// a query RAG refuses.
 type RAG interface {
 	ListCollections(ctx context.Context, access domain.GatewayAccess, organizationID string) ([]domain.Collection, error)
 	Retrieve(ctx context.Context, access domain.GatewayAccess, retrieval domain.Retrieval) ([]domain.Passage, error)
@@ -110,8 +111,9 @@ type ConversationStore interface {
 	// that finishes the reply. token is empty when the reply is finished or
 	// claimed by another generation.
 	ClaimReply(ctx context.Context, owner domain.Owner, conversationID string, replyID int64, lease time.Duration) (conversation domain.Conversation, messages []domain.Message, token string, err error)
-	// FinishReply sets the final state of a pending reply still held by token
-	// and returns it. A reply that is no longer pending, or that another
+	// FinishReply sets the final state of a pending reply still held by token,
+	// with the references of the passages it cites, never their text, and
+	// returns it. A reply that is no longer pending, or that another
 	// generation claimed since, is returned unchanged.
 	FinishReply(ctx context.Context, owner domain.Owner, conversationID string, replyID int64, token string, reply domain.Reply) (domain.Message, error)
 	// RegenerateReply replaces the conversation's last message, a finished
