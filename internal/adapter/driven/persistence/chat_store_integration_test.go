@@ -759,3 +759,47 @@ func TestChatStoreKeepsTheCitationsOfAReply(t *testing.T) {
 		t.Fatalf("%d references outlived their conversation", n)
 	}
 }
+
+func TestChatStoreKeepsTheModelThatServedAReply(t *testing.T) {
+	f := newPlatformStoreFixture(t)
+	ctx := t.Context()
+	owner := journalPool(t, f, "chat")
+	app := journalPool(t, f, "chat_app")
+	store := NewChatStore(app)
+	tenant, err := f.store.CreateTenant(ctx, platform.Actor{PrincipalID: f.actor.ID, PlatformRole: "admin:platform"}, platform.CreateTenant{Slug: "chat-served", Name: "Chat served", Domain: "chat-served.test", OwnerEmail: f.actor.Email})
+	if err != nil {
+		t.Fatal(err)
+	}
+	alice := chat.Owner{TenantID: tenant.ID}
+	if err := owner.QueryRow(ctx, `SELECT o.id, u.id FROM organizations o JOIN users u ON u.tenant_id = o.tenant_id WHERE o.tenant_id = $1`, tenant.ID).Scan(&alice.OrganizationID, &alice.UserID); err != nil {
+		t.Fatal(err)
+	}
+	conversation, reply, err := store.CreateConversation(ctx, alice, chat.NewConversation{Title: "Routé", Model: "org/default-smart"}, chat.MemberMessage{Content: "Salut, ça va ?"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, token, err := store.ClaimReply(ctx, alice, conversation.ID, reply.ID, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	final := chat.Reply{Status: chat.StatusComplete, Content: "Ça va, merci.", ServedModel: "qwen3:8b"}
+	if stale, err := store.FinishReply(ctx, alice, conversation.ID, reply.ID, "00000000-0000-0000-0000-000000000000", final); err != nil || stale.ServedModel != "" {
+		t.Fatalf("stale FinishReply() = %+v, %v", stale, err)
+	}
+	if finished, err := store.FinishReply(ctx, alice, conversation.ID, reply.ID, token, final); err != nil || finished.ServedModel != "qwen3:8b" {
+		t.Fatalf("FinishReply() = %+v, %v", finished, err)
+	}
+	_, messages, err := store.Conversation(ctx, alice, conversation.ID)
+	if err != nil || len(messages) != 2 || messages[0].ServedModel != "" || messages[1].ServedModel != "qwen3:8b" {
+		t.Fatalf("Conversation() = %+v, %v", messages, err)
+	}
+
+	// Only a reply names the model that served it.
+	err = withTenant(ctx, app, tenant.ID, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE chat_messages SET served_model = 'qwen3:8b' WHERE id = $1`, messages[0].ID)
+		return err
+	})
+	if err == nil {
+		t.Error("a member message named a served model")
+	}
+}

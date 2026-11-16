@@ -18,7 +18,9 @@
 // revokes the link, with domain.ErrServiceSuspended, which matches
 // ErrGatewayNotConfigured, and a session without a token for that audience
 // with domain.ErrGatewayRejected, all before the gateway is called. A reply
-// generates with the token of the request that started it. Quota reads the
+// generates with the token of the request that started it, and keeps the
+// model the gateway reports serving it (Reply.ServedModel), such as the
+// provider identifier a virtual model routed it to. Quota reads the
 // member's own budget in the organization, and fails with
 // domain.ErrQuotaUnavailable outside delegated mode, where the gateway would
 // report the application's owner instead. NormalizeServiceBinding validates

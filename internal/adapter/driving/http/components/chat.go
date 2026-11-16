@@ -45,16 +45,22 @@ func CitationLine(c chatdomain.Citation) string {
 	if c.DocumentPath != "" && c.DocumentPath != c.DocumentName {
 		line += " (" + c.DocumentPath + ")"
 	}
+	if origin := citationOrigin(c); origin != "" {
+		line += " - " + origin
+	}
+	return line
+}
+
+// citationOrigin names where a cited document comes from: its source, then
+// its collection.
+func citationOrigin(c chatdomain.Citation) string {
 	var origin []string
 	for _, name := range []string{c.SourceName, c.CollectionName} {
 		if name != "" {
 			origin = append(origin, name)
 		}
 	}
-	if len(origin) > 0 {
-		line += " - " + strings.Join(origin, ", ")
-	}
-	return line
+	return strings.Join(origin, ", ")
 }
 
 // FailureTitle names why a reply failed, as its notice does.
@@ -153,6 +159,8 @@ type pseudonymizationNotice struct {
 
 // MessageView is how a message renders in its conversation.
 type MessageView struct {
+	// Model is the conversation's model, named ModelLabel.
+	Model      string
 	ModelLabel string
 	// ReplyPath is the path of the reply's routes; MessagePath that of a
 	// held message's.
@@ -160,6 +168,27 @@ type MessageView struct {
 	MessagePath string
 	// Latest marks the last message, whose reply can be regenerated.
 	Latest bool
+}
+
+// replyLabel names a reply's article after its model, and the model that
+// served it when that one is worth naming.
+func replyLabel(ctx context.Context, m chatdomain.Message, view MessageView) string {
+	if served := ServedModel(m, view.Model, view.ModelLabel); served != "" {
+		return t(ctx, "chat.reply_from_served", view.ModelLabel, served)
+	}
+	return t(ctx, "chat.reply_from", view.ModelLabel)
+}
+
+// ServedModel is the model that served a reply when it is worth naming
+// beside the conversation's model, model, named label: one the gateway
+// reported that is neither of them, such as the provider identifier a
+// virtual model routed the reply to.
+func ServedModel(m chatdomain.Message, model, label string) string {
+	served := m.ServedModel
+	if served == "" || served == model || served == label || served == model[strings.LastIndex(model, "/")+1:] {
+		return ""
+	}
+	return served
 }
 
 func messageID(m chatdomain.Message) string {

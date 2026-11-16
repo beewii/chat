@@ -245,6 +245,53 @@
     }
   });
 
+  // A reply's time is stored in UTC; it shows in the member's own time zone
+  // and language, so it stays hidden without JavaScript.
+  function showLocalTimes(root) {
+    var format = new Intl.DateTimeFormat(document.documentElement.lang || undefined, { hour: "2-digit", minute: "2-digit" });
+    root.querySelectorAll("time[data-local-time][hidden]").forEach(function (time) {
+      var date = new Date(time.getAttribute("datetime"));
+      if (!isNaN(date.getTime())) {
+        time.textContent = format.format(date);
+        time.hidden = false;
+      }
+    });
+  }
+
+  // A citation chip and the card of its source light up together while
+  // either is hovered or focused; without JavaScript the chip still leads to
+  // the card, which :target outlines.
+  function citationPair(element) {
+    var article = element.closest("article");
+    if (!article) {
+      return [];
+    }
+    var chip = element.closest("a.citation");
+    var number = chip ? chip.getAttribute("data-citation") : element.closest(".source-card").getAttribute("data-source");
+    return Array.prototype.slice.call(article.querySelectorAll('a.citation[data-citation="' + number + '"], .source-card[data-source="' + number + '"]'));
+  }
+
+  function lightCitation(event, on) {
+    var target = event.target instanceof Element && event.target.closest("a.citation, .source-card");
+    if (!target) {
+      return;
+    }
+    citationPair(target).forEach(function (element) {
+      element.toggleAttribute("data-active", on);
+    });
+  }
+
+  ["mouseover", "focusin"].forEach(function (type) {
+    document.addEventListener(type, function (event) {
+      lightCitation(event, true);
+    });
+  });
+  ["mouseout", "focusout"].forEach(function (type) {
+    document.addEventListener(type, function (event) {
+      lightCitation(event, false);
+    });
+  });
+
   // Copy buttons need JavaScript, so they are hidden until it runs.
   function showCopyButtons(root) {
     root.querySelectorAll("[data-copy-message][hidden], [data-copy-code][hidden]").forEach(function (button) {
@@ -880,6 +927,7 @@
   // at its end as well.
   document.addEventListener("htmx:load", function (event) {
     showCopyButtons(event.target);
+    showLocalTimes(event.target);
     setupReviews(event.target);
     setupModelMenus(event.target);
     restoreDraft(event.target);
@@ -893,6 +941,7 @@
 
   function start() {
     showCopyButtons(document);
+    showLocalTimes(document);
     setupReviews(document);
     setupModelMenus(document);
     settleSentDraft();

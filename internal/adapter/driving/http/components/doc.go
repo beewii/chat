@@ -30,7 +30,11 @@
 // chat.templ holds the Thread, wrapped in the message-scroller primitive, the
 // messages and the ChatComposer with its model dialog (a command list with
 // search and capability filters), whose pill chat.js swaps in
-// for the native select. conversation.templ holds the actions of a
+// for the native select. markdown.go renders a reply's sanitized Markdown,
+// frames its code blocks and tables, and, through ReplyMarkdown, turns its
+// stored [n] citations into chips linking to the source cards citedSources
+// draws under the reply (SourceID); both passes run after sanitizing and add
+// only trusted markup. conversation.templ holds the actions of a
 // conversation (ConversationActions, ConversationMenu), TooltipButton, and
 // the search (a command list of the recent conversations) and deletion
 // dialogs the shell renders on every chat page.

@@ -2,6 +2,7 @@ package components
 
 import (
 	"strconv"
+	"time"
 
 	"github.com/beewii/chat/internal/adapter/driving/http/ui/alert"
 	"github.com/beewii/chat/internal/adapter/driving/http/ui/badge"
@@ -22,7 +23,7 @@ import (
 
 // Thread is the transcript of a conversation, oldest message first. Only
 // the latest reply can be regenerated; a held message is reviewed in place.
-templ Thread(underHeader bool, messages []chatdomain.Message, modelLabel string, replyPath, messagePath func(int64) string) {
+templ Thread(underHeader bool, messages []chatdomain.Message, model, modelLabel string, replyPath, messagePath func(int64) string) {
 	// The conversation opens at its end and follows a streamed reply while
 	// the member stays near it; scrolled up, the jump-to-end button brings it back.
 	// Without JavaScript the viewport is a plain scrolling region.
@@ -32,7 +33,7 @@ templ Thread(underHeader bool, messages []chatdomain.Message, modelLabel string,
 				@messagescroller.Content(messagescroller.ContentProps{Class: "mx-auto w-full max-w-[768px] gap-6 px-[clamp(16px,3vw,24px)] pt-7 pb-10 in-data-under-header:pt-[80px]", Attributes: templ.Attributes{"aria-label": t(ctx, "chat.thread_label"), "data-thread": true}}) {
 					for i, m := range messages {
 						@messagescroller.Item(messagescroller.ItemProps{MessageID: messageID(m), ScrollAnchor: m.Role == chatdomain.RoleUser}) {
-							@ChatMessage(m, MessageView{ModelLabel: modelLabel, ReplyPath: replyPath(m.ID), MessagePath: messagePath(m.ID), Latest: i == len(messages)-1})
+							@ChatMessage(m, MessageView{Model: model, ModelLabel: modelLabel, ReplyPath: replyPath(m.ID), MessagePath: messagePath(m.ID), Latest: i == len(messages)-1})
 						}
 					}
 				}
@@ -54,8 +55,8 @@ templ ChatMessage(m chatdomain.Message, view MessageView) {
 		<article id={ messageID(m) } aria-label={ t(ctx, "chat.your_message") } class="group/turn">
 			@message.Message(message.Props{Align: message.AlignEnd, Class: "gap-0 text-[14px]"}) {
 				@message.Content(message.ContentProps{Class: "items-end gap-1"}) {
-					@bubble.Bubble(bubble.Props{Variant: bubble.VariantSecondary, Align: bubble.AlignEnd, Class: "max-w-[min(85%,620px)]"}) {
-						@bubble.Content(bubble.ContentProps{Class: "rounded-[16px_16px_4px_16px] border-0 bg-secondary px-3.5 py-2.5 text-[15px] leading-[1.55] whitespace-pre-wrap text-foreground [overflow-wrap:anywhere]", Attributes: templ.Attributes{"data-message-text": true}}) {
+					@bubble.Bubble(bubble.Props{Variant: bubble.VariantSecondary, Align: bubble.AlignEnd, Class: "max-w-[min(78%,620px)]"}) {
+						@bubble.Content(bubble.ContentProps{Class: "rounded-3xl rounded-br-md border-0 bg-secondary px-4 py-2.5 text-[16px] leading-[26px] whitespace-pre-wrap text-foreground [overflow-wrap:anywhere]", Attributes: templ.Attributes{"data-message-text": true}}) {
 							{ m.Content }
 						}
 					}
@@ -83,17 +84,16 @@ templ ChatMessage(m chatdomain.Message, view MessageView) {
 			}
 		</article>
 	} else {
-		<article id={ messageID(m) } class="group/turn" aria-label={ t(ctx, "chat.reply_from", view.ModelLabel) } aria-busy={ strconv.FormatBool(m.Status == chatdomain.StatusPending) }>
+		<article id={ messageID(m) } class="group/turn" aria-label={ replyLabel(ctx, m, view) } aria-busy={ strconv.FormatBool(m.Status == chatdomain.StatusPending) }>
 			@message.Message(message.Props{Class: "text-[14px]"}) {
-				// The model is named once, in the header; the article keeps it
-				// in its label.
-				@message.Content(message.ContentProps{Class: "gap-2.5"}) {
+				@message.Content(message.ContentProps{Class: "gap-3"}) {
+					@replyHeader(m, view)
 					if m.Status == chatdomain.StatusPending {
 						@pendingReply(m, view)
 					} else {
 						if m.Content != "" {
 							<div class="message-markdown" data-message-text>
-								@Markdown(m.Content)
+								@ReplyMarkdown(m)
 							</div>
 						}
 						switch m.Status {
@@ -132,7 +132,7 @@ templ ChatMessage(m chatdomain.Message, view MessageView) {
 // reply whose generation vanished can be resumed.
 templ pendingReply(m chatdomain.Message, view MessageView) {
 	<div hx-ext="sse" sse-connect={ view.ReplyPath + "/stream" } sse-close="done" class="contents">
-		<div class="text-[15px] leading-[1.62] whitespace-pre-wrap [overflow-wrap:anywhere]" sse-swap="delta" hx-swap="beforeend" data-stream-text></div>
+		<div class="text-[16px] leading-[26px] whitespace-pre-wrap [overflow-wrap:anywhere]" sse-swap="delta" hx-swap="beforeend" data-stream-text></div>
 		<p role="status" class="m-0 text-[14px] text-muted-foreground">{ t(ctx, "chat.generating") }</p>
 		<div sse-swap="done" hx-target={ "#" + messageID(m) } hx-swap="outerHTML" hidden></div>
 	</div>
@@ -174,16 +174,45 @@ templ copyButton(label string) {
 	}
 }
 
-// citedSources lists the sources a reply cites, as text: the [n] markers stay
-// in the reply, and nothing links to the documents.
+// replyHeader names the model of a reply, and the one that served it when
+// the gateway routed it elsewhere; chat.js shows its time in the member's own
+// time zone.
+templ replyHeader(m chatdomain.Message, view MessageView) {
+	<header class="flex min-w-0 items-baseline gap-2">
+		<span class="truncate text-[14px] leading-5 font-semibold">{ view.ModelLabel }</span>
+		if served := ServedModel(m, view.Model, view.ModelLabel); served != "" {
+			<span class="min-w-0 truncate font-mono text-[12px] leading-4 text-muted-foreground" title={ served } data-served-model>{ t(ctx, "chat.served_by", served) }</span>
+		}
+		if !m.CreatedAt.IsZero() {
+			<time datetime={ m.CreatedAt.UTC().Format(time.RFC3339) } class="flex-none text-[12px] leading-4 text-muted-foreground" data-local-time hidden></time>
+		}
+	</header>
+}
+
+// citedSources lists the sources a reply cites as cards, each the target of
+// its [n] chips, as text only: nothing links to the documents.
 templ citedSources(m chatdomain.Message) {
-	<section class="grid gap-1 text-[13px] text-muted-foreground" aria-labelledby={ messageID(m) + "-sources" } data-sources>
-		<h3 id={ messageID(m) + "-sources" } class="m-0 text-[13px] font-medium text-foreground">{ t(ctx, "chat.sources") }</h3>
-		<ul class="m-0 grid list-none gap-0.5 p-0">
+	<section class="mt-1 grid gap-2" aria-labelledby={ messageID(m) + "-sources" } data-sources>
+		<div class="flex items-center gap-2">
+			<h3 id={ messageID(m) + "-sources" } class="m-0 text-[13px] leading-[18px] font-medium text-muted-foreground">{ t(ctx, "chat.sources") }</h3>
+			<span aria-hidden="true" class="inline-flex h-[18px] items-center rounded-full bg-secondary px-1.5 text-[12px] leading-4 font-medium text-muted-foreground tabular-nums">{ strconv.Itoa(len(m.Citations)) }</span>
+		</div>
+		<ol class="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-2 p-0">
 			for _, citation := range m.Citations {
-				<li class="text-pretty [overflow-wrap:anywhere]">{ CitationLine(citation) }</li>
+				<li id={ SourceID(messageID(m), citation.Number) } class="source-card" data-source={ strconv.Itoa(citation.Number) }>
+					<span class="source-number">{ strconv.Itoa(citation.Number) }</span>
+					<span class="grid min-w-0 gap-0.5">
+						<span class="truncate text-[14px] leading-5 font-medium" title={ citation.DocumentName }>{ citation.DocumentName }</span>
+						if citation.DocumentPath != "" && citation.DocumentPath != citation.DocumentName {
+							<span class="truncate font-mono text-[12px] leading-4 text-muted-foreground" title={ citation.DocumentPath }>{ citation.DocumentPath }</span>
+						}
+						if origin := citationOrigin(citation); origin != "" {
+							<span class="text-[12px] leading-4 text-pretty text-muted-foreground">{ origin }</span>
+						}
+					</span>
+				</li>
 			}
-		</ul>
+		</ol>
 	</section>
 }
 

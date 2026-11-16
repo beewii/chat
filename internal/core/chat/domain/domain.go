@@ -184,6 +184,9 @@ type Message struct {
 	// Citations are the references of the passages a reply cites, in their
 	// number order.
 	Citations []Citation
+	// ServedModel is the model the gateway reported serving a reply, empty
+	// when it reported none.
+	ServedModel string
 }
 
 // MemberMessage is a member message ready to store. A Held message waits for
@@ -219,6 +222,8 @@ type Reply struct {
 	Content string
 	// Citations are the references of the passages a complete reply cites.
 	Citations []Citation
+	// ServedModel is the model the gateway reported serving the reply.
+	ServedModel string
 }
 
 // Turn is one message of the history sent to the gateway.

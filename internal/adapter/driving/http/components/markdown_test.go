@@ -5,6 +5,9 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
+
+	chatdomain "github.com/beewii/chat/internal/core/chat/domain"
 )
 
 // activeMarkup matches real elements or attributes that could run code, load
@@ -21,10 +24,10 @@ func TestRenderMarkdownFormatsCommonBlocks(t *testing.T) {
 	for _, want := range []string{
 		"<h1>Title</h1>", "<strong>bold</strong>", "<em>italic</em>", "<del>gone</del>", "text<br/>",
 		"<ul>", "<li>one</li>", `<ol start="3">`, "<blockquote>",
-		`<figure class="m-0 overflow-hidden rounded-[8px] border border-border bg-muted" data-code-block="">`,
+		`<figure class="overflow-hidden rounded-xl border border-border bg-code" data-code-block="">`,
 		`<span class="flex-1 font-mono">go</span>`, `aria-label="Copier le code go" data-copy-code="" hidden=""`,
 		`<pre tabindex="0" aria-label="Code go"><code class="language-go">fmt.Println(&#34;&lt;hi&gt;&#34;)`,
-		`<div role="region" aria-label="Tableau, défilable horizontalement" tabindex="0" class="overflow-x-auto rounded-[8px] border border-border" data-table-block=""><table>`,
+		`<div role="region" aria-label="Tableau, défilable horizontalement" tabindex="0" class="overflow-x-auto rounded-xl border border-border" data-table-block=""><table>`,
 		`<th align="left">Left</th>`, `<td align="right">b</td>`,
 		`<a href="https://example.com" rel="nofollow noreferrer noopener" target="_blank">https://example.com</a>`,
 		`<a href="https://example.com/docs" rel="nofollow noreferrer noopener" target="_blank">docs</a>`,
@@ -101,5 +104,55 @@ func TestRenderMarkdownShowsHTMLAsText(t *testing.T) {
 		if got := RenderMarkdown(context.Background(), source); !strings.Contains(got, want) {
 			t.Errorf("RenderMarkdown(context.Background(), %q) = %q, want it to contain %q", source, got, want)
 		}
+	}
+}
+
+func TestRenderReplyLinksTheCitedMarkersToTheirSources(t *testing.T) {
+	ctx := context.Background()
+	citations := []chatdomain.Citation{{Number: 1, DocumentName: `voyage "d'été" <b>.md`}, {Number: 2, DocumentName: "frais.md"}}
+	source := "Réservez au bureau [1][2], pas [4].\n\n- liste [2]\n\n`code [1]` et [lien [1]](https://example.com)\n\n```\nbloc [1]\n```"
+	got := RenderReply(ctx, source, "message-7", citations)
+	chip := func(n, name string) string {
+		return `<a href="#message-7-source-` + n + `" class="citation" aria-label="Source ` + n + ` : ` + name + `" data-citation="` + n + `"><span class="sr-text">[</span>` + n + `<span class="sr-text">]</span></a>`
+	}
+	for _, want := range []string{
+		"Réservez au bureau " + chip("1", "voyage &#34;d&#39;été&#34; &lt;b&gt;.md") + chip("2", "frais.md") + ", pas [4].",
+		"<li>liste " + chip("2", "frais.md") + "</li>",
+		"<code>code [1]</code>",
+		">lien [1]</a>",
+		"bloc [1]",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("rendered reply misses %q in:\n%s", want, got)
+		}
+	}
+	if strings.Count(got, `class="citation"`) != 3 || activeMarkup.MatchString(got) {
+		t.Fatalf("rendered reply = %s", got)
+	}
+	if plain := RenderReply(ctx, "Sans source [1].", "message-7", nil); plain != RenderMarkdown(ctx, "Sans source [1].") {
+		t.Fatalf("reply without citations = %s", plain)
+	}
+}
+
+func TestACitedReplyNamesItsModelAndListsItsSourceCards(t *testing.T) {
+	reply := chatdomain.Message{ID: 9, Role: chatdomain.RoleAssistant, Status: chatdomain.StatusComplete, Content: "Voir [2].",
+		CreatedAt: time.Date(2026, 11, 16, 13, 32, 0, 0, time.UTC),
+		Citations: []chatdomain.Citation{{Number: 2, DocumentName: "frais.md", DocumentPath: "frais.md", SourceName: "Documents S3"}}}
+	got := render(t, ChatMessage(reply, MessageView{ModelLabel: "Large"}))
+	for _, want := range []string{
+		`<span class="truncate text-[14px] leading-5 font-semibold">Large</span>`,
+		`<time datetime="2026-11-16T13:32:00Z" class="flex-none text-[12px] leading-4 text-muted-foreground" data-local-time hidden></time>`,
+		`Voir <a href="#message-9-source-2" class="citation"`,
+		`<li id="message-9-source-2" class="source-card" data-source="2"><span class="source-number">2</span>`,
+		`>Documents S3</span>`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("reply misses %q in:\n%s", want, got)
+		}
+	}
+	// The path equal to the name is not repeated: the name shows in the
+	// chip's label, the card's title and its text only.
+	if strings.Count(got, "frais.md") != 3 {
+		t.Fatalf("reply = %s", got)
 	}
 }

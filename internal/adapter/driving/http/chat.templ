@@ -130,7 +130,7 @@ templ conversationMain(state conversationState) {
 		}
 		// The transcript scrolls under the header unless a notice sits
 		// between them.
-		@appcomponents.Thread(state.Mode != conversationDelete && !state.modelUnavailable(), state.Messages, label, func(id int64) string {
+		@appcomponents.Thread(state.Mode != conversationDelete && !state.modelUnavailable(), state.Messages, state.Conversation.Model, label, func(id int64) string {
 			return replyPath(state.Organization.Slug, state.Conversation.ID, id)
 		}, func(id int64) string {
 			return messagePath(state.Organization.Slug, state.Conversation.ID, id)
@@ -169,7 +169,8 @@ templ conversationHeading(state conversationState, label string) {
 			}
 			// The collection is fixed with the model by the first message.
 			if collection := state.Conversation.Collection; collection != nil {
-				@badge.Badge(badge.Props{Variant: badge.VariantSecondary, Class: "max-w-[40%] flex-none rounded-full text-[12px] font-medium text-muted-foreground max-md:max-w-full"}) {
+				@badge.Badge(badge.Props{Variant: badge.VariantSecondary, Class: "max-w-[40%] flex-none gap-1 rounded-full border-0 bg-brand-soft text-[12px] font-medium text-brand-strong shadow-[inset_0_0_0_1px_var(--brand-border)] max-md:max-w-full"}) {
+					@icon.Library(icon.Props{Size: 12, Class: "flex-none", Attributes: templ.Attributes{"aria-hidden": "true"}})
 					<span class="truncate" title={ t(ctx, "conversation.collection", collection.Name) } data-conversation-collection>{ t(ctx, "conversation.collection", collection.Name) }</span>
 				}
 			}
