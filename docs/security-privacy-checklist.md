@@ -169,7 +169,9 @@ it is not an authenticity signature. See [adoption](provisioning-adoption.md).
       sent or withdrawn, and its replacements, which hold the original values
       detected (never a secret's), stay with the sent message as personal data
       deleted with it. The preview never changes what Xolo receives: the
-      texts as typed and read, which Xolo pseudonymizes itself. Its notice
+      texts as typed and read, which Xolo pseudonymizes itself. It covers
+      what the member typed and attached, not the RAG passages added to a
+      request, which Xolo pseudonymizes with the rest of it. Its notice
       says the preview applies the gateway's configuration but may differ
       from it, since the gateway passes a message through as typed when its
       pseudonymizer fails. Logs carry the error of a failed preview, never the
@@ -200,12 +202,14 @@ it is not an authenticity signature. See [adoption](provisioning-adoption.md).
 - [ ] The chat stores, per reply, the references of the passages it cites,
       never their text: citation number, document name, path, source name and
       collection name. Names and paths may themselves be personal data. The
-      references are private to the conversation under forced tenant RLS,
-      appear in its Markdown export under their reply, and go with their
-      message or conversation when it is deleted, removed with its
-      organization membership, or purged with its member, organization or
-      tenant. They follow the conversation's retention. A reply that quotes a
-      passage is part of the reply and follows its rules.
+      references live in `chat_message_citations`, private to the
+      conversation under forced tenant RLS, appear in its Markdown export
+      under their reply, and go with their message when it is regenerated or
+      deleted, removed with its organization membership, or purged with its
+      member, organization or tenant. They follow the conversation's
+      retention. A grant revoked in RAG fails the next reply but does not
+      remove the references already kept. A reply that quotes a passage is
+      part of the reply and follows its rules.
 - [ ] A conversation linked to a RAG collection keeps the collection's ID and
       its name when it was linked, in `chat_conversations`, under the same
       forced tenant RLS, and they go with the conversation. A collection name

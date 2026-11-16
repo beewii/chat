@@ -13,7 +13,8 @@
 //
 // RAG answers errors as application/problem+json with a stable code. A 401
 // or 403 maps to domain.ErrGatewayRejected, a 404 with the code
-// collection_not_found to domain.ErrUnknownCollection, and every other
+// collection_not_found to domain.ErrUnknownCollection, a 400 with the code
+// invalid_query to domain.ErrRetrievalRefused, and every other
 // status, a transport failure, a timeout or a malformed body to
 // domain.ErrRAGUnavailable. Errors keep the status and the code when it is a
 // well-formed identifier, never the title or any other member. Collections

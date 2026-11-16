@@ -178,6 +178,14 @@ func (h *handler) exportConversation(w http.ResponseWriter, r *http.Request) {
 			case chatdomain.StatusFailed:
 				reply += "\n\n> " + appcomponents.FailureTitle(ctx, message.Failure)
 			}
+			// The references of the passages the reply cites, never their
+			// text, which the chat does not keep.
+			if len(message.Citations) > 0 {
+				reply += "\n\n" + t(ctx, "chat.sources") + "\n"
+				for _, citation := range message.Citations {
+					reply += "\n- " + appcomponents.CitationLine(citation)
+				}
+			}
 			parts = append(parts, reply)
 		}
 	}

@@ -180,4 +180,13 @@
 // bounded, under the table's forced RLS; the conversation columns read them,
 // CreateConversation writes them, and WithdrawMessage gives the collection
 // back with the draft. Rollback unlinks every conversation.
+// Migration 000026 adds chat_message_citations, the references of the
+// passages a reply cites (number, document name and path, source and
+// collection names, never the text), under forced tenant RLS and deleted in
+// cascade with their message, so a regeneration, a conversation deletion or
+// any purge removes them; it also admits the rag_unavailable and
+// collection_unreadable failures. FinishReply stores the references in the
+// transaction that finishes the reply, only when its claim still holds, and
+// the conversation reads load them with the messages. Rollback discards the
+// references and reads both failures as unavailable.
 package persistence

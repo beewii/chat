@@ -163,6 +163,8 @@ func statusError(response *http.Response) error {
 		kind = domain.ErrGatewayRejected
 	case response.StatusCode == http.StatusNotFound && code == "collection_not_found":
 		kind = domain.ErrUnknownCollection
+	case response.StatusCode == http.StatusBadRequest && code == "invalid_query":
+		kind = domain.ErrRetrievalRefused
 	}
 	return fmt.Errorf("%w: status %d: %s", kind, response.StatusCode, code)
 }

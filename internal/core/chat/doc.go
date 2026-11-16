@@ -46,9 +46,26 @@
 // collection reads them again and refuses one the member may not read now
 // with domain.ErrUnknownCollection, and any failure to read them with
 // domain.ErrRAGUnavailable; a start without one never calls RAG. Later
-// messages, replies and regenerations never change the link. The driven port
-// RAG also retrieves passages (domain.Passage), which live in memory only;
-// no generation uses them yet.
+// messages, replies and regenerations never change the link.
+//
+// Every generation of a linked conversation, first message, follow-up,
+// regeneration or resumption, retrieves again: the last member message as
+// typed, without its documents and cut to RAG's bound, is the query of at
+// most domain.RetrievalLimit passages (domain.Passage), read with the
+// member's token for the RAG binding. The request to the gateway is then
+// domain.AugmentedTurns: a system turn with the citation rules (rely on the
+// sources only, cite them as [n], say so when they do not hold the answer,
+// answer in the language of the question), the history, and the numbered
+// passages after the last user turn, for this request only. Neither the
+// system turn nor the passages are stored or logged. A query RAG refuses
+// gives no passage, and the model gets the rules alone. When RAG cannot
+// answer, the binding is gone or the member may no longer read the
+// collection, the reply fails with domain.FailureRAGUnavailable or
+// domain.FailureCollectionUnreadable and the gateway is not asked. A complete
+// or stopped reply keeps the references of the passages it cites
+// (domain.Citations): each valid [n] once, in number order, with the
+// document name and path, source and collection names, never the text; an
+// out-of-range number is ignored.
 //
 // With Options.Profiles, the model choice also carries the profile of each
 // listed model it can read for its owner (domain.ModelProfile): the plugin

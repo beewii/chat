@@ -418,7 +418,22 @@ the collections as it renders, within three seconds. Without a RAG binding,
 with a suspended one or no readable collection, no choice shows; when RAG
 cannot be read, the page says so and the member writes without a collection.
 The chat stores the collection's ID and name with the conversation, never a
-passage. In this mode only, the account menu leads to
+passage.
+
+In such a conversation, every reply, regenerations and resumptions included,
+first retrieves up to six passages from RAG with the member's last message as
+typed (without its documents, cut to 2,000 characters). The request to Xolo
+then carries a system turn with the citation rules, the history, and the
+numbered passages after the last message, for that request only: neither the
+rules nor the passages are stored, logged or exported. The reply cites them as
+`[n]`, and the chat keeps, per reply, the references of the cited passages
+only (number, document name, path, source name, collection name), listed as
+text under the reply and in the Markdown export, and deleted with the reply.
+Without a passage the model gets the rules and says the sources do not hold
+the answer. When RAG cannot answer or the collection is no longer readable,
+the reply fails with an explanation and nothing is sent to Xolo. The
+pseudonymization preview covers what the member typed; the passages reach the
+model through Xolo, whose own pseudonymization applies to them. In this mode only, the account menu leads to
 `/o/{slug}/chat/usage`: the member's own budget in the organization per day,
 month and year, read from Xolo's `GET /quota` each time the page opens, as a
 gauge per period, the pace of the month (average per day, days before the
@@ -1086,7 +1101,9 @@ while any document is stored. Migration `000020` accepts Word, OpenDocument and
 PDF documents; its rollback refuses while any of them is stored. Migration
 `000023` holds messages for their pseudonymization review; its rollback refuses
 while a message is held: send or withdraw it first. Rolling back migration
-`000025` unlinks every conversation from its RAG collection. From `000023`, a
+`000025` unlinks every conversation from its RAG collection; rolling back
+`000026` discards every cited-passage reference and shows the RAG failures as
+the gateway's. From `000023`, a
 server reading model profiles (`CHAT_XOLO_PROVISIONING_URL`) loads the
 pseudonymization models at startup and refuses to start without them: the
 image holds them; elsewhere, run `chat pseudonymization fetch` before the

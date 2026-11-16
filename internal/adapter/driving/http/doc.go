@@ -94,7 +94,12 @@
 // start with a collection the member may not read is refused with 422, and
 // one whose collections cannot be read with 503, the draft and the model
 // kept. An open conversation shows its collection beside its model, and a
-// held first message withdrawn gives it back with the draft.
+// held first message withdrawn gives it back with the draft. A reply that
+// cites sources lists them under it as text, without links, in the page and
+// in the stream's done fragment alike, and keeps its [n] markers; the
+// Markdown export lists them under the reply. A reply that failed on RAG
+// says whether the collection could not be searched or is no longer
+// accessible, and offers to regenerate it.
 //
 // When the chat reads the models' profiles, the composer says whether the
 // gateway exposes a pseudonymizer for the model they go to: a pseudonymizer

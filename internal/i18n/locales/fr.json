@@ -251,6 +251,7 @@
   "chat.export.speaker": "%s :",
   "chat.export.documents": "Documents joints : %s",
   "chat.export.pending": "Réponse en cours de génération.",
+  "chat.sources": "Sources",
   "chat.stopped": "Génération interrompue : la réponse est partielle.",
   "chat.title_empty": "Saisissez un titre.",
   "chat.title_too_long": "Saisissez un titre de %d caractères au plus.",
@@ -274,6 +275,10 @@
   "chat.failure.model_unavailable_body": "La passerelle ne sert plus le modèle de cette conversation. Démarrez une nouvelle conversation avec un autre modèle.",
   "chat.failure.unavailable_title": "Réponse impossible",
   "chat.failure.unavailable_body": "La passerelle de modèles n'a pas pu répondre. Votre message est conservé : régénérez la réponse dans un instant.",
+  "chat.failure.rag_unavailable_title": "Collection indisponible",
+  "chat.failure.rag_unavailable_body": "La collection de cette conversation n'a pas pu être consultée : rien n'a été envoyé au modèle. Votre message est conservé : régénérez la réponse dans un instant.",
+  "chat.failure.collection_unreadable_title": "Collection plus accessible",
+  "chat.failure.collection_unreadable_body": "Vous ne pouvez plus lire la collection de cette conversation, ou votre accès a expiré : rien n'a été envoyé au modèle. Reconnectez-vous, ou démarrez une nouvelle conversation.",
 
   "composer.placeholder": "Écrivez votre message",
   "composer.pseudonymization_status": "%s : %s",

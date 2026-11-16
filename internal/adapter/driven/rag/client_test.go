@@ -127,7 +127,7 @@ func TestProblemsAreClassified(t *testing.T) {
 		"forbidden":            domain.ErrGatewayRejected,
 		"collection_not_found": domain.ErrUnknownCollection,
 		"not_found":            domain.ErrRAGUnavailable,
-		"invalid_query":        domain.ErrRAGUnavailable,
+		"invalid_query":        domain.ErrRetrievalRefused,
 		"too_many_documents":   domain.ErrRAGUnavailable,
 		"rate_limited":         domain.ErrRAGUnavailable,
 		"unavailable":          domain.ErrRAGUnavailable,
