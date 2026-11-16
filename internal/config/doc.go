@@ -46,7 +46,11 @@
 // must then issue the access token for the gateway's audience, which
 // AuthOIDCScopes may request (with Dex, audience:server:client_id:xolo).
 // XoloService, default xolo, is the application ID of the binding the chat
-// follows to the gateway. The default model is
+// follows to the gateway. RAGService, empty by default, which disables it, is
+// the application ID of the binding the chat follows to RAG; it differs from
+// XoloService and requires delegated mode, and the access token must then
+// also carry the RAG binding's audience (with Dex,
+// audience:server:client_id:rag). The default model is
 // optional, the response header timeout is one second to five minutes,
 // MaxMessageBytes is 1024 to 65536, MaxAttachmentBytes 64 KiB to 50 MiB and
 // MaxDocumentTextBytes 4 KiB to 1 MiB, the bound of the stored text.

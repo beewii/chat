@@ -156,6 +156,7 @@ internal/adapter/driven/oidc/                 Google and generic OIDC adapter
 internal/adapter/driven/smtp/                 informational access email
 internal/adapter/driven/xolo/                 Xolo model list, streamed completions and member quota
 internal/adapter/driven/xoloprovisioning/     what Xolo applies to each model, read from its provisioning API
+internal/adapter/driven/rag/                  RAG collections and passages, read with the member's token
 internal/adapter/driving/http/                public host routing and server-rendered pages
 internal/adapter/driving/http/components/     application shell and page building blocks
 internal/adapter/driving/http/ui/             shadcn-templ primitives copied by its CLI
@@ -403,7 +404,21 @@ add `audience:server:client_id:xolo` to `CHAT_AUTH_OIDC_SCOPES` and
 binding, or a session without a token for its audience, is explained in the
 chat pages; the conversations stay readable. See
 [Authentication](docs/authentication.md#delegated-gateway-access-deviation) for
-the stored token. In this mode only, the account menu leads to
+the stored token.
+
+With `CHAT_RAG_SERVICE` set (delegated mode only), a member may link a new
+conversation to one RAG collection they can read, chosen beside the model and
+fixed with it by the first message. The chat follows the tenant's binding to
+that application, written by the control plane like the gateway's, and calls
+RAG's retrieval API there with the same access token: its audience must also
+include the RAG binding's, so with Dex add `audience:server:client_id:rag` to
+`CHAT_AUTH_OIDC_SCOPES` and `trustedPeers: [chat]` to the `rag` client;
+sessions opened before then sign in again. The new conversation page lists
+the collections as it renders, within three seconds. Without a RAG binding,
+with a suspended one or no readable collection, no choice shows; when RAG
+cannot be read, the page says so and the member writes without a collection.
+The chat stores the collection's ID and name with the conversation, never a
+passage. In this mode only, the account menu leads to
 `/o/{slug}/chat/usage`: the member's own budget in the organization per day,
 month and year, read from Xolo's `GET /quota` each time the page opens, as a
 gauge per period, the pace of the month (average per day, days before the
@@ -617,6 +632,7 @@ Important variables:
 | `CHAT_XOLO_BASE_URL` | empty; required with a token, `https` in production; empty in `delegated` mode |
 | `CHAT_XOLO_AUTH` | `api_token`; or `delegated`: managed mode, the generic OIDC provider alone, each tenant's provisioned service binding |
 | `CHAT_XOLO_SERVICE` | `xolo`; application ID (`^[a-z][a-z0-9]{0,15}$`) of the gateway's binding, among the bindings read per service in `delegated` mode |
+| `CHAT_RAG_SERVICE` | empty, which disables RAG collections; or an application ID other than `CHAT_XOLO_SERVICE`, of the RAG binding, in `delegated` mode only |
 | `CHAT_XOLO_DEFAULT_MODEL` | empty; at most 200 bytes |
 | `CHAT_XOLO_RESPONSE_HEADER_TIMEOUT` | `30s`; one second to five minutes |
 | `CHAT_XOLO_PROVISIONING_URL` | empty (no model profile); absolute `https` URL of Xolo's provisioning listener, chat enabled |
@@ -1069,7 +1085,8 @@ Migration `000019` adds the documents of chat messages; its rollback refuses
 while any document is stored. Migration `000020` accepts Word, OpenDocument and
 PDF documents; its rollback refuses while any of them is stored. Migration
 `000023` holds messages for their pseudonymization review; its rollback refuses
-while a message is held: send or withdraw it first. From this version, a
+while a message is held: send or withdraw it first. Rolling back migration
+`000025` unlinks every conversation from its RAG collection. From `000023`, a
 server reading model profiles (`CHAT_XOLO_PROVISIONING_URL`) loads the
 pseudonymization models at startup and refuses to start without them: the
 image holds them; elsewhere, run `chat pseudonymization fetch` before the

@@ -225,6 +225,9 @@ templ ChatComposer(c Composer) {
 						case len(c.Models) > 1:
 							@modelChoice(c, labels)
 					}
+					if len(c.Collections) > 0 {
+						@collectionChoice(c)
+					}
 					if notices := c.pseudonymizations(ctx, labels); len(notices) > 0 {
 						// The status of the selected model shows, next to the
 						// model it qualifies; chat.js follows the model select.
@@ -246,6 +249,9 @@ templ ChatComposer(c Composer) {
 					}
 				</div>
 			</div>
+			if c.CollectionsFailed {
+				<p id="composer-collections" class="m-0 text-center text-[12px] text-pretty text-muted-foreground">{ t(ctx, "composer.collections_unavailable") }</p>
+			}
 			<p id="composer-help" class="m-0 text-center text-[12px] text-pretty text-muted-foreground">
 				if c.Help != "" {
 					{ c.Help }
@@ -285,6 +291,24 @@ templ modelChoice(c Composer, labels map[string]string) {
 		@icon.ChevronsUpDown(icon.Props{Size: 14, Class: "flex-none text-muted-foreground", Attributes: templ.Attributes{"aria-hidden": "true"}})
 	</button>
 	@modelDialog(c, labels)
+}
+
+// collectionChoice is the RAG collection of a new conversation, none first:
+// a native select, fixed with the model by the first message.
+templ collectionChoice(c Composer) {
+	<span class="inline-flex min-w-0">
+		<label for="composer-collection" class="sr-text">{ t(ctx, "composer.collection") }</label>
+		@nativeselect.NativeSelect(nativeselect.Props{ID: "composer-collection", Name: "collection", Disabled: c.Disabled, Class: "h-10 min-w-0 max-w-[220px] rounded-full"}) {
+			@nativeselect.Option(nativeselect.OptionProps{Value: "", Selected: c.Collection == ""}) {
+				{ t(ctx, "composer.collection_none") }
+			}
+			for _, collection := range c.Collections {
+				@nativeselect.Option(nativeselect.OptionProps{Value: collection.ID, Selected: collection.ID == c.Collection}) {
+					{ collection.Name }
+				}
+			}
+		}
+	</span>
 }
 
 // ModelDialogID names the dialog that chooses the model of a new

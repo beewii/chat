@@ -65,17 +65,20 @@ templ chatMain(state chatState) {
 				}
 			</div>
 			@appcomponents.ChatComposer(appcomponents.Composer{
-				Action:      chatPath(state.Organization.Slug),
-				Draft:       state.Draft,
-				FieldError:  state.FieldError,
-				ModelLabel:  appcomponents.ModelLabel(state.Choice.Selected, state.Choice.Models),
-				Models:      appcomponents.OfferedModels(state.Choice.Models, state.Choice.Selected),
-				Selected:    state.Choice.Selected,
-				Profiles:    state.Choice.Profiles,
-				Disabled:    state.Problem != chatProblemNone,
-				Help:        chatComposerHelp(ctx, state.Problem != chatProblemNone, false, false),
-				AttachLimit: state.AttachLimit,
-				Reattach:    state.Reattach,
+				Action:            chatPath(state.Organization.Slug),
+				Draft:             state.Draft,
+				FieldError:        state.FieldError,
+				ModelLabel:        appcomponents.ModelLabel(state.Choice.Selected, state.Choice.Models),
+				Models:            appcomponents.OfferedModels(state.Choice.Models, state.Choice.Selected),
+				Selected:          state.Choice.Selected,
+				Profiles:          state.Choice.Profiles,
+				Collections:       state.Collections,
+				Collection:        state.Collection,
+				CollectionsFailed: state.CollectionsFailed,
+				Disabled:          state.Problem != chatProblemNone,
+				Help:              chatComposerHelp(ctx, state.Problem != chatProblemNone, false, false),
+				AttachLimit:       state.AttachLimit,
+				Reattach:          state.Reattach,
 			})
 			<div class="flex-[1.4] max-md:hidden"></div>
 		</div>
@@ -162,6 +165,12 @@ templ conversationHeading(state conversationState, label string) {
 			if label != "" {
 				@badge.Badge(badge.Props{Variant: badge.VariantSecondary, Class: "max-w-[40%] flex-none rounded-full text-[12px] font-medium text-muted-foreground max-md:max-w-full"}) {
 					<span class="truncate">{ label }</span>
+				}
+			}
+			// The collection is fixed with the model by the first message.
+			if collection := state.Conversation.Collection; collection != nil {
+				@badge.Badge(badge.Props{Variant: badge.VariantSecondary, Class: "max-w-[40%] flex-none rounded-full text-[12px] font-medium text-muted-foreground max-md:max-w-full"}) {
+					<span class="truncate" title={ t(ctx, "conversation.collection", collection.Name) } data-conversation-collection>{ t(ctx, "conversation.collection", collection.Name) }</span>
 				}
 			}
 		</div>

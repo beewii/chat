@@ -111,7 +111,7 @@ func TestDelegatedModeReachesTheBoundEndpointWithTheMemberToken(t *testing.T) {
 	if catalog.access != want {
 		t.Fatalf("model list access = %+v, want %+v", catalog.access, want)
 	}
-	conversation, reply, err := service.StartConversation(context.Background(), owner, "member-token", "acme/small", "Bonjour", nil)
+	conversation, reply, err := service.StartConversation(context.Background(), owner, "member-token", "acme/small", "", "Bonjour", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,7 +154,7 @@ func TestDelegatedModeFailures(t *testing.T) {
 			if tt.want != nil && !domain.IsGatewayFailure(err) {
 				t.Fatalf("%v is not explained as a gateway failure", err)
 			}
-			if _, _, err := service.StartConversation(context.Background(), owner, tt.token, "acme/small", "Bonjour", nil); err == nil || (tt.want != nil && !errors.Is(err, tt.want)) {
+			if _, _, err := service.StartConversation(context.Background(), owner, tt.token, "acme/small", "", "Bonjour", nil); err == nil || (tt.want != nil && !errors.Is(err, tt.want)) {
 				t.Fatalf("StartConversation() error = %v, want %v", err, tt.want)
 			}
 		})
@@ -199,7 +199,7 @@ func TestAReplyFailsWhenTheTenantGatewayIsGone(t *testing.T) {
 	gateways := &fakeGateways{gateway: activeGateway}
 	completer := &fakeCompleter{deltas: []string{"Bonjour"}}
 	service := delegatedService(t, gateways, &recordingCatalog{}, completer, nil, &bytes.Buffer{})
-	conversation, reply, err := service.StartConversation(context.Background(), owner, "member-token", "acme/small", "Bonjour", nil)
+	conversation, reply, err := service.StartConversation(context.Background(), owner, "member-token", "acme/small", "", "Bonjour", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

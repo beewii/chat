@@ -142,16 +142,20 @@ const (
 )
 
 type Conversation struct {
-	ID        string
-	Title     string
-	Model     string
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	ID    string
+	Title string
+	Model string
+	// Collection is the RAG collection the conversation is linked to, as RAG
+	// named it then; nil when it is not linked.
+	Collection *Collection
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
 }
 
 type NewConversation struct {
-	Title string
-	Model string
+	Title      string
+	Model      string
+	Collection *Collection
 }
 
 type Message struct {
@@ -187,8 +191,12 @@ type MemberMessage struct {
 // conversation's only one, so the conversation went with it. Documents names
 // the documents it carried, which are not kept and must be attached again.
 type Draft struct {
-	Content             string
-	Model               string
+	Content    string
+	Model      string
+	Collection *Collection
+	// ConversationDeleted tells that the withdrawn message was the
+	// conversation's only one: the conversation went with it, and a new one
+	// takes the draft with its Model and Collection.
 	ConversationDeleted bool
 	Documents           []string
 }

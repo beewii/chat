@@ -34,6 +34,22 @@
 // names; a model listed again under another name is an Alias, served but
 // offered only once.
 //
+// With Options.RAG and Options.RAGService, in delegated mode, a member may
+// link a new conversation to one RAG collection they can read
+// (domain.Collection), fixed with the model by the first message and kept
+// with the conversation as RAG named it then. Collections reads them through
+// the tenant's binding to RAGService, with the token Credentials derives for
+// that binding's audience, within collectionBudget: it offers none, without
+// an error, when RAG is not configured or the tenant has no active RAG
+// binding, and fails when RAG refuses the token or cannot answer
+// (domain.ErrRAGUnavailable), which only hides the choice. A start with a
+// collection reads them again and refuses one the member may not read now
+// with domain.ErrUnknownCollection, and any failure to read them with
+// domain.ErrRAGUnavailable; a start without one never calls RAG. Later
+// messages, replies and regenerations never change the link. The driven port
+// RAG also retrieves passages (domain.Passage), which live in memory only;
+// no generation uses them yet.
+//
 // With Options.Profiles, the model choice also carries the profile of each
 // listed model it can read for its owner (domain.ModelProfile): the plugin
 // steps the gateway runs on the model's requests, in order, each with its

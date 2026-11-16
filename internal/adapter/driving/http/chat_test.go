@@ -104,7 +104,7 @@ func (s *memoryChatStore) turn(stored *memoryConversation, message chatdomain.Me
 func (s *memoryChatStore) CreateConversation(_ context.Context, owner chatdomain.Owner, conversation chatdomain.NewConversation, first chatdomain.MemberMessage) (chatdomain.Conversation, chatdomain.Message, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	stored := &memoryConversation{conversation: chatdomain.Conversation{ID: fmt.Sprintf("00000000-0000-0000-0000-%012d", len(s.conversations)+1), Title: conversation.Title, Model: conversation.Model}, owner: owner, claimed: map[int64]string{}}
+	stored := &memoryConversation{conversation: chatdomain.Conversation{ID: fmt.Sprintf("00000000-0000-0000-0000-%012d", len(s.conversations)+1), Title: conversation.Title, Model: conversation.Model, Collection: conversation.Collection}, owner: owner, claimed: map[int64]string{}}
 	s.conversations = append([]*memoryConversation{stored}, s.conversations...)
 	reply := s.turn(stored, first)
 	return stored.conversation, reply, nil
@@ -164,7 +164,7 @@ func (s *memoryChatStore) WithdrawMessage(_ context.Context, owner chatdomain.Ow
 	if err != nil {
 		return chatdomain.Draft{}, err
 	}
-	draft := chatdomain.Draft{Content: stored.messages[i].Content, Model: stored.conversation.Model}
+	draft := chatdomain.Draft{Content: stored.messages[i].Content, Model: stored.conversation.Model, Collection: stored.conversation.Collection}
 	for _, document := range stored.messages[i].Documents {
 		draft.Documents = append(draft.Documents, document.Name)
 	}

@@ -19,6 +19,7 @@ import (
 	"github.com/beewii/chat/internal/adapter/driven/oidc"
 	"github.com/beewii/chat/internal/adapter/driven/persistence"
 	"github.com/beewii/chat/internal/adapter/driven/pseudonymizer"
+	"github.com/beewii/chat/internal/adapter/driven/rag"
 	"github.com/beewii/chat/internal/adapter/driven/xolo"
 	"github.com/beewii/chat/internal/adapter/driven/xoloprovisioning"
 	httpadapter "github.com/beewii/chat/internal/adapter/driving/http"
@@ -116,6 +117,9 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger, build Bu
 		chatOptions := chatservice.Options{DefaultModel: cfg.XoloDefaultModel, MaxMessageBytes: cfg.MaxMessageBytes, TextExtractor: documents.Extractor{}, MaxDocumentTextBytes: cfg.MaxDocumentTextBytes, Logger: logger}
 		if cfg.GatewayDelegated() {
 			chatOptions.Gateways, chatOptions.GatewayService, chatOptions.Credentials, chatOptions.Quotas = persistence.NewServiceBindingStore(publicPool), cfg.XoloService, oidc.AudienceCredentials{}, gateway
+			if cfg.RAGEnabled() {
+				chatOptions.RAG, chatOptions.RAGService = rag.New(newGatewayHTTPClient(cfg.XoloResponseHeaderTimeout), min(cfg.XoloResponseHeaderTimeout, maxModelListTimeout)), cfg.RAGService
+			}
 		}
 		if cfg.ModelProfilesEnabled() {
 			client, err := newXoloProvisioningHTTPClient(cfg.XoloProvisioningCertFile, cfg.XoloProvisioningKeyFile, cfg.XoloProvisioningCAFile)

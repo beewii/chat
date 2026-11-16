@@ -42,6 +42,11 @@ const (
 // The model list itself is bounded by the gateway adapter.
 const profileBudget = 3 * time.Second
 
+// collectionBudget bounds the reading of the RAG collections a member may
+// read, binding included: the new conversation page reads them before it
+// renders, and a start reads them again.
+const collectionBudget = 3 * time.Second
+
 // errReplyTooLarge stops a reply at the stored size limit: the gateway
 // answered, and the reply is kept as partial.
 var errReplyTooLarge = fmt.Errorf("reply exceeds %d bytes", domain.MaxReplyBytes)
@@ -63,6 +68,12 @@ type Options struct {
 	Gateways       driven.GatewayDirectory
 	GatewayService string
 	Credentials    driven.GatewayCredentials
+	// RAG, with RAGService, lets a member link a new conversation to a RAG
+	// collection they can read, reached through the tenant's binding to
+	// RAGService with the member's token, under the same Gateways and
+	// Credentials. It needs delegated mode; nil offers no collection.
+	RAG        driven.RAG
+	RAGService string
 	// Quotas reads the member's own budget. It needs delegated mode, where
 	// the gateway knows the member; nil reports no budget.
 	Quotas driven.QuotaReader
@@ -163,22 +174,22 @@ func (s *Service) releaseLocked(owner domain.Owner) {
 	}
 }
 
-// access returns how a member of tenantID reaches the gateway with their
-// session's gatewayToken. In delegated mode it fails with
-// domain.ErrGatewayNotConfigured when the tenant has no binding to
-// GatewayService, with domain.ErrServiceSuspended when that binding is
-// suspended, and with domain.ErrGatewayRejected when the session holds no
-// token for the binding's audience, which a new sign-in fixes.
-func (s *Service) access(ctx context.Context, tenantID, gatewayToken string) (domain.GatewayAccess, error) {
+// access returns how a member of tenantID reaches the service serviceID with
+// their session's gatewayToken. In delegated mode it fails with
+// domain.ErrGatewayNotConfigured when the tenant has no binding to the
+// service, with domain.ErrServiceSuspended when that binding is suspended,
+// and with domain.ErrGatewayRejected when the session holds no token for the
+// binding's audience, which a new sign-in fixes.
+func (s *Service) access(ctx context.Context, tenantID, serviceID, gatewayToken string) (domain.GatewayAccess, error) {
 	if s.options.Gateways == nil {
 		return domain.GatewayAccess{}, nil
 	}
-	gateway, err := s.options.Gateways.Binding(ctx, tenantID, s.options.GatewayService)
+	gateway, err := s.options.Gateways.Binding(ctx, tenantID, serviceID)
 	if err != nil {
-		return domain.GatewayAccess{}, fmt.Errorf("read %s binding: %w", s.options.GatewayService, err)
+		return domain.GatewayAccess{}, fmt.Errorf("read %s binding: %w", serviceID, err)
 	}
 	if !gateway.Active {
-		return domain.GatewayAccess{}, fmt.Errorf("%s binding: %w", s.options.GatewayService, domain.ErrServiceSuspended)
+		return domain.GatewayAccess{}, fmt.Errorf("%s binding: %w", serviceID, domain.ErrServiceSuspended)
 	}
 	if gatewayToken == "" {
 		return domain.GatewayAccess{}, fmt.Errorf("%w: session holds no gateway token", domain.ErrGatewayRejected)
@@ -188,6 +199,49 @@ func (s *Service) access(ctx context.Context, tenantID, gatewayToken string) (do
 		return domain.GatewayAccess{}, fmt.Errorf("gateway credential: %w", err)
 	}
 	return domain.GatewayAccess{BaseURL: gateway.Endpoint, Token: token}, nil
+}
+
+// Collections lists the RAG collections the owner may read in their
+// organization, reached with the member's gatewayToken within
+// collectionBudget. It offers none, without an error, when the chat offers no
+// collection or the tenant has no active RAG binding; it fails when RAG
+// refuses the member's token or cannot answer, so the page can explain why
+// none is offered.
+func (s *Service) Collections(ctx context.Context, owner domain.Owner, gatewayToken string) ([]domain.Collection, error) {
+	if s.options.RAG == nil || s.options.Gateways == nil {
+		return nil, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, collectionBudget)
+	defer cancel()
+	access, err := s.access(ctx, owner.TenantID, s.options.RAGService, gatewayToken)
+	if errors.Is(err, domain.ErrGatewayNotConfigured) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	collections, err := s.options.RAG.ListCollections(ctx, access, owner.OrganizationID)
+	if err != nil {
+		return nil, err
+	}
+	return collections, nil
+}
+
+// collection is the collection collectionID among those the owner may read
+// now, as RAG names it; domain.ErrUnknownCollection when it is not one of
+// them. Any failure to read them is domain.ErrRAGUnavailable, a refused token
+// included, so a start explains it as RAG's trouble, not the gateway's.
+func (s *Service) collection(ctx context.Context, owner domain.Owner, gatewayToken, collectionID string) (*domain.Collection, error) {
+	collections, err := s.Collections(ctx, owner, gatewayToken)
+	if err != nil {
+		return nil, fmt.Errorf("%w: list rag collections: %w", domain.ErrRAGUnavailable, err)
+	}
+	for _, collection := range collections {
+		if collection.ID == collectionID {
+			return &collection, nil
+		}
+	}
+	return nil, domain.ErrUnknownCollection
 }
 
 // ModelChoice lists the models of the gateway of the owner's tenant, reached
@@ -254,7 +308,7 @@ func (s *Service) profiles(ctx context.Context, owner domain.Owner, models []dom
 }
 
 func (s *Service) listModels(ctx context.Context, tenantID, gatewayToken string) ([]domain.Model, error) {
-	access, err := s.access(ctx, tenantID, gatewayToken)
+	access, err := s.access(ctx, tenantID, s.options.GatewayService, gatewayToken)
 	if err != nil {
 		return nil, err
 	}
@@ -269,7 +323,7 @@ func (s *Service) Quota(ctx context.Context, owner domain.Owner, gatewayToken st
 	if s.options.Quotas == nil || s.options.Gateways == nil {
 		return domain.Quota{}, domain.ErrQuotaUnavailable
 	}
-	access, err := s.access(ctx, owner.TenantID, gatewayToken)
+	access, err := s.access(ctx, owner.TenantID, s.options.GatewayService, gatewayToken)
 	if err != nil {
 		return domain.Quota{}, err
 	}
@@ -347,9 +401,12 @@ func (s *Service) Conversation(ctx context.Context, owner domain.Owner, conversa
 
 // StartConversation stores the first message, with a model the gateway
 // offers, and a pending reply, which it returns while the reply generates
-// with the member's gatewayToken. A message whose preview replaces a value is
-// held for review instead, and returned with StatusReview.
-func (s *Service) StartConversation(ctx context.Context, owner domain.Owner, gatewayToken, model, content string, uploads []domain.Upload) (domain.Conversation, domain.Message, error) {
+// with the member's gatewayToken. A non-empty collectionID links the
+// conversation to that RAG collection, which the member must be able to read
+// now (domain.ErrUnknownCollection otherwise); an empty one never calls RAG.
+// A message whose preview replaces a value is held for review instead, and
+// returned with StatusReview.
+func (s *Service) StartConversation(ctx context.Context, owner domain.Owner, gatewayToken, model, collectionID, content string, uploads []domain.Upload) (domain.Conversation, domain.Message, error) {
 	content, err := domain.NormalizeMessage(content, s.options.MaxMessageBytes)
 	if err != nil {
 		return domain.Conversation{}, domain.Message{}, err
@@ -365,13 +422,22 @@ func (s *Service) StartConversation(ctx context.Context, owner domain.Owner, gat
 	if !offers(models, model) {
 		return domain.Conversation{}, domain.Message{}, domain.ErrUnknownModel
 	}
+	// The collection is read again rather than taken from the form, so a
+	// conversation links only a collection the member may read now, under
+	// the name RAG gives it.
+	var collection *domain.Collection
+	if collectionID != "" {
+		if collection, err = s.collection(ctx, owner, gatewayToken, collectionID); err != nil {
+			return domain.Conversation{}, domain.Message{}, err
+		}
+	}
 	// The preview takes the place of the reply, so a member previews no more
 	// messages at once than replies generate; a held message gives it back.
 	if err := s.reserve(owner); err != nil {
 		return domain.Conversation{}, domain.Message{}, err
 	}
 	message := s.prepare(ctx, owner, model, nil, content, documents)
-	conversation, stored, err := s.store.CreateConversation(ctx, owner, domain.NewConversation{Title: domain.TitleFrom(content), Model: model}, message)
+	conversation, stored, err := s.store.CreateConversation(ctx, owner, domain.NewConversation{Title: domain.TitleFrom(content), Model: model, Collection: collection}, message)
 	if err != nil || message.Held {
 		s.release(owner)
 	}
