@@ -24,7 +24,7 @@ func TestRenderMarkdownFormatsCommonBlocks(t *testing.T) {
 	for _, want := range []string{
 		"<h1>Title</h1>", "<strong>bold</strong>", "<em>italic</em>", "<del>gone</del>", "text<br/>",
 		"<ul>", "<li>one</li>", `<ol start="3">`, "<blockquote>",
-		`<figure class="m-0 overflow-hidden rounded-xl border border-border bg-code" data-code-block="">`,
+		`<figure class="overflow-hidden rounded-xl border border-border bg-code" data-code-block="">`,
 		`<span class="flex-1 font-mono">go</span>`, `aria-label="Copier le code go" data-copy-code="" hidden=""`,
 		`<pre tabindex="0" aria-label="Code go"><code class="language-go">fmt.Println(&#34;&lt;hi&gt;&#34;)`,
 		`<div role="region" aria-label="Tableau, défilable horizontalement" tabindex="0" class="overflow-x-auto rounded-xl border border-border" data-table-block=""><table>`,
