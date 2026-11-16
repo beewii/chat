@@ -360,3 +360,13 @@ func TestARetrievalFailureIsExplainedWithoutReachingTheGateway(t *testing.T) {
 		})
 	}
 }
+
+func TestTheExportReadsSourceNamesLiterally(t *testing.T) {
+	f := newRAGFixture(t, nil, ragToken, http.StatusOK, ragCollections)
+	f.rag.failRetrievals(http.StatusOK, `{"passages": [{"text": "Texte", "score": 0.1, "document": {"id": "d", "name": "![x](https://tracker.example/p)\n# Titre <b>&amp;", "path": "a_b/*c*.md"}, "source": {"id": "s", "name": "[S3]"}, "collection": {"id": "c", "name": "Politiques"}}]}`)
+	f.xolo.update(func(x *fakeXolo) { x.reply = "Voir [1]." })
+	path := f.startLinked(t, "Comment réserver un voyage ?")
+	export := pageRequest(t, f.handler, path+"/export", false).Body.String()
+	assertContains(t, export, "\n- [1] \\!\\[x\\]\\(https://tracker.example/p\\) \\# Titre \\<b\\>\\&amp; (a\\_b/\\*c\\*.md) - \\[S3\\], Politiques\n")
+	refuteContains(t, export, "\n# Titre", "](https://tracker")
+}

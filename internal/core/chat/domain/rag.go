@@ -32,10 +32,11 @@ type Collection struct {
 }
 
 // IsValidCollection reports whether c fits what the chat stores: a non-empty
-// identifier and name of valid UTF-8 within their bounds.
+// identifier and name of valid UTF-8 without NUL, which the store cannot
+// keep, within their bounds.
 func IsValidCollection(c Collection) bool {
-	return c.ID != "" && len(c.ID) <= MaxCollectionIDBytes && utf8.ValidString(c.ID) &&
-		c.Name != "" && len(c.Name) <= MaxCollectionNameBytes && utf8.ValidString(c.Name)
+	return c.ID != "" && len(c.ID) <= MaxCollectionIDBytes && utf8.ValidString(c.ID) && !strings.Contains(c.ID, "\x00") &&
+		c.Name != "" && len(c.Name) <= MaxCollectionNameBytes && utf8.ValidString(c.Name) && !strings.Contains(c.Name, "\x00")
 }
 
 // Passage is a piece of a document RAG returns for a retrieval query. It
@@ -134,14 +135,25 @@ func sourcesBlock(passages []Passage) string {
 	b.WriteString("<sources>")
 	for i, passage := range passages {
 		b.WriteString("\n<source index=\"" + strconv.Itoa(i+1) + "\">\n")
-		b.WriteString(passage.Document.Name)
+		b.WriteString(sourceText(passage.Document.Name))
 		if passage.Document.Path != "" && passage.Document.Path != passage.Document.Name {
-			b.WriteString(" (" + passage.Document.Path + ")")
+			b.WriteString(" (" + sourceText(passage.Document.Path) + ")")
 		}
-		b.WriteString("\n" + passage.Text + "\n</source>")
+		b.WriteString("\n" + sourceText(passage.Text) + "\n</source>")
 	}
 	b.WriteString("\n</sources>")
 	return b.String()
+}
+
+// sourceTag matches a tag of the sources block, so a document cannot close
+// its source early or open another.
+var sourceTag = regexp.MustCompile(`(?i)</?\s*sources?\b`)
+
+// sourceText is indexed text as the sources block carries it: without NUL,
+// and with any tag of the block broken.
+func sourceText(text string) string {
+	text = strings.ReplaceAll(text, "\x00", "")
+	return sourceTag.ReplaceAllStringFunc(text, func(tag string) string { return "&lt;" + tag[1:] })
 }
 
 var citationMarker = regexp.MustCompile(`\[(\d{1,3})\]`)
@@ -172,9 +184,10 @@ func Citations(content string, passages []Passage) []Citation {
 	return citations
 }
 
-// cut keeps at most maxBytes bytes of valid UTF-8 of s.
+// cut keeps at most maxBytes bytes of valid UTF-8 of s, without NUL, which
+// the store cannot keep.
 func cut(s string, maxBytes int) string {
-	s = strings.ToValidUTF8(s, "")
+	s = strings.ReplaceAll(strings.ToValidUTF8(s, ""), "\x00", "")
 	if len(s) <= maxBytes {
 		return s
 	}
