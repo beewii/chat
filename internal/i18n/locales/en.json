@@ -327,6 +327,7 @@
   "composer.collections_unavailable": "Your collections cannot be read right now. You can still write without one.",
   "composer.collections_unavailable_kept": "Your collections cannot be read right now: only the collection of the conversation is offered.",
   "composer.switch_notice": "Another model receives the whole conversation, documents included, under its own pseudonymization rules.",
+  "composer.switch_notice_ahead": "If you choose another model, it receives the whole conversation, documents included, under its own pseudonymization rules.",
 
   "conversation.rename": "Rename",
   "conversation.export": "Export as Markdown",

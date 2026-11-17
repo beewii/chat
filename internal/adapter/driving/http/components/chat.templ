@@ -312,17 +312,17 @@ templ ChatComposer(c Composer) {
 					}
 				</p>
 			}
-			if c.Current != "" && len(c.Models) > 0 {
+			if c.Current != "" && (len(c.Models) > 1 || c.Selected != c.Current) {
 				// Shown while the selected model is not the conversation's;
 				// chat.js follows the model select. Without JavaScript the
-				// select changes unseen, so the notice always shows.
+				// select changes unseen, so a notice says it ahead.
 				<p id="composer-switch" role="status" data-switch-from={ c.Current } hidden?={ c.Selected == c.Current } class={ switchNoticeClass }>
-					@switchNotice()
+					@switchNotice("composer.switch_notice")
 				</p>
 				if c.Selected == c.Current {
 					<noscript>
 						<p class={ switchNoticeClass }>
-							@switchNotice()
+							@switchNotice("composer.switch_notice_ahead")
 						</p>
 					</noscript>
 				}
@@ -340,10 +340,11 @@ templ ChatComposer(c Composer) {
 
 const switchNoticeClass = "m-0 flex items-start justify-center gap-1.5 text-center text-[12px] text-pretty text-muted-foreground"
 
-// switchNotice tells that another model receives the whole conversation.
-templ switchNotice() {
+// switchNotice tells, with the message key, that another model receives
+// the whole conversation.
+templ switchNotice(key string) {
 	@icon.Info(icon.Props{Size: 14, Class: "mt-px flex-none", Attributes: templ.Attributes{"aria-hidden": "true"}})
-	{ t(ctx, "composer.switch_notice") }
+	{ t(ctx, key) }
 }
 
 // modelChoice is the model of the message: a native select, which

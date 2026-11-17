@@ -538,9 +538,9 @@ func TestConversationGetsItsReplyAndKeepsItsHistory(t *testing.T) {
 			// one tells that it receives the whole conversation.
 			`id="composer-model" name="model"`, `value="acme/small" selected>Small</option>`, `value="acme/large">Large</option>`,
 			`id="composer-switch" role="status" data-switch-from="acme/small" hidden`, "Un autre modèle reçoit toute la conversation, documents compris, avec ses propres règles de pseudonymisation.",
-			// Without JavaScript the select changes unseen: the notice
-			// always shows.
-			`<noscript><p class="m-0 flex items-start`,
+			// Without JavaScript the select changes unseen: a notice says
+			// it ahead.
+			`<noscript><p class="m-0 flex items-start`, "Si vous choisissez un autre modèle, il reçoit toute la conversation",
 		)
 		refuteContains(t, body, "<b>le</b>", "Relancer la réponse")
 	}
@@ -704,7 +704,8 @@ func TestAConversationWhoseModelIsGoneGoesOnWithAnother(t *testing.T) {
 	if last := f.xolo.lastRequest(); !strings.Contains(last, `"model":"acme/large"`) || !strings.Contains(last, `"content":"Bonjour"`) {
 		t.Fatalf("request = %s, want the whole conversation for acme/large", last)
 	}
-	refuteContains(t, pageRequest(t, f.handler, path, false).Body.String(), "n&#39;est plus disponible")
+	// With its one model, no switch is possible: no notice says one.
+	refuteContains(t, pageRequest(t, f.handler, path, false).Body.String(), "n&#39;est plus disponible", `id="composer-switch"`, "Si vous choisissez un autre modèle")
 }
 
 func TestPendingReplyCanBeResumed(t *testing.T) {

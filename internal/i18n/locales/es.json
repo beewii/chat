@@ -327,6 +327,7 @@
   "composer.collections_unavailable": "Sus colecciones no se pueden leer en este momento. Puede escribir sin colección.",
   "composer.collections_unavailable_kept": "Sus colecciones no se pueden leer en este momento: solo se ofrece la colección de la conversación.",
   "composer.switch_notice": "Otro modelo recibe toda la conversación, documentos incluidos, con sus propias reglas de seudonimización.",
+  "composer.switch_notice_ahead": "Si elige otro modelo, recibe toda la conversación, documentos incluidos, con sus propias reglas de seudonimización.",
 
   "conversation.rename": "Cambiar nombre",
   "conversation.export": "Exportar en Markdown",

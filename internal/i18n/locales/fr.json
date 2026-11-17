@@ -327,6 +327,7 @@
   "composer.collections_unavailable": "Vos collections ne peuvent pas être lues pour le moment. Vous pouvez écrire sans collection.",
   "composer.collections_unavailable_kept": "Vos collections ne peuvent pas être lues pour le moment : seule celle de la conversation reste proposée.",
   "composer.switch_notice": "Un autre modèle reçoit toute la conversation, documents compris, avec ses propres règles de pseudonymisation.",
+  "composer.switch_notice_ahead": "Si vous choisissez un autre modèle, il reçoit toute la conversation, documents compris, avec ses propres règles de pseudonymisation.",
 
   "conversation.rename": "Renommer",
   "conversation.export": "Exporter en Markdown",
