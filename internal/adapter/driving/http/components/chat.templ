@@ -14,6 +14,7 @@ import (
 	"github.com/beewii/chat/internal/adapter/driving/http/ui/message"
 	"github.com/beewii/chat/internal/adapter/driving/http/ui/messagescroller"
 	"github.com/beewii/chat/internal/adapter/driving/http/ui/nativeselect"
+	selectui "github.com/beewii/chat/internal/adapter/driving/http/ui/select"
 	"github.com/beewii/chat/internal/adapter/driving/http/ui/textarea"
 	"github.com/beewii/chat/internal/adapter/driving/http/ui/toggle"
 	"github.com/beewii/chat/internal/adapter/driving/http/ui/tooltip"
@@ -21,9 +22,12 @@ import (
 	chatdomain "github.com/beewii/chat/internal/core/chat/domain"
 )
 
-// Thread is the transcript of a conversation, oldest message first. Only
-// the latest reply can be regenerated; a held message is reviewed in place.
-templ Thread(underHeader bool, messages []chatdomain.Message, model, modelLabel string, replyPath, messagePath func(int64) string) {
+// Thread is the transcript of a conversation, oldest message first, each
+// reply named after the model of the message it answers, which models name.
+// Only the latest reply can be regenerated; a held message is reviewed in
+// place.
+templ Thread(underHeader bool, messages []chatdomain.Message, models []chatdomain.Model, replyPath, messagePath func(int64) string) {
+	{{ views := MessageViews(messages, models, replyPath, messagePath) }}
 	// The conversation opens at its end and follows a streamed reply while
 	// the member stays near it; scrolled up, the jump-to-end button brings it back.
 	// Without JavaScript the viewport is a plain scrolling region.
@@ -33,7 +37,7 @@ templ Thread(underHeader bool, messages []chatdomain.Message, model, modelLabel 
 				@messagescroller.Content(messagescroller.ContentProps{Class: "mx-auto w-full max-w-[768px] gap-6 px-[clamp(16px,3vw,24px)] pt-7 pb-10 in-data-under-header:pt-[80px]", Attributes: templ.Attributes{"aria-label": t(ctx, "chat.thread_label"), "data-thread": true}}) {
 					for i, m := range messages {
 						@messagescroller.Item(messagescroller.ItemProps{MessageID: messageID(m), ScrollAnchor: m.Role == chatdomain.RoleUser}) {
-							@ChatMessage(m, MessageView{Model: model, ModelLabel: modelLabel, ReplyPath: replyPath(m.ID), MessagePath: messagePath(m.ID), Latest: i == len(messages)-1})
+							@ChatMessage(m, views[i])
 						}
 					}
 				}
@@ -266,9 +270,14 @@ templ ChatComposer(c Composer) {
 						case len(c.Models) == 1:
 							// One model: a static label, no false choice.
 							<input type="hidden" name="model" value={ c.Models[0].ID }/>
-							<span class="inline-flex h-8 items-center rounded-full bg-secondary px-3 text-[13px] font-medium">{ labels[c.Models[0].ID] }</span>
+							<span class={ composerPill + " pr-3.5" }>
+								@icon.Cpu(icon.Props{Size: 16, Class: "flex-none text-brand", Attributes: templ.Attributes{"aria-hidden": "true"}})
+								<span class="truncate">{ labels[c.Models[0].ID] }</span>
+							</span>
 						case len(c.Models) > 1:
 							@modelChoice(c, labels)
+						case c.Model != "":
+							<input type="hidden" name="model" value={ c.Model }/>
 					}
 					if len(c.Collections) > 0 {
 						@collectionChoice(c)
@@ -295,7 +304,28 @@ templ ChatComposer(c Composer) {
 				</div>
 			</div>
 			if c.CollectionsFailed {
-				<p id="composer-collections" class="m-0 text-center text-[12px] text-pretty text-muted-foreground">{ t(ctx, "composer.collections_unavailable") }</p>
+				<p id="composer-collections" class="m-0 text-center text-[12px] text-pretty text-muted-foreground">
+					if len(c.Collections) > 0 {
+						{ t(ctx, "composer.collections_unavailable_kept") }
+					} else {
+						{ t(ctx, "composer.collections_unavailable") }
+					}
+				</p>
+			}
+			if c.Current != "" && (len(c.Models) > 1 || c.Selected != c.Current) {
+				// Shown while the selected model is not the conversation's;
+				// chat.js follows the model select. Without JavaScript the
+				// select changes unseen, so a notice says it ahead.
+				<p id="composer-switch" role="status" data-switch-from={ c.Current } hidden?={ c.Selected == c.Current } class={ switchNoticeClass }>
+					@switchNotice("composer.switch_notice")
+				</p>
+				if c.Selected == c.Current {
+					<noscript>
+						<p class={ switchNoticeClass }>
+							@switchNotice("composer.switch_notice_ahead")
+						</p>
+					</noscript>
+				}
 			}
 			<p id="composer-help" class="m-0 text-center text-[12px] text-pretty text-muted-foreground">
 				if c.Help != "" {
@@ -308,14 +338,23 @@ templ ChatComposer(c Composer) {
 	</form>
 }
 
-// modelChoice is the model of a new conversation: a native select, which
+const switchNoticeClass = "m-0 flex items-start justify-center gap-1.5 text-center text-[12px] text-pretty text-muted-foreground"
+
+// switchNotice tells, with the message key, that another model receives
+// the whole conversation.
+templ switchNotice(key string) {
+	@icon.Info(icon.Props{Size: 14, Class: "mt-px flex-none", Attributes: templ.Attributes{"aria-hidden": "true"}})
+	{ t(ctx, key) }
+}
+
+// modelChoice is the model of the message: a native select, which
 // chat.js replaces with a 40 px pill, as tall as the attach button, that
 // opens the model dialog. Picking there sets the select, which the form
 // posts, so the status chips follow it.
 templ modelChoice(c Composer, labels map[string]string) {
 	<span class="inline-flex min-w-0" data-model-select>
 		<label for="composer-model" class="sr-text">{ t(ctx, "composer.model") }</label>
-		@nativeselect.NativeSelect(nativeselect.Props{ID: "composer-model", Name: "model", Disabled: c.Disabled, Class: "h-10 min-w-0 max-w-[260px] rounded-full"}) {
+		@nativeselect.NativeSelect(nativeselect.Props{ID: "composer-model", Name: "model", Disabled: c.Disabled, Class: composerSelect}) {
 			for _, model := range c.Models {
 				@nativeselect.Option(nativeselect.OptionProps{Value: model.ID, Selected: model.ID == c.Selected}) {
 					{ labels[model.ID] }
@@ -329,7 +368,7 @@ templ modelChoice(c Composer, labels map[string]string) {
 		disabled?={ c.Disabled }
 		aria-label={ t(ctx, "composer.model_trigger", labels[c.Selected]) }
 		data-model-trigger
-		class={ "inline-flex h-10 max-w-[260px] min-w-0 flex-none cursor-pointer items-center gap-2 rounded-full bg-secondary pr-3 pl-3.5 text-[13px] font-medium text-foreground hover:bg-secondary-hover aria-expanded:bg-secondary-hover disabled:pointer-events-none disabled:opacity-(--opacity-disabled) " + focusOutline }
+		class={ composerPillTrigger }
 	>
 		@icon.Cpu(icon.Props{Size: 16, Class: "flex-none text-brand", Attributes: templ.Attributes{"aria-hidden": "true"}})
 		<span class="truncate" data-model-trigger-label>{ labels[c.Selected] }</span>
@@ -338,26 +377,45 @@ templ modelChoice(c Composer, labels map[string]string) {
 	@modelDialog(c, labels)
 }
 
-// collectionChoice is the RAG collection of a new conversation, none first:
-// a native select, fixed with the model by the first message.
+// collectionChoice is the RAG collection of the message, none first: a
+// native select, the field the form posts, which chat.js replaces with a
+// pill opening a listbox of the collections, as tall as the model's.
+// Picking there sets the select.
 templ collectionChoice(c Composer) {
-	<span class="inline-flex min-w-0">
+	{{ items := c.collectionItems(ctx) }}
+	<span class="inline-flex min-w-0" data-collection-select>
 		<label for="composer-collection" class="sr-text">{ t(ctx, "composer.collection") }</label>
-		@nativeselect.NativeSelect(nativeselect.Props{ID: "composer-collection", Name: "collection", Disabled: c.Disabled, Class: "h-10 min-w-0 max-w-[220px] rounded-full"}) {
-			@nativeselect.Option(nativeselect.OptionProps{Value: "", Selected: c.Collection == ""}) {
-				{ t(ctx, "composer.collection_none") }
-			}
-			for _, collection := range c.Collections {
-				@nativeselect.Option(nativeselect.OptionProps{Value: collection.ID, Selected: collection.ID == c.Collection}) {
-					{ collection.Name }
+		@nativeselect.NativeSelect(nativeselect.Props{ID: "composer-collection", Name: "collection", Disabled: c.Disabled, Class: composerSelect}) {
+			for _, item := range items {
+				@nativeselect.Option(nativeselect.OptionProps{Value: item.Value, Selected: item.Value == c.Collection}) {
+					{ item.Label.(string) }
 				}
 			}
 		}
 	</span>
+	@selectui.Select(selectui.Props{ID: "composer-collection-menu", Items: items, DefaultValue: c.Collection, Disabled: c.Disabled}) {
+		@selectui.Trigger(selectui.TriggerProps{Class: composerPillTrigger + " data-[size=default]:h-10 py-0 [&>svg:last-child]:hidden", Attributes: templ.Attributes{"hidden": true, "aria-label": t(ctx, "composer.collection"), "data-collection-trigger": true}}) {
+			@icon.Library(icon.Props{Size: 16, Class: "flex-none text-brand", Attributes: templ.Attributes{"aria-hidden": "true"}})
+			@selectui.Value(selectui.ValueProps{Class: "min-w-0 truncate"})
+			// The chevrons of the model pill, in place of the primitive's.
+			@icon.ChevronsUpDown(icon.Props{Size: 14, Class: "flex-none text-muted-foreground", Attributes: templ.Attributes{"aria-hidden": "true"}})
+		}
+		@selectui.Content(selectui.ContentProps{AlignItemWithTrigger: new(bool), Align: selectui.AlignStart, Class: menuContent + " w-auto max-w-[min(360px,calc(100vw-16px))] min-w-(--anchor-width)"}) {
+			for _, item := range items {
+				@selectui.Item(selectui.ItemProps{Value: item.Value, Class: menuItem + " pr-9"}) {
+					if item.Value == "" {
+						@icon.CircleSlash(icon.Props{Size: 16, Class: "flex-none text-muted-foreground", Attributes: templ.Attributes{"aria-hidden": "true"}})
+					} else {
+						@icon.Library(icon.Props{Size: 16, Class: "flex-none text-muted-foreground", Attributes: templ.Attributes{"aria-hidden": "true"}})
+					}
+					<span class="truncate">{ item.Label.(string) }</span>
+				}
+			}
+		}
+	}
 }
 
-// ModelDialogID names the dialog that chooses the model of a new
-// conversation.
+// ModelDialogID names the dialog that chooses the model of the message.
 const ModelDialogID = "model-dialog"
 
 // modelDialog chooses among many models: a search over names, identifiers
@@ -433,7 +491,7 @@ templ modelDialog(c Composer, labels map[string]string) {
 			}
 			<div class="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-border px-5 py-2.5 text-[12px] text-muted-foreground">
 				<span class="max-md:hidden">{ t(ctx, "composer.dialog_keys") }</span>
-				<span class="text-pretty">{ t(ctx, "composer.model_fixed") }</span>
+				<span class="text-pretty">{ t(ctx, "composer.model_per_message") }</span>
 			</div>
 			// Last in the tab order, so the dialog opens on the search; it
 			// shows at the top right.

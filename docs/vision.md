@@ -16,11 +16,11 @@ get there is in [Roadmap](roadmap.md).
 ## On the data path, with Xolo and RAG
 
 Prompts, replies and document text go from the member's browser to the chat,
-from the chat to Xolo, and back. When the member links a conversation to a RAG
-collection, each generation starts with one more step: the chat sends the last
-user message, as typed, to RAG as the retrieval query, with the member's own
-token, and adds the passages RAG returns to the request it sends to Xolo, for
-that request only. The chat keeps the references of the passages a reply
+from the chat to Xolo, and back. When the member addresses a message to a RAG
+collection, each generation of its reply starts with one more step: the chat
+sends that message, as typed, to RAG as the retrieval query, with the
+member's own token, and adds the passages RAG returns to the request it sends
+to Xolo, for that request only. The chat keeps the references of the passages a reply
 cites, never their text. Nothing else is on that path: RAG never receives the
 history, the replies or the documents, and passages reach the model only
 through Xolo. The chat calls Xolo's OpenAI-compatible API and RAG directly and
@@ -41,13 +41,15 @@ and reaches one Xolo with a static token.
 ## What the chat does
 
 - Conversations: a member picks a model the gateway lists, with its
-  capabilities, context and price, and converses. Replies stream in, can be
-  stopped and regenerated, and render as sanitized Markdown.
+  capabilities, context and price, and converses, and may pick another before
+  any message; the chat says that the model picked receives the whole
+  conversation. Replies stream in, can be stopped and regenerated, and render
+  as sanitized Markdown, each named after its model.
 - History: conversations are grouped by recency, searched by title, renamed,
   deleted with a short undo, and exported as Markdown.
-- Collections: a member may link a new conversation to one RAG collection
-  they can read. Each reply is then written from the passages RAG returns,
-  cites them as `[n]`, and lists the cited sources under it.
+- Collections: a member may address each message to one RAG collection they
+  can read. Its reply is then written from the passages RAG returns, cites
+  them as `[n]`, and lists the cited sources under it.
 - Documents: a message carries up to five TXT, MD, CSV, DOCX, ODT or PDF
   files. Their text is extracted and kept, bounded; the files themselves are
   never stored.
@@ -74,8 +76,10 @@ and reaches one Xolo with a static token.
 - The chat sends texts as typed and read. Xolo pseudonymizes them; the chat
   only previews that pseudonymization and never sends pseudonymized text.
   The retrieval query reaches RAG as typed; passages reach the model through
-  Xolo, which pseudonymizes them with the rest of the request.
-- RAG receives only the retrieval query of a conversation linked to a
+  Xolo, which pseudonymizes them with the rest of the request. Xolo applies
+  the rules of the model a request goes to, so a member who picks another
+  model is told that the whole conversation goes to it.
+- RAG receives only the retrieval query of a message addressed to a
   collection. Passages serve one request to Xolo and are never stored, logged
   or exported; the chat keeps only the references of the passages a reply
   cites.

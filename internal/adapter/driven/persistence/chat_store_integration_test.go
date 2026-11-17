@@ -74,7 +74,7 @@ func TestChatStoreRepliesArePrivateClaimedOnceAndOrdered(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	next, err := store.SubmitMessage(ctx, alice, first.ID, chat.MemberMessage{Content: "Again"})
+	next, err := store.SubmitMessage(ctx, alice, first.ID, chat.MemberMessage{Content: "Again", Model: "acme/a"})
 	if err != nil || next.Status != chat.StatusPending {
 		t.Fatalf("SubmitMessage() = %+v, %v", next, err)
 	}
@@ -294,7 +294,7 @@ func TestChatStoreRegeneratesOnlyTheLatestFinishedReply(t *testing.T) {
 	if _, err := store.FinishReply(ctx, alice, conversation.ID, regenerated.ID, "", chat.Reply{Status: chat.StatusComplete, Content: "Done"}); err != nil {
 		t.Fatal(err)
 	}
-	second, err := store.SubmitMessage(ctx, alice, conversation.ID, chat.MemberMessage{Content: "Again"})
+	second, err := store.SubmitMessage(ctx, alice, conversation.ID, chat.MemberMessage{Content: "Again", Model: "acme/a"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -434,7 +434,7 @@ func TestChatStoreKeepsDocumentsWithTheirMessage(t *testing.T) {
 	if _, err := store.FinishReply(ctx, alice, conversation.ID, reply.ID, token, chat.Reply{Status: chat.StatusComplete, Content: "Lu"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.SubmitMessage(ctx, alice, conversation.ID, chat.MemberMessage{Content: "Sans document"}); err != nil {
+	if _, err := store.SubmitMessage(ctx, alice, conversation.ID, chat.MemberMessage{Content: "Sans document", Model: "acme/a"}); err != nil {
 		t.Fatal(err)
 	}
 	_, messages, err := store.Conversation(ctx, alice, conversation.ID)
@@ -555,6 +555,7 @@ func TestChatStoreHoldsAMessageForReview(t *testing.T) {
 	if _, err := store.FinishReply(ctx, alice, conversation.ID, reply.ID, token, chat.Reply{Status: chat.StatusComplete, Content: "Lu"}); err != nil {
 		t.Fatal(err)
 	}
+	held.Model = "acme/a"
 	later, err := store.SubmitMessage(ctx, alice, conversation.ID, held)
 	if err != nil || later.Status != chat.StatusReview {
 		t.Fatalf("SubmitMessage(held) = %+v, %v", later, err)
@@ -616,7 +617,8 @@ func TestChatStoreKeepsTheCollectionOfAConversation(t *testing.T) {
 		t.Fatalf("unlinked CreateConversation() = %+v, %v", unlinked, err)
 	}
 
-	// A reply and a further message leave the link as it was.
+	// A reply and a further message addressed to the same collection leave
+	// the link as it was.
 	_, _, token, err := store.ClaimReply(ctx, alice, linked.ID, reply.ID, time.Hour)
 	if err != nil {
 		t.Fatal(err)
@@ -624,7 +626,7 @@ func TestChatStoreKeepsTheCollectionOfAConversation(t *testing.T) {
 	if _, err := store.FinishReply(ctx, alice, linked.ID, reply.ID, token, chat.Reply{Status: chat.StatusComplete, Content: "Lu"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.SubmitMessage(ctx, alice, linked.ID, chat.MemberMessage{Content: "Encore"}); err != nil {
+	if _, err := store.SubmitMessage(ctx, alice, linked.ID, chat.MemberMessage{Content: "Encore", Model: "acme/a", Collection: policies}); err != nil {
 		t.Fatal(err)
 	}
 	if read, _, err := store.Conversation(ctx, alice, linked.ID); err != nil || !reflect.DeepEqual(read.Collection, policies) {
@@ -801,5 +803,203 @@ func TestChatStoreKeepsTheModelThatServedAReply(t *testing.T) {
 	})
 	if err == nil {
 		t.Error("a member message named a served model")
+	}
+}
+
+func TestChatStoreKeepsTheChoiceOfEachMessage(t *testing.T) {
+	f := newPlatformStoreFixture(t)
+	ctx := t.Context()
+	owner := journalPool(t, f, "chat")
+	app := journalPool(t, f, "chat_app")
+	store := NewChatStore(app)
+	tenant, err := f.store.CreateTenant(ctx, platform.Actor{PrincipalID: f.actor.ID, PlatformRole: "admin:platform"}, platform.CreateTenant{Slug: "chat-choice", Name: "Chat choice", Domain: "chat-choice.test", OwnerEmail: f.actor.Email})
+	if err != nil {
+		t.Fatal(err)
+	}
+	alice := chat.Owner{TenantID: tenant.ID}
+	if err := owner.QueryRow(ctx, `SELECT o.id, u.id FROM organizations o JOIN users u ON u.tenant_id = o.tenant_id WHERE o.tenant_id = $1`, tenant.ID).Scan(&alice.OrganizationID, &alice.UserID); err != nil {
+		t.Fatal(err)
+	}
+	policies := &chat.Collection{ID: "31111111-2222-4333-8444-555555555555", Name: "Politiques"}
+	finish := func(conversationID string, replyID int64) {
+		t.Helper()
+		_, _, token, err := store.ClaimReply(ctx, alice, conversationID, replyID, time.Hour)
+		if err == nil {
+			_, err = store.FinishReply(ctx, alice, conversationID, replyID, token, chat.Reply{Status: chat.StatusComplete, Content: "Lu"})
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// The first message takes the conversation's choice; a later one brings
+	// its own, which becomes the conversation's.
+	conversation, reply, err := store.CreateConversation(ctx, alice, chat.NewConversation{Title: "Choix", Model: "acme/a"}, chat.MemberMessage{Content: "Bonjour"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	finish(conversation.ID, reply.ID)
+	reply, err = store.SubmitMessage(ctx, alice, conversation.ID, chat.MemberMessage{Content: "Avec sources", Model: "acme/b", Collection: policies})
+	if err != nil {
+		t.Fatal(err)
+	}
+	finish(conversation.ID, reply.ID)
+	read, messages, err := store.Conversation(ctx, alice, conversation.ID)
+	if err != nil || read.Model != "acme/b" || !reflect.DeepEqual(read.Collection, policies) || len(messages) != 4 {
+		t.Fatalf("Conversation() = %+v, %d messages, %v", read, len(messages), err)
+	}
+	for i, want := range []struct {
+		model      string
+		collection *chat.Collection
+	}{{"acme/a", nil}, {"", nil}, {"acme/b", policies}, {"", nil}} {
+		if messages[i].Model != want.model || !reflect.DeepEqual(messages[i].Collection, want.collection) {
+			t.Errorf("message %d choice = %q %+v, want %q %+v", i, messages[i].Model, messages[i].Collection, want.model, want.collection)
+		}
+	}
+	if listed, err := store.ListConversations(ctx, alice, 10); err != nil || len(listed) != 1 || listed[0].Model != "acme/b" || !reflect.DeepEqual(listed[0].Collection, policies) {
+		t.Fatalf("ListConversations() = %+v, %v", listed, err)
+	}
+
+	// A held message switches the conversation until it is withdrawn.
+	held, err := store.SubmitMessage(ctx, alice, conversation.ID, chat.MemberMessage{Content: "Jean", Preview: "⟦PERSON_1_a⟧", Replacements: []chat.Replacement{{Kind: chat.ReplacementPerson, Original: "Jean", Replacement: "⟦PERSON_1_a⟧"}}, Held: true, Model: "acme/c"})
+	if err != nil || held.Model != "acme/c" || held.Collection != nil {
+		t.Fatalf("held SubmitMessage() = %+v, %v", held, err)
+	}
+	if read, _, err := store.Conversation(ctx, alice, conversation.ID); err != nil || read.Model != "acme/c" || read.Collection != nil {
+		t.Fatalf("Conversation() while held = %+v, %v", read, err)
+	}
+	draft, err := store.WithdrawMessage(ctx, alice, conversation.ID, held.ID)
+	if err != nil || draft.Model != "acme/c" || draft.Collection != nil || draft.ConversationDeleted {
+		t.Fatalf("WithdrawMessage() = %+v, %v", draft, err)
+	}
+	if read, _, err := store.Conversation(ctx, alice, conversation.ID); err != nil || read.Model != "acme/b" || !reflect.DeepEqual(read.Collection, policies) {
+		t.Fatalf("Conversation() after withdrawal = %+v, %v", read, err)
+	}
+
+	// Only a member message has a model and a collection, and a collection
+	// is whole.
+	for _, tt := range []struct {
+		name, statement string
+		id              int64
+	}{
+		{"member message without a model", `UPDATE chat_messages SET model = NULL WHERE id = $1`, messages[0].ID},
+		{"reply with a model", `UPDATE chat_messages SET model = 'acme/a' WHERE id = $1`, messages[1].ID},
+		{"half a collection", `UPDATE chat_messages SET collection_name = NULL WHERE id = $1`, messages[2].ID},
+		{"reply with a collection", `UPDATE chat_messages SET collection_id = 'c', collection_name = 'C' WHERE id = $1`, messages[1].ID},
+	} {
+		err := withTenant(ctx, app, tenant.ID, func(tx pgx.Tx) error {
+			_, err := tx.Exec(ctx, tt.statement, tt.id)
+			return err
+		})
+		if err == nil {
+			t.Errorf("%s was stored", tt.name)
+		}
+	}
+}
+
+func TestChatMessageChoiceMigrationBackfillsMemberMessages(t *testing.T) {
+	f := newPlatformStoreFixture(t)
+	ctx := t.Context()
+	owner := journalPool(t, f, "chat")
+	tenant, err := f.store.CreateTenant(ctx, platform.Actor{PrincipalID: f.actor.ID, PlatformRole: "admin:platform"}, platform.CreateTenant{Slug: "chat-backfill", Name: "Chat backfill", Domain: "chat-backfill.test", OwnerEmail: f.actor.Email})
+	if err != nil {
+		t.Fatal(err)
+	}
+	alice := chat.Owner{TenantID: tenant.ID}
+	if err := owner.QueryRow(ctx, `SELECT o.id, u.id FROM organizations o JOIN users u ON u.tenant_id = o.tenant_id WHERE o.tenant_id = $1`, tenant.ID).Scan(&alice.OrganizationID, &alice.UserID); err != nil {
+		t.Fatal(err)
+	}
+	engine, db, err := newMigrationEngine(ctx, f.databaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = engine.Close()
+		_ = db.Close()
+	})
+	if err := engine.Steps(-1); err != nil {
+		t.Fatalf("roll back 000028: %v", err)
+	}
+
+	// Before 000028, the first message fixed the choice of the conversation.
+	err = withTenant(ctx, owner, tenant.ID, func(tx pgx.Tx) error {
+		for _, conversation := range []struct{ model, collectionID, collectionName any }{{"acme/a", "c-1", "Politiques"}, {"acme/b", nil, nil}} {
+			var id string
+			if err := tx.QueryRow(ctx, `
+				INSERT INTO chat_conversations (tenant_id, organization_id, user_id, title, model, collection_id, collection_name)
+				VALUES ($1, $2, $3, 'Avant', $4, $5, $6) RETURNING id`,
+				alice.TenantID, alice.OrganizationID, alice.UserID, conversation.model, conversation.collectionID, conversation.collectionName).Scan(&id); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `
+				INSERT INTO chat_messages (tenant_id, conversation_id, role, status, content)
+				VALUES ($1, $2, 'user', 'complete', 'Bonjour'), ($1, $2, 'assistant', 'complete', 'Salut')`,
+				alice.TenantID, id); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := engine.Steps(1); err != nil {
+		t.Fatalf("apply 000028: %v", err)
+	}
+
+	type choice struct {
+		role                                string
+		model, collectionID, collectionName *string
+	}
+	readChoices := func() []choice {
+		t.Helper()
+		var choices []choice
+		err := withTenant(ctx, owner, tenant.ID, func(tx pgx.Tx) error {
+			rows, err := tx.Query(ctx, `SELECT role, model, collection_id, collection_name FROM chat_messages ORDER BY id`)
+			if err != nil {
+				return err
+			}
+			choices, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (choice, error) {
+				var c choice
+				err := row.Scan(&c.role, &c.model, &c.collectionID, &c.collectionName)
+				return c, err
+			})
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return choices
+	}
+	text := func(s string) *string { return &s }
+	want := []choice{
+		{"user", text("acme/a"), text("c-1"), text("Politiques")},
+		{"assistant", nil, nil, nil},
+		{"user", text("acme/b"), nil, nil},
+		{"assistant", nil, nil, nil},
+	}
+	if got := readChoices(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("backfilled choices = %+v, want %+v", got, want)
+	}
+	var forced int
+	if err := owner.QueryRow(ctx, `SELECT count(*) FROM pg_class WHERE relname IN ('chat_conversations', 'chat_messages') AND relforcerowsecurity`).Scan(&forced); err != nil || forced != 2 {
+		t.Fatalf("tables with forced row security = %d, %v, want 2", forced, err)
+	}
+
+	// Rolling back keeps the messages without their choice.
+	if err := engine.Steps(-1); err != nil {
+		t.Fatalf("roll back 000028: %v", err)
+	}
+	var columns, messages int
+	if err := owner.QueryRow(ctx, `SELECT count(*) FROM information_schema.columns WHERE table_name = 'chat_messages' AND column_name IN ('model', 'collection_id', 'collection_name')`).Scan(&columns); err != nil || columns != 0 {
+		t.Fatalf("choice columns after rollback = %d, %v", columns, err)
+	}
+	if err := withTenant(ctx, owner, tenant.ID, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT count(*) FROM chat_messages`).Scan(&messages)
+	}); err != nil || messages != 4 {
+		t.Fatalf("messages after rollback = %d, %v", messages, err)
+	}
+	if err := engine.Steps(1); err != nil {
+		t.Fatalf("apply 000028 again: %v", err)
 	}
 }

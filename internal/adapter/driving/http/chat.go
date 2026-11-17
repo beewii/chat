@@ -35,7 +35,7 @@ type chatService interface {
 	StartConversation(ctx context.Context, owner chatdomain.Owner, gatewayToken, model, collectionID, content string, uploads []chatdomain.Upload) (chatdomain.Conversation, chatdomain.Message, error)
 	ConfirmMessage(ctx context.Context, owner chatdomain.Owner, gatewayToken, conversationID string, messageID int64) (chatdomain.Message, error)
 	WithdrawMessage(ctx context.Context, owner chatdomain.Owner, conversationID string, messageID int64) (chatdomain.Draft, error)
-	SendMessage(ctx context.Context, owner chatdomain.Owner, gatewayToken, conversationID, content string, uploads []chatdomain.Upload) (chatdomain.Message, error)
+	SendMessage(ctx context.Context, owner chatdomain.Owner, gatewayToken, conversationID, model, collectionID, content string, uploads []chatdomain.Upload) (chatdomain.Message, error)
 	FollowReply(ctx context.Context, owner chatdomain.Owner, gatewayToken, conversationID string, replyID int64, onDelta func(string) error) (chatdomain.Message, error)
 	ResumeReply(ctx context.Context, owner chatdomain.Owner, gatewayToken, conversationID string, replyID int64) error
 	RegenerateReply(ctx context.Context, owner chatdomain.Owner, gatewayToken, conversationID string, replyID int64) (chatdomain.Message, error)
@@ -85,11 +85,15 @@ func (h *handler) registerChatRoutes(mux *http.ServeMux) {
 
 // composerState is the composer of a page: a draft kept after a refusal,
 // the reason it was refused and the documents to attach again, since files
-// are never kept.
+// are never kept. Model, when set, is the model the draft was addressed to,
+// with its Collection, empty for none, which the composer of a conversation
+// keeps.
 type composerState struct {
 	Draft      string
 	FieldError string
 	Reattach   []string
+	Model      string
+	Collection string
 }
 
 type chatState struct {
@@ -101,10 +105,10 @@ type chatState struct {
 	Choice       chatdomain.ModelChoice
 	Problem      chatProblem
 	// Collections are the RAG collections the member may link the
-	// conversation to, and Collection the one chosen; CollectionsFailed
-	// tells that they could not be read, so none is offered.
+	// conversation to, the composer's Collection the one chosen;
+	// CollectionsFailed tells that they could not be read, so none is
+	// offered.
 	Collections       []chatdomain.Collection
-	Collection        string
 	CollectionsFailed bool
 }
 
@@ -118,13 +122,20 @@ type conversationState struct {
 	Conversation chatdomain.Conversation
 	Messages     []chatdomain.Message
 	// Models are the models the gateway serves; nil when it could not be
-	// asked. Profiles tell what the gateway applies to them.
-	Models   []chatdomain.Model
-	Profiles map[string]chatdomain.ModelProfile
+	// asked. Profiles tell what the gateway applies to them, and
+	// DefaultModel is the one a new conversation preselects.
+	Models       []chatdomain.Model
+	Profiles     map[string]chatdomain.ModelProfile
+	DefaultModel string
+	// Collections are the RAG collections the member may address the next
+	// message to; CollectionsFailed tells that they could not be read.
+	Collections       []chatdomain.Collection
+	CollectionsFailed bool
 }
 
-// modelUnavailable reports that the gateway no longer serves the
-// conversation's model. It is false while the served models are unknown.
+// modelUnavailable reports that the gateway no longer serves the model of
+// the conversation's latest message. It is false while the served models
+// are unknown.
 func (s conversationState) modelUnavailable() bool {
 	return s.Models != nil && !slices.ContainsFunc(s.Models, func(model chatdomain.Model) bool { return model.ID == s.Conversation.Model })
 }
@@ -142,49 +153,93 @@ func (s conversationState) held() bool {
 	return len(s.Messages) > 0 && s.Messages[len(s.Messages)-1].Status == chatdomain.StatusReview
 }
 
-// composer refuses input while a reply is pending, offering to stop it,
-// while a message waits for its review, and once the model is gone.
+// offeredCollections are the collections the composer offers beside none:
+// those the member may read, or, while they cannot be read, the
+// conversation's alone, so the member may keep it or drop it.
+func (s conversationState) offeredCollections() []chatdomain.Collection {
+	if s.CollectionsFailed && s.Conversation.Collection != nil {
+		return []chatdomain.Collection{*s.Conversation.Collection}
+	}
+	return s.Collections
+}
+
+// choice is the model and the collection the composer preselects: those of
+// a draft it keeps, otherwise the conversation's. A model the gateway no
+// longer lists gives way to its default, kept while the gateway cannot say,
+// and a collection the composer does not offer to none.
+func (s conversationState) choice() (model, collection string) {
+	model = s.Conversation.Model
+	if s.Conversation.Collection != nil {
+		collection = s.Conversation.Collection.ID
+	}
+	if s.composerState.Model != "" {
+		model, collection = s.composerState.Model, s.composerState.Collection
+	}
+	if s.Models != nil && !slices.ContainsFunc(s.Models, func(m chatdomain.Model) bool { return m.ID == model }) {
+		model = s.DefaultModel
+	}
+	if !slices.ContainsFunc(s.offeredCollections(), func(c chatdomain.Collection) bool { return c.ID == collection }) {
+		collection = ""
+	}
+	return model, collection
+}
+
+// composer offers the model and the collection of the next message, the
+// conversation's preselected. It refuses input while a reply is pending,
+// offering to stop it, while a message waits for its review, and when the
+// gateway serves no model at all.
 func (s conversationState) composer(ctx context.Context) appcomponents.Composer {
 	reply, pending := s.pendingReply()
-	help := chatComposerHelp(ctx, false, s.modelUnavailable(), pending)
-	if s.held() && !s.modelUnavailable() {
+	noModel := s.Models != nil && len(s.Models) == 0
+	help := chatComposerHelp(ctx, noModel, s.modelUnavailable(), pending)
+	if s.held() {
 		help = t(ctx, "chat.help_review")
 	}
+	model, collection := s.choice()
 	composer := appcomponents.Composer{
-		Action:      conversationPath(s.Organization.Slug, s.Conversation.ID) + "/messages",
-		Draft:       s.Draft,
-		FieldError:  s.FieldError,
-		ModelLabel:  appcomponents.ModelLabel(s.Conversation.Model, s.Models),
-		Model:       s.Conversation.Model,
-		Disabled:    s.modelUnavailable() || pending || s.held(),
-		Help:        help,
-		AttachLimit: s.AttachLimit,
-		Reattach:    s.Reattach,
+		Action:            conversationPath(s.Organization.Slug, s.Conversation.ID) + "/messages",
+		Draft:             s.Draft,
+		FieldError:        s.FieldError,
+		ModelLabel:        appcomponents.ModelLabel(model, s.Models),
+		Model:             model,
+		Models:            appcomponents.OfferedModels(s.Models, model),
+		Selected:          model,
+		Current:           s.Conversation.Model,
+		Profiles:          s.Profiles,
+		Collections:       s.offeredCollections(),
+		Collection:        collection,
+		CollectionsFailed: s.CollectionsFailed,
+		Disabled:          noModel || pending || s.held(),
+		Help:              help,
+		AttachLimit:       s.AttachLimit,
+		Reattach:          s.Reattach,
 	}
 	if pending {
 		composer.StopPath = replyPath(s.Organization.Slug, s.Conversation.ID, reply.ID)
 	}
-	// A model the gateway no longer serves has no profile to tell.
-	if !s.modelUnavailable() {
-		composer.Profiles = s.Profiles
-	}
 	return composer
 }
 
-// servedModels are the models the gateway serves, nil when it could not be
-// asked, with their profiles. Serving none is an empty list, so the
-// conversation's model is gone.
-func (h *handler) servedModels(r *http.Request) ([]chatdomain.Model, map[string]chatdomain.ModelProfile) {
+// readChoice reads what the composer of a conversation offers: the models
+// the gateway serves, nil when it could not be asked, with their profiles
+// and its default, and the collections the member may read. Serving none is
+// an empty list, so the conversation's model reads as gone. The conversation
+// stays readable when either cannot be read.
+func (h *handler) readChoice(r *http.Request, state *conversationState) {
 	ctx := r.Context()
 	switch choice, err := h.chat.ModelChoice(ctx, chatOwner(r), gatewayToken(r)); {
 	case err == nil:
-		return choice.Models, choice.Profiles
+		state.Models, state.Profiles, state.DefaultModel = choice.Models, choice.Profiles, choice.Selected
 	case errors.Is(err, chatdomain.ErrNoModels):
-		return []chatdomain.Model{}, nil
+		state.Models = []chatdomain.Model{}
 	default:
 		h.logger.WarnContext(ctx, "list chat models", "error", err)
-		return nil, nil
 	}
+	collections, err := h.chat.Collections(ctx, chatOwner(r), gatewayToken(r))
+	if err != nil {
+		h.logger.WarnContext(ctx, "list rag collections", "error", err)
+	}
+	state.Collections, state.CollectionsFailed = collections, err != nil
 }
 
 func (h *handler) newChat(w http.ResponseWriter, r *http.Request) {
@@ -221,13 +276,14 @@ func (h *handler) renderNewChat(w http.ResponseWriter, r *http.Request, status i
 }
 
 // offerCollections reads the collections the member may link a new
-// conversation to. Their failure only hides the choice, with an explanation:
-// a conversation without a collection never needs RAG.
+// conversation to. Their failure only hides the choice, with an explanation,
+// and drops the one chosen: a conversation without a collection never needs
+// RAG.
 func (h *handler) offerCollections(r *http.Request, state *chatState) {
 	collections, err := h.chat.Collections(r.Context(), chatOwner(r), gatewayToken(r))
 	if err != nil {
 		h.logger.WarnContext(r.Context(), "list rag collections", "error", err)
-		state.Collections, state.CollectionsFailed = nil, true
+		state.Collections, state.CollectionsFailed, state.Collection = nil, true, ""
 		return
 	}
 	state.Collections = collections
@@ -243,7 +299,7 @@ func (h *handler) startChat(w http.ResponseWriter, r *http.Request) {
 	}
 	form, err := h.readComposerForm(w, r)
 	refused := func(status int, fieldError string, problem chatProblem) {
-		h.renderNewChat(w, r, status, chatState{composerState: form.refused(fieldError), Choice: chatdomain.ModelChoice{Selected: form.Model}, Problem: problem, Collection: form.Collection})
+		h.renderNewChat(w, r, status, chatState{composerState: form.refused(fieldError), Choice: chatdomain.ModelChoice{Selected: form.Model}, Problem: problem})
 	}
 	if err != nil && !isAttachmentRefusal(err) {
 		refused(http.StatusBadRequest, t(r.Context(), formUnreadable), chatProblemNone)
@@ -305,9 +361,7 @@ func (h *handler) renderConversationMode(w http.ResponseWriter, r *http.Request,
 		state.Shell.DeleteTarget = &appcomponents.ConversationLink{ID: conversation.ID, Href: conversationPath(access.Organization.Slug, conversation.ID), Title: conversation.Title}
 	}
 	state.Shell.ActiveConversation = conversationPath(access.Organization.Slug, conversation.ID)
-	// The served models only name the model and mark one that is gone; the
-	// conversation stays readable when the gateway cannot list them.
-	state.Models, state.Profiles = h.servedModels(r)
+	h.readChoice(r, &state)
 	h.renderPageOrFragment(w, r, status, conversationPage(state), conversationMain(state))
 }
 
@@ -326,7 +380,7 @@ func (h *handler) sendChatMessage(w http.ResponseWriter, r *http.Request) {
 	}
 	conversationID := r.PathValue("conversationID")
 	if err == nil {
-		_, err = h.chat.SendMessage(r.Context(), chatOwner(r), gatewayToken(r), conversationID, form.Message, form.Uploads)
+		_, err = h.chat.SendMessage(r.Context(), chatOwner(r), gatewayToken(r), conversationID, form.Model, form.Collection, form.Message, form.Uploads)
 	}
 	if status, message, ok := h.composerRefusal(r.Context(), err); ok {
 		refused(status, message)
@@ -339,6 +393,17 @@ func (h *handler) sendChatMessage(w http.ResponseWriter, r *http.Request) {
 		refused(http.StatusConflict, t(r.Context(), "chat.reply_in_progress"))
 	case errors.Is(err, chatdomain.ErrReviewPending):
 		refused(http.StatusConflict, t(r.Context(), "chat.review_pending"))
+	case errors.Is(err, chatdomain.ErrUnknownModel):
+		refused(http.StatusUnprocessableEntity, t(r.Context(), "chat.unknown_model"))
+	case errors.Is(err, chatdomain.ErrUnknownCollection):
+		refused(http.StatusUnprocessableEntity, t(r.Context(), "chat.unknown_collection"))
+	// Before the gateway failures: a token RAG refuses is not the gateway's.
+	case errors.Is(err, chatdomain.ErrRAGUnavailable):
+		h.logger.WarnContext(r.Context(), "send chat message", "error", err)
+		refused(http.StatusServiceUnavailable, t(r.Context(), "chat.collection_unavailable"))
+	case chatdomain.IsGatewayFailure(err):
+		h.logger.WarnContext(r.Context(), "send chat message", "error", err)
+		refused(http.StatusServiceUnavailable, chatProblemMessage(r.Context(), h.chatProblemFor(err)))
 	default:
 		h.chatFailure(w, r, "send chat message", err)
 	}
@@ -399,7 +464,11 @@ func (h *handler) editMessage(w http.ResponseWriter, r *http.Request) {
 		}
 		h.renderNewChat(w, r, http.StatusOK, state)
 	default:
-		h.renderConversation(w, r, http.StatusOK, composerState{Draft: draft.Content, Reattach: draft.Documents})
+		composer := composerState{Draft: draft.Content, Reattach: draft.Documents, Model: draft.Model}
+		if draft.Collection != nil {
+			composer.Collection = draft.Collection.ID
+		}
+		h.renderConversation(w, r, http.StatusOK, composer)
 	}
 }
 
@@ -449,14 +518,15 @@ func (h *handler) replyAction(w http.ResponseWriter, r *http.Request, operation 
 		return
 	}
 	conversationID := r.PathValue("conversationID")
-	draft := form.Message
+	draft := composerState{Draft: form.Message, Model: form.Model, Collection: form.Collection}
 	switch err := action(chatOwner(r), conversationID, replyID); {
 	case errors.Is(err, chatdomain.ErrTooManyReplies):
-		h.renderConversation(w, r, http.StatusTooManyRequests, composerState{Draft: draft, FieldError: t(r.Context(), tooManyReplies)})
+		draft.FieldError = t(r.Context(), tooManyReplies)
+		h.renderConversation(w, r, http.StatusTooManyRequests, draft)
 	case err != nil:
 		h.chatFailure(w, r, operation, err)
-	case strings.TrimSpace(draft) != "":
-		h.renderConversation(w, r, http.StatusOK, composerState{Draft: draft})
+	case strings.TrimSpace(draft.Draft) != "":
+		h.renderConversation(w, r, http.StatusOK, draft)
 	default:
 		h.redirectToConversation(w, r, conversationID)
 	}

@@ -36,23 +36,35 @@
 // names; a model listed again under another name is an Alias, served but
 // offered only once.
 //
+// Each member message is addressed to a model and to at most one RAG
+// collection, its choice (Message.Model and Message.Collection), which its
+// reply, the reply's regenerations and its resumption are generated with
+// (domain.ChoiceOf). The conversation holds the choice of its latest member
+// message, which the next one starts from. SendMessage checks a choice only
+// where it differs from the conversation's, as a start checks its own: a
+// model the gateway lists now, otherwise domain.ErrUnknownModel, and a
+// collection the member may read now; an empty model keeps the
+// conversation's choice. A model the member switches to receives the whole
+// conversation, documents included, and the gateway pseudonymizes it under
+// that model's rules.
+//
 // With Options.RAG and Options.RAGService, in delegated mode, a member may
-// link a new conversation to one RAG collection they can read
-// (domain.Collection), fixed with the model by the first message and kept
-// with the conversation as RAG named it then. Collections reads them through
+// address a message to one RAG collection they can read (domain.Collection),
+// kept with the message as RAG named it then. Collections reads them through
 // the tenant's binding to RAGService, with the token Credentials derives for
 // that binding's audience, within collectionBudget: it offers none, without
 // an error, when RAG is not configured or the tenant has no active RAG
 // binding, and fails when RAG refuses the token or cannot answer
-// (domain.ErrRAGUnavailable), which only hides the choice. A start with a
-// collection reads them again and refuses one the member may not read now
-// with domain.ErrUnknownCollection, and any failure to read them with
-// domain.ErrRAGUnavailable; a start without one never calls RAG. Later
-// messages, replies and regenerations never change the link.
+// (domain.ErrRAGUnavailable), which only hides the choice. A start, or a
+// message, with a collection other than the conversation's reads them again
+// and refuses one the member may not read now with
+// domain.ErrUnknownCollection, and any failure to read them with
+// domain.ErrRAGUnavailable; a message without one never calls RAG.
 //
-// Every generation of a linked conversation, first message, follow-up,
-// regeneration or resumption, retrieves again: the last member message as
-// typed, without its documents and cut to RAG's bound, is the query of at
+// Every generation of a reply to a message addressed to a collection, to the
+// first message or a follow-up, a regeneration or a resumption, retrieves
+// again: that message as typed, without its documents and cut to RAG's
+// bound, is the query of at
 // most domain.RetrievalLimit passages (domain.Passage), read with the
 // member's token for the RAG binding. The request to the gateway is then
 // domain.AugmentedTurns: a system turn with the citation rules (rely on the
@@ -141,7 +153,8 @@
 // conversation as the gateway's language sample (domain.DetectionSample). A
 // message whose preview replaces a value is stored held (StatusReview) with
 // its previews and replacements, and nothing generates until ConfirmMessage
-// sends it as typed; WithdrawMessage gives it back as a draft, deleting the
+// sends it as typed, to the model it was previewed for; WithdrawMessage
+// gives it back as a draft with its model and collection, deleting the
 // conversation it leaves empty. A conversation holds one message in flight,
 // held or awaiting its reply (domain.ErrReviewPending), which is refused
 // before any preview runs. A preview takes one of the member's

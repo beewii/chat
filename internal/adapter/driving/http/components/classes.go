@@ -51,3 +51,14 @@ func messageActions(latest bool) string {
 
 // roundButton is the 40 px round action of the composer.
 const roundButton = buttonReset + " size-10 flex-none rounded-full p-0 [&_svg]:size-[18px]"
+
+// composerPill is the 40 px pill of a composer choice, as tall as its round
+// actions: a model or a collection, a trigger or a plain label.
+const composerPill = "inline-flex h-10 max-w-[260px] min-w-0 flex-none items-center gap-2 rounded-full border-0 bg-secondary pr-3 pl-3.5 text-[13px] leading-[1.45] font-medium text-foreground"
+
+// composerPillTrigger is a composerPill that opens a choice.
+const composerPillTrigger = composerPill + " cursor-pointer shadow-none hover:bg-secondary-hover aria-expanded:bg-secondary-hover disabled:pointer-events-none disabled:opacity-(--opacity-disabled) " + focusOutline
+
+// composerSelect is a composer choice as a native select, before chat.js
+// turns it into a pill, or without JavaScript: as tall and as round.
+const composerSelect = "min-w-0 max-w-[260px] *:data-[slot=native-select]:h-10 *:data-[slot=native-select]:rounded-full *:data-[slot=native-select]:pr-9 *:data-[slot=native-select]:pl-3.5 *:data-[slot=native-select]:text-[13px] *:data-[slot=native-select-icon]:right-3.5"

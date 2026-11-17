@@ -125,6 +125,7 @@ func (s *fakeStore) CreateConversation(_ context.Context, owner domain.Owner, co
 	id := fmt.Sprintf("conversation-%d", len(s.conversations)+1)
 	stored := &storedConversation{conversation: domain.Conversation{ID: id, Title: conversation.Title, Model: conversation.Model, Collection: conversation.Collection}, owner: owner, claimed: map[int64]string{}}
 	s.conversations[id] = stored
+	first.Model, first.Collection = conversation.Model, conversation.Collection
 	return stored.conversation, s.addTurn(stored, first), nil
 }
 
@@ -156,8 +157,11 @@ func (s *fakeStore) addTurn(stored *storedConversation, message domain.MemberMes
 	member := s.add(stored, domain.RoleUser, status, message.Content)
 	last := &stored.messages[len(stored.messages)-1]
 	last.Documents, last.Preview, last.Replacements = message.Documents, message.Preview, message.Replacements
+	last.Model, last.Collection = message.Model, message.Collection
+	stored.conversation.Model, stored.conversation.Collection = message.Model, message.Collection
 	if message.Held {
 		member.Documents, member.Preview, member.Replacements = last.Documents, last.Preview, last.Replacements
+		member.Model, member.Collection = last.Model, last.Collection
 		return member
 	}
 	return s.add(stored, domain.RoleAssistant, domain.StatusPending, "")
@@ -196,7 +200,7 @@ func (s *fakeStore) WithdrawMessage(_ context.Context, owner domain.Owner, conve
 	if i < 0 {
 		return domain.Draft{}, domain.ErrNoReview
 	}
-	draft := domain.Draft{Content: stored.messages[i].Content, Model: stored.conversation.Model, Collection: stored.conversation.Collection}
+	draft := domain.Draft{Content: stored.messages[i].Content, Model: stored.messages[i].Model, Collection: stored.messages[i].Collection}
 	for _, document := range stored.messages[i].Documents {
 		draft.Documents = append(draft.Documents, document.Name)
 	}
@@ -204,6 +208,8 @@ func (s *fakeStore) WithdrawMessage(_ context.Context, owner domain.Owner, conve
 	if len(stored.messages) == 0 {
 		delete(s.conversations, conversationID)
 		draft.ConversationDeleted = true
+	} else {
+		stored.conversation.Model, stored.conversation.Collection = domain.ChoiceOf(stored.messages, stored.messages[len(stored.messages)-1].ID)
 	}
 	return draft, nil
 }
@@ -499,7 +505,7 @@ func TestRepliesGenerateInTheBackgroundAndKeepTheHistory(t *testing.T) {
 	completer.hold = nil
 	completer.mu.Unlock()
 	completer.set([]string{"Oui"}, nil)
-	next, err := service.SendMessage(context.Background(), owner, "", conversation.ID, "Encore", nil)
+	next, err := service.SendMessage(context.Background(), owner, "", conversation.ID, "", "", "Encore", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -658,7 +664,7 @@ func TestSendMessageIsRefusedWhileAReplyIsPending(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := service.SendMessage(context.Background(), owner, "", conversation.ID, "Encore", nil); !errors.Is(err, domain.ErrReplyInProgress) {
+	if _, err := service.SendMessage(context.Background(), owner, "", conversation.ID, "", "", "Encore", nil); !errors.Is(err, domain.ErrReplyInProgress) {
 		t.Fatalf("error = %v", err)
 	}
 	stranger := domain.Owner{TenantID: "tenant", OrganizationID: "organization", UserID: "someone-else"}
@@ -945,7 +951,7 @@ func TestAMemberGeneratesABoundedNumberOfReplies(t *testing.T) {
 	if conversations, _ := store.ListConversations(context.Background(), owner, 50); len(conversations) != MaxConcurrentReplies+1 {
 		t.Fatalf("conversations = %d", len(conversations))
 	}
-	if _, err := service.SendMessage(context.Background(), owner, "", first.ID, "De trop", nil); !errors.Is(err, domain.ErrTooManyReplies) {
+	if _, err := service.SendMessage(context.Background(), owner, "", first.ID, "", "", "De trop", nil); !errors.Is(err, domain.ErrTooManyReplies) {
 		t.Fatalf("send error = %v", err)
 	}
 	if _, err := service.RegenerateReply(context.Background(), owner, "", first.ID, firstReply.ID); !errors.Is(err, domain.ErrTooManyReplies) {
@@ -1219,7 +1225,7 @@ func TestDocumentsReachTheModelAfterTheirMessage(t *testing.T) {
 		t.Fatalf("turns = %q", turns)
 	}
 
-	if _, err := service.SendMessage(context.Background(), owner, "", conversation.ID, "Et celui-ci ?", []domain.Upload{{Name: "suite.txt", Data: []byte("Suite")}}); err != nil {
+	if _, err := service.SendMessage(context.Background(), owner, "", conversation.ID, "", "", "Et celui-ci ?", []domain.Upload{{Name: "suite.txt", Data: []byte("Suite")}}); err != nil {
 		t.Fatal(err)
 	}
 	_, messages, _ = store.Conversation(context.Background(), owner, conversation.ID)

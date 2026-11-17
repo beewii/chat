@@ -88,13 +88,27 @@
 // When the chat offers RAG collections, a new conversation reads those the
 // member may read as it renders, full document and fragment alike, and the
 // composer offers them beside the model in a native select, no collection
-// first; the field is collection. No select shows without a RAG binding,
+// first; the field is collection. chat.js replaces it with a pill opening
+// the listbox of the select primitive, which sets the native select. No select shows without a RAG binding,
 // with a suspended one or an empty list; when they cannot be read, the
 // composer says so under the form and still sends without a collection. A
 // start with a collection the member may not read is refused with 422, and
 // one whose collections cannot be read with 503, the draft and the model
-// kept. An open conversation shows its collection beside its model, and a
-// held first message withdrawn gives it back with the draft. A reply that
+// kept. An open conversation shows the model and the collection of its
+// latest message, and its composer offers both as a new conversation does,
+// preselecting them, the gateway's default for a model it no longer lists
+// and none for a collection the member may no longer read. While the models
+// cannot be read, the conversation's goes with the message as a hidden
+// field; while the collections cannot be read, the conversation's stays
+// offered beside none. A message with another choice is refused as a start
+// is, with 422 or 503 and its draft and choice kept, and a gateway that
+// cannot list the models for it with 503. A model other than the
+// conversation's shows a notice that it receives the whole conversation,
+// which chat.js follows on the model select and which always shows without
+// JavaScript. A model the gateway no longer serves leaves
+// the conversation going on with another; only a gateway that serves none
+// disables the composer. A held message withdrawn gives its draft back with
+// its model and collection. A reply that
 // cites sources shows each stored [n] as a chip linking to the card of its
 // source under the reply, in the page and in the stream's done fragment
 // alike; a number it does not cite, or a marker in code or in a link, stays
@@ -103,7 +117,8 @@
 // together on hover and focus, and without JavaScript the chip leads to the
 // card, which :target outlines. The chip keeps its brackets as hidden text,
 // so a copied reply reads [n], and the Markdown export lists the references
-// under the reply. A reply names its model, then the model that served it
+// under the reply. A reply names the model of the message it answers, then
+// the model that served it
 // when the gateway reported another one (ServedModel), in its header, its
 // article's label and the export's speaker line; chat.js shows its time in
 // the member's own time zone. A reply that failed on RAG
@@ -117,7 +132,7 @@
 // be read. It never promises the result: the gateway passes a message
 // through as typed when its pseudonymizer fails. A new conversation renders
 // the notice of every offered model, only the selected one visible, and
-// chat.js follows the model select. Each notice is an icon after the model,
+// chat.js follows the model select; an open conversation does the same. Each notice is an icon after the model,
 // a checked shield or a crossed grey one, whose label shows as a tooltip;
 // the model dialog shows each model's status line. The model select, the
 // model dialog and each composer notice

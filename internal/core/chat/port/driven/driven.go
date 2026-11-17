@@ -92,12 +92,14 @@ type TextExtractor interface {
 // owner and returns domain.ErrNotFound for another owner's conversation.
 type ConversationStore interface {
 	// CreateConversation stores the conversation, its first message with its
-	// documents and a pending reply, which it returns. A held message is
-	// stored with its previews and returned alone.
+	// documents, addressed to the conversation's model and collection, and a
+	// pending reply, which it returns. A held message is stored with its
+	// previews and returned alone.
 	CreateConversation(ctx context.Context, owner domain.Owner, conversation domain.NewConversation, first domain.MemberMessage) (domain.Conversation, domain.Message, error)
 	// SubmitMessage stores a member message with its documents and a pending
 	// reply, which it returns; a held message is stored and returned alone.
-	// It fails with domain.ErrReplyInProgress while a reply is pending and
+	// The message's model and collection become the conversation's. It fails
+	// with domain.ErrReplyInProgress while a reply is pending and
 	// domain.ErrReviewPending while a message is held.
 	SubmitMessage(ctx context.Context, owner domain.Owner, conversationID string, message domain.MemberMessage) (domain.Message, error)
 	// ConfirmMessage sends a held message: it drops its previews, stores a
@@ -106,8 +108,9 @@ type ConversationStore interface {
 	ConfirmMessage(ctx context.Context, owner domain.Owner, conversationID string, messageID int64) (domain.Message, error)
 	// WithdrawMessage deletes a held message with its documents, and its
 	// conversation when it was the only message, and returns it as a draft
-	// naming the documents. It fails with domain.ErrNoReview when the
-	// message is no longer held.
+	// naming the documents, with its model and collection. A conversation
+	// that remains takes back the choice of its latest member message. It
+	// fails with domain.ErrNoReview when the message is no longer held.
 	WithdrawMessage(ctx context.Context, owner domain.Owner, conversationID string, messageID int64) (domain.Draft, error)
 	// ClaimReply claims a pending reply unclaimed for at least lease and
 	// returns the conversation with all its messages, and the claim token

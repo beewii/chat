@@ -29,8 +29,10 @@
 // pseudonym, which a sent message unfolds.
 // chat.templ holds the Thread, wrapped in the message-scroller primitive, the
 // messages and the ChatComposer with its model dialog (a command list with
-// search and capability filters), whose pill chat.js swaps in
-// for the native select. markdown.go renders a reply's sanitized Markdown,
+// search and capability filters) and its collection listbox (the select
+// primitive), whose pills chat.js swaps in for the native selects. Every
+// control of the composer row is 40 px tall (composerPill, composerSelect,
+// roundButton). markdown.go renders a reply's sanitized Markdown,
 // frames its code blocks and tables, and, through ReplyMarkdown, turns its
 // stored [n] citations into chips linking to the source cards citedSources
 // draws under the reply (SourceID); both passes run after sanitizing and add

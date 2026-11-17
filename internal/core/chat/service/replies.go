@@ -268,10 +268,11 @@ func (s *Service) generate(active *activeReply) (domain.Message, error) {
 
 // stream generates a claimed reply and stores its final state: complete,
 // failed with its kind, or stopped with its partial text when the member
-// stops it, the service closes or the reply reaches MaxReplyBytes. In a
-// conversation linked to a collection, each generation first retrieves the
-// passages of the last member message, sent to the gateway for this request
-// only, and the reply keeps the references of those it cites.
+// stops it, the service closes or the reply reaches MaxReplyBytes. It goes
+// to the model of the member message it answers; when that message is
+// addressed to a collection, each generation first retrieves its passages,
+// sent to the gateway for this request only, and the reply keeps the
+// references of those it cites.
 func (s *Service) stream(active *activeReply, conversation domain.Conversation, messages []domain.Message, token string) (domain.Message, error) {
 	key := active.key
 	streamCtx, cancel := context.WithTimeout(active.ctx, ReplyTimeout)
@@ -284,18 +285,19 @@ func (s *Service) stream(active *activeReply, conversation domain.Conversation, 
 	if err == nil {
 		access, err = s.access(streamCtx, key.owner.TenantID, s.options.GatewayService, active.gatewayToken)
 	}
+	model, collection := domain.ChoiceOf(messages, key.replyID)
 	turns := domain.History(before(messages, key.replyID))
 	// A retrieval failure fails the reply with its own kind, before the
 	// gateway is asked.
 	var passages []domain.Passage
 	var ragFailure domain.Failure
-	if err == nil && conversation.Collection != nil {
-		passages, ragFailure, err = s.retrieve(streamCtx, key.owner, active.gatewayToken, *conversation.Collection, before(messages, key.replyID))
+	if err == nil && collection != nil {
+		passages, ragFailure, err = s.retrieve(streamCtx, key.owner, active.gatewayToken, *collection, before(messages, key.replyID))
 		turns = domain.AugmentedTurns(turns, passages)
 	}
 	var served string
 	if err == nil {
-		served, err = s.completer.Stream(streamCtx, access, conversation.Model, turns, func(delta string) error {
+		served, err = s.completer.Stream(streamCtx, access, model, turns, func(delta string) error {
 			// The store cannot keep NUL, so a reply carrying one is stored
 			// without it.
 			delta = strings.ReplaceAll(delta, "\x00", "")
@@ -319,7 +321,7 @@ func (s *Service) stream(active *activeReply, conversation domain.Conversation, 
 		if err == nil {
 			err = fmt.Errorf("%w: empty reply", domain.ErrGatewayUnavailable)
 		}
-		s.options.Logger.WarnContext(active.ctx, "chat reply failed", "conversation_id", conversation.ID, "model", conversation.Model, "served_model", served, "error", err)
+		s.options.Logger.WarnContext(active.ctx, "chat reply failed", "conversation_id", conversation.ID, "model", model, "served_model", served, "error", err)
 		failure := domain.FailureFor(err)
 		if ragFailure != domain.FailureNone {
 			failure = ragFailure

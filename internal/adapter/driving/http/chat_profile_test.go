@@ -64,20 +64,23 @@ func TestConversationTellsWhetherTheGatewayPseudonymizesItsModel(t *testing.T) {
 			for _, body := range []string{full, fragment} {
 				status := body[strings.Index(body, `data-model-pseudonymization="acme/small"`):]
 				assertContains(t, status, `aria-label="`+tt.label+`"`, tt.icon)
-				refuteContains(t, body, `data-model-pseudonymization="acme/large"`)
+				// The other model's shows once it is selected.
+				assertContains(t, body, `data-model-pseudonymization="acme/large" hidden`)
 			}
 		})
 	}
 }
 
-func TestConversationOfAModelGoneTellsNoPseudonymization(t *testing.T) {
+// A model the gateway no longer serves has no profile to tell: the composer
+// tells the one of the model it preselects instead.
+func TestConversationOfAModelGoneTellsThePseudonymizationOfAnother(t *testing.T) {
 	f := newChatFixtureWithProfiles(t, fakeProfiles{"acme/small": pseudonymizing, "acme/large": pseudonymizing})
 	path := f.start(t, "Bonjour")
 	f.xolo.update(func(x *fakeXolo) { x.models = `{"data":[{"id":"acme/large","name":"Large"}]}` })
 	full, fragment := pageBodies(t, f.handler, path)
 	for _, body := range []string{full, fragment} {
-		assertContains(t, body, "Le modèle de cette conversation n&#39;est plus disponible.</strong>")
-		refuteContains(t, body, "data-model-pseudonymization", "Pseudonymisation")
+		assertContains(t, body, "Le modèle de cette conversation n&#39;est plus disponible.</strong>", `data-model-pseudonymization="acme/large" class=`)
+		refuteContains(t, body, `data-model-pseudonymization="acme/small"`)
 	}
 }
 

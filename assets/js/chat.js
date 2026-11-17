@@ -1,8 +1,10 @@
 // Behavior of the chat pages: copy buttons, Enter to send, a transcript that
 // follows a streamed reply while the member reads its end, Ctrl K to search,
 // a draft kept per conversation, a deletion that can be undone and the chips
-// of the documents to attach, and the pseudonymization notice of the model
-// selected. Forms and links still work without it.
+// of the documents to attach, the model and collection pills over their
+// native selects, the pseudonymization notice of the model selected and the
+// notice of a switch to another model. Forms and links still work without
+// it.
 (function () {
   "use strict";
 
@@ -752,6 +754,30 @@
     });
   }
 
+  // The collection pill replaces the native select, which stays in the form:
+  // a choice in its listbox sets it.
+  function setupCollectionMenus(root) {
+    root.querySelectorAll("[data-collection-trigger][hidden]").forEach(function (trigger) {
+      var select = trigger.parentElement.querySelector("[data-collection-select]");
+      if (!select) {
+        return;
+      }
+      select.hidden = true;
+      trigger.hidden = false;
+    });
+  }
+
+  document.addEventListener("select-change", function (event) {
+    if (!event.target.matches("[data-collection-trigger]")) {
+      return;
+    }
+    var select = document.getElementById("composer-collection");
+    if (select) {
+      select.value = event.detail.value;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+  });
+
   function chooseModel(popup, option) {
     var select = document.getElementById("composer-model");
     if (!select || !option) {
@@ -853,7 +879,8 @@
     }
   });
 
-  // The composer shows whether the gateway pseudonymizes the selected model.
+  // The composer shows whether the gateway pseudonymizes the selected model,
+  // and, in a conversation, that another model receives all of it.
   document.addEventListener("change", function (event) {
     if (event.target.id !== "composer-model") {
       return;
@@ -861,6 +888,10 @@
     document.querySelectorAll("[data-model-pseudonymization]").forEach(function (notice) {
       notice.hidden = notice.getAttribute("data-model-pseudonymization") !== event.target.value;
     });
+    var notice = document.getElementById("composer-switch");
+    if (notice) {
+      notice.hidden = notice.getAttribute("data-switch-from") === event.target.value;
+    }
   });
 
   // A held message: below md one version shows at a time, chosen with the
@@ -930,6 +961,7 @@
     showLocalTimes(event.target);
     setupReviews(event.target);
     setupModelMenus(event.target);
+    setupCollectionMenus(event.target);
     restoreDraft(event.target);
     syncSend(event.target);
     hidePendingDelete();
@@ -944,6 +976,7 @@
     showLocalTimes(document);
     setupReviews(document);
     setupModelMenus(document);
+    setupCollectionMenus(document);
     settleSentDraft();
     restoreDraft(document);
     syncSend(document);

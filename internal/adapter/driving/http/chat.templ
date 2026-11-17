@@ -130,7 +130,7 @@ templ conversationMain(state conversationState) {
 		}
 		// The transcript scrolls under the header unless a notice sits
 		// between them.
-		@appcomponents.Thread(state.Mode != conversationDelete && !state.modelUnavailable(), state.Messages, state.Conversation.Model, label, func(id int64) string {
+		@appcomponents.Thread(state.Mode != conversationDelete && !state.modelUnavailable(), state.Messages, state.Models, func(id int64) string {
 			return replyPath(state.Organization.Slug, state.Conversation.ID, id)
 		}, func(id int64) string {
 			return messagePath(state.Organization.Slug, state.Conversation.ID, id)
@@ -167,7 +167,8 @@ templ conversationHeading(state conversationState, label string) {
 					<span class="truncate">{ label }</span>
 				}
 			}
-			// The collection is fixed with the model by the first message.
+			// The header names the choice of the latest message, which the
+			// next one starts from.
 			if collection := state.Conversation.Collection; collection != nil {
 				@badge.Badge(badge.Props{Variant: badge.VariantSecondary, Class: "max-w-[40%] flex-none gap-1 rounded-full border-0 bg-brand-soft text-[12px] font-medium text-brand-strong shadow-[inset_0_0_0_1px_var(--brand-border)] max-md:max-w-full"}) {
 					@icon.Library(icon.Props{Size: 12, Class: "flex-none", Attributes: templ.Attributes{"aria-hidden": "true"}})

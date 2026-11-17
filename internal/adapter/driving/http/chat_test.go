@@ -90,7 +90,8 @@ func (s *memoryChatStore) find(owner chatdomain.Owner, id string) (*memoryConver
 func (s *memoryChatStore) turn(stored *memoryConversation, message chatdomain.MemberMessage) chatdomain.Message {
 	stored.conversation.UpdatedAt = time.Now()
 	s.nextID++
-	member := chatdomain.Message{ID: s.nextID, Role: chatdomain.RoleUser, Status: chatdomain.StatusComplete, Content: message.Content, Documents: message.Documents, Replacements: message.Replacements}
+	member := chatdomain.Message{ID: s.nextID, Role: chatdomain.RoleUser, Status: chatdomain.StatusComplete, Content: message.Content, Documents: message.Documents, Replacements: message.Replacements, Model: message.Model, Collection: message.Collection}
+	stored.conversation.Model, stored.conversation.Collection = message.Model, message.Collection
 	if message.Held {
 		member.Status, member.Preview = chatdomain.StatusReview, message.Preview
 		stored.messages = append(stored.messages, member)
@@ -106,6 +107,7 @@ func (s *memoryChatStore) CreateConversation(_ context.Context, owner chatdomain
 	defer s.mu.Unlock()
 	stored := &memoryConversation{conversation: chatdomain.Conversation{ID: fmt.Sprintf("00000000-0000-0000-0000-%012d", len(s.conversations)+1), Title: conversation.Title, Model: conversation.Model, Collection: conversation.Collection}, owner: owner, claimed: map[int64]string{}}
 	s.conversations = append([]*memoryConversation{stored}, s.conversations...)
+	first.Model, first.Collection = conversation.Model, conversation.Collection
 	reply := s.turn(stored, first)
 	return stored.conversation, reply, nil
 }
@@ -164,7 +166,7 @@ func (s *memoryChatStore) WithdrawMessage(_ context.Context, owner chatdomain.Ow
 	if err != nil {
 		return chatdomain.Draft{}, err
 	}
-	draft := chatdomain.Draft{Content: stored.messages[i].Content, Model: stored.conversation.Model, Collection: stored.conversation.Collection}
+	draft := chatdomain.Draft{Content: stored.messages[i].Content, Model: stored.messages[i].Model, Collection: stored.messages[i].Collection}
 	for _, document := range stored.messages[i].Documents {
 		draft.Documents = append(draft.Documents, document.Name)
 	}
@@ -172,6 +174,8 @@ func (s *memoryChatStore) WithdrawMessage(_ context.Context, owner chatdomain.Ow
 	if len(stored.messages) == 0 {
 		s.conversations = slices.DeleteFunc(s.conversations, func(c *memoryConversation) bool { return c == stored })
 		draft.ConversationDeleted = true
+	} else {
+		stored.conversation.Model, stored.conversation.Collection = chatdomain.ChoiceOf(stored.messages, stored.messages[len(stored.messages)-1].ID)
 	}
 	return draft, nil
 }
@@ -499,7 +503,7 @@ func TestNewChatOffersTheGatewayModels(t *testing.T) {
 			`id="model-dialog"`, "Choisir un modèle", `id="model-search"`, `data-capability-filter="vision"`, "2 modèles disponibles",
 			`data-model-option="acme/small"`, `data-capabilities="tools"`, "Aucun modèle ne correspond",
 			"Rapide et économe", "Utilise des outils", "Contexte 32 000 tokens", "0,10 € / 0,30 € par million de tokens (entrée / sortie)", "Non communiqué par la passerelle",
-			"Le modèle est fixé au premier message : pour en changer, démarrez une nouvelle conversation.",
+			"Le modèle s&#39;applique au message envoyé : vous pouvez en changer avant chaque message.",
 			`aria-label="Envoyer"`, `title="Envoyer (Entrée)"`, "rounded-4xl",
 			`href="/o/main/chat"`, ">Nouvelle conversation<",
 		)
@@ -530,8 +534,15 @@ func TestConversationGetsItsReplyAndKeepsItsHistory(t *testing.T) {
 			"<title>Bonjour &lt;b&gt;le&lt;/b&gt; monde - Main - Chat</title>", `aria-label="Votre message"`, "Bonjour &lt;b&gt;le&lt;/b&gt; monde",
 			`aria-label="Réponse de Small"`, "Bonjour, que puis-je faire ?", `action="`+path+`/messages"`,
 			`aria-label="Historique des conversations"`, `id="conversations-today"`, "Aujourd&#39;hui", `href="`+path+`"`, `aria-current="page"`,
+			// The next message starts from the conversation's model; another
+			// one tells that it receives the whole conversation.
+			`id="composer-model" name="model"`, `value="acme/small" selected>Small</option>`, `value="acme/large">Large</option>`,
+			`id="composer-switch" role="status" data-switch-from="acme/small" hidden`, "Un autre modèle reçoit toute la conversation, documents compris, avec ses propres règles de pseudonymisation.",
+			// Without JavaScript the select changes unseen: a notice says
+			// it ahead.
+			`<noscript><p class="m-0 flex items-start`, "Si vous choisissez un autre modèle, il reçoit toute la conversation",
 		)
-		refuteContains(t, body, "<b>le</b>", `name="model"`, "Relancer la réponse")
+		refuteContains(t, body, "<b>le</b>", "Relancer la réponse")
 	}
 
 	f.xolo.update(func(x *fakeXolo) { x.reply = "Second" })
@@ -550,6 +561,36 @@ func TestConversationGetsItsReplyAndKeepsItsHistory(t *testing.T) {
 	if strings.Contains(f.logs.String(), "Bonjour") || strings.Contains(f.logs.String(), "ensuite") {
 		t.Fatalf("logs carry message content: %s", f.logs.String())
 	}
+
+	// Another model answers the whole conversation; each reply keeps the
+	// name of the model it came from, in the page and in the export.
+	f.xolo.update(func(x *fakeXolo) { x.reply = "Troisième" })
+	if rec := f.post(t, path+"/messages", url.Values{"model": {"acme/large"}, "message": {"Et vous ?"}}); rec.Code != http.StatusSeeOther {
+		t.Fatalf("switched send status=%d", rec.Code)
+	}
+	f.settle(t, path)
+	last = f.xolo.lastRequest()
+	for _, want := range []string{`"model":"acme/large"`, `"content":"Bonjour \u003cb\u003ele\u003c/b\u003e monde"`, `"content":"Second"`, `"content":"Et vous ?"`} {
+		if !strings.Contains(last, want) {
+			t.Errorf("switched history misses %s: %s", want, last)
+		}
+	}
+	full, fragment = pageBodies(t, f.handler, path)
+	for _, body := range []string{full, fragment} {
+		thread := body[strings.Index(body, "data-thread"):]
+		if small, large := strings.Count(thread, `aria-label="Réponse de Small"`), strings.Count(thread, `aria-label="Réponse de Large"`); small != 2 || large != 1 {
+			t.Errorf("replies of Small = %d, of Large = %d, want 2 and 1", small, large)
+		}
+		assertContains(t, body, `value="acme/large" selected>Large</option>`, `data-switch-from="acme/large" hidden`)
+	}
+	assertContains(t, pageRequest(t, f.handler, path+"/export", false).Body.String(), "**Small :**\n\nSecond", "**Large :**\n\nTroisième")
+
+	// A model the gateway does not list keeps the draft and its choice.
+	rec := f.post(t, path+"/messages", url.Values{"model": {"acme/gone"}, "message": {"Ailleurs"}})
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("unknown model status=%d", rec.Code)
+	}
+	assertContains(t, rec.Body.String(), "Choisissez un modèle proposé par la passerelle.", ">Ailleurs</textarea>", `value="acme/large" selected>Large</option>`)
 }
 
 func TestComposerRefusalsKeepTheDraft(t *testing.T) {
@@ -631,7 +672,40 @@ func TestGatewayTroubleKeepsTheChatReadable(t *testing.T) {
 	f.xolo.update(func(x *fakeXolo) { x.modelsStatus, x.models = 0, `{"data":[]}` })
 	assertContains(t, pageRequest(t, f.handler, "/o/main/chat", false).Body.String(), "ne propose aucun modèle")
 	body = pageRequest(t, f.handler, path, false).Body.String()
-	assertContains(t, body, "Le modèle de cette conversation n&#39;est plus disponible.</strong>", "Le modèle de cette conversation n&#39;est plus disponible : la saisie est désactivée.")
+	assertContains(t, body, "Le modèle de cette conversation n&#39;est plus disponible.</strong>", "Aucun modèle disponible : la saisie est désactivée.")
+	if !regexp.MustCompile(`<textarea[^>]*\sdisabled[\s>]`).MatchString(body) {
+		t.Fatal("composer takes input without any model")
+	}
+}
+
+// A conversation whose model the gateway withdrew goes on with another one,
+// preselected, which receives the whole conversation.
+func TestAConversationWhoseModelIsGoneGoesOnWithAnother(t *testing.T) {
+	f := newChatFixture(t)
+	path := f.start(t, "Bonjour")
+	f.xolo.update(func(x *fakeXolo) {
+		x.models = `{"data":[{"id":"acme/large","name":"Large","architecture":{"output_modalities":["text"]}}]}`
+	})
+	full, fragment := pageBodies(t, f.handler, path)
+	for _, body := range []string{full, fragment} {
+		assertContains(t, body, "Le modèle de cette conversation n&#39;est plus disponible.</strong>",
+			"La passerelle ne propose plus le modèle acme/small. Choisissez-en un autre pour continuer : il recevra toute la conversation.",
+			"Le modèle de cette conversation n&#39;est plus disponible : choisissez-en un autre.",
+			`<input type="hidden" name="model" value="acme/large">`, `id="composer-switch" role="status" data-switch-from="acme/small" class=`,
+			`aria-label="Réponse de small"`)
+		if regexp.MustCompile(`<textarea[^>]*\sdisabled[\s>]`).MatchString(body) {
+			t.Fatal("the composer refuses input")
+		}
+	}
+	if rec := f.post(t, path+"/messages", url.Values{"model": {"acme/large"}, "message": {"Encore"}}); rec.Code != http.StatusSeeOther {
+		t.Fatalf("send status=%d", rec.Code)
+	}
+	f.settle(t, path)
+	if last := f.xolo.lastRequest(); !strings.Contains(last, `"model":"acme/large"`) || !strings.Contains(last, `"content":"Bonjour"`) {
+		t.Fatalf("request = %s, want the whole conversation for acme/large", last)
+	}
+	// With its one model, no switch is possible: no notice says one.
+	refuteContains(t, pageRequest(t, f.handler, path, false).Body.String(), "n&#39;est plus disponible", `id="composer-switch"`, "Si vous choisissez un autre modèle")
 }
 
 func TestPendingReplyCanBeResumed(t *testing.T) {
@@ -639,7 +713,7 @@ func TestPendingReplyCanBeResumed(t *testing.T) {
 	path := f.start(t, "Bonjour")
 	conversationID := strings.TrimPrefix(path, "/o/main/chat/")
 	owner := f.store.conversations[0].owner
-	reply, err := f.store.SubmitMessage(context.Background(), owner, conversationID, chatdomain.MemberMessage{Content: "Resté sans réponse"})
+	reply, err := f.store.SubmitMessage(context.Background(), owner, conversationID, chatdomain.MemberMessage{Content: "Resté sans réponse", Model: "acme/small"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1147,9 +1221,12 @@ func TestStreamOfAnUnclaimableReplyEndsWithANotice(t *testing.T) {
 // The composer a finished stream swaps in is the conversation's as it now
 // stands, as a reload renders it.
 func TestFinishedStreamSwapsInTheComposerOfTheConversation(t *testing.T) {
-	for name, models := range map[string]string{
-		"model withdrawn": `{"data":[{"id":"acme/large","name":"Large","architecture":{"output_modalities":["text"]}}]}`,
-		"no model":        `{"data":[]}`,
+	for name, tt := range map[string]struct {
+		models, help string
+		disabled     bool
+	}{
+		"model withdrawn": {`{"data":[{"id":"acme/large","name":"Large","architecture":{"output_modalities":["text"]}}]}`, "Le modèle de cette conversation n&#39;est plus disponible : choisissez-en un autre.", false},
+		"no model":        {`{"data":[]}`, "Aucun modèle disponible : la saisie est désactivée.", true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newChatFixture(t)
@@ -1157,13 +1234,13 @@ func TestFinishedStreamSwapsInTheComposerOfTheConversation(t *testing.T) {
 			f.store.mu.Lock()
 			replyID := f.store.conversations[0].messages[1].ID
 			f.store.mu.Unlock()
-			f.xolo.update(func(x *fakeXolo) { x.models = models })
+			f.xolo.update(func(x *fakeXolo) { x.models = tt.models })
 
 			events := f.streamEvents(t, fmt.Sprintf("%s/replies/%d/stream", path, replyID), "done")
 			done := events[len(events)-1]
-			assertContains(t, done, `hx-swap-oob="true"`, "Le modèle de cette conversation n&#39;est plus disponible : la saisie est désactivée.")
-			if !regexp.MustCompile(`<textarea[^>]*\sdisabled`).MatchString(done) {
-				t.Fatalf("composer takes input: %s", done)
+			assertContains(t, done, `hx-swap-oob="true"`, tt.help)
+			if disabled := regexp.MustCompile(`<textarea[^>]*\sdisabled[\s>]`).MatchString(done); disabled != tt.disabled {
+				t.Fatalf("composer disabled = %v, want %v: %s", disabled, tt.disabled, done)
 			}
 		})
 	}

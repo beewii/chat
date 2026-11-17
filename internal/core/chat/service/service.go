@@ -482,12 +482,16 @@ func (s *Service) extract(ctx context.Context, uploads []domain.Upload) ([]domai
 	return documents, nil
 }
 
-// SendMessage stores a member message and a pending reply, which it returns
-// while the reply generates with the member's gatewayToken. A message whose
+// SendMessage stores a member message addressed to model and to the RAG
+// collection collectionID, empty for none, and a pending reply, which it
+// returns while the reply generates with the member's gatewayToken. A choice
+// that differs from the conversation's is checked as StartConversation
+// checks it (domain.ErrUnknownModel, domain.ErrUnknownCollection); an empty
+// model keeps the conversation's model and collection. A message whose
 // preview replaces a value is held for review instead and returned with
 // StatusReview, as StartConversation does. It is refused while the previous
 // reply is pending or a message is held.
-func (s *Service) SendMessage(ctx context.Context, owner domain.Owner, gatewayToken, conversationID, content string, uploads []domain.Upload) (domain.Message, error) {
+func (s *Service) SendMessage(ctx context.Context, owner domain.Owner, gatewayToken, conversationID, model, collectionID, content string, uploads []domain.Upload) (domain.Message, error) {
 	content, err := domain.NormalizeMessage(content, s.options.MaxMessageBytes)
 	if err != nil {
 		return domain.Message{}, err
@@ -496,24 +500,32 @@ func (s *Service) SendMessage(ctx context.Context, owner domain.Owner, gatewayTo
 	if err != nil {
 		return domain.Message{}, err
 	}
-	message := domain.MemberMessage{Content: content, Documents: documents}
+	// The message takes its place before the gateway or RAG is asked to
+	// check its choice, so a member at the bound asks neither.
 	if err := s.reserve(owner); err != nil {
 		return domain.Message{}, err
 	}
-	if s.previews() {
-		// The preview needs the conversation's model and the history the
-		// gateway detects the language on, which also tells a message in
-		// flight before the preview runs; the store still guards the race.
-		conversation, history, err := s.store.Conversation(ctx, owner, conversationID)
-		if err == nil {
-			err = inFlight(history)
-		}
-		if err != nil {
-			s.release(owner)
-			return domain.Message{}, fmt.Errorf("read conversation: %w", err)
-		}
-		message = s.prepare(ctx, owner, conversation.Model, history, content, documents)
+	// The conversation holds the choice the message starts from and the
+	// history the preview detects the language on; it tells a message in
+	// flight before the gateway or RAG is asked, and the store still guards
+	// the race.
+	conversation, history, err := s.store.Conversation(ctx, owner, conversationID)
+	if err == nil {
+		err = inFlight(history)
 	}
+	if err != nil {
+		s.release(owner)
+		return domain.Message{}, fmt.Errorf("read conversation: %w", err)
+	}
+	collection := conversation.Collection
+	if model == "" {
+		model = conversation.Model
+	} else if collection, err = s.choose(ctx, owner, gatewayToken, conversation, model, collectionID); err != nil {
+		s.release(owner)
+		return domain.Message{}, err
+	}
+	message := s.prepare(ctx, owner, model, history, content, documents)
+	message.Model, message.Collection = model, collection
 	stored, err := s.store.SubmitMessage(ctx, owner, conversationID, message)
 	if err != nil || message.Held {
 		s.release(owner)
@@ -526,6 +538,30 @@ func (s *Service) SendMessage(ctx context.Context, owner domain.Owner, gatewayTo
 	}
 	s.start(owner, gatewayToken, conversationID, stored.ID, true)
 	return stored, nil
+}
+
+// choose checks the choice of a message where it differs from the
+// conversation's: a model the gateway lists now, under any of its names, and
+// a collection the member may read now, under the name RAG gives it. The
+// conversation's own choice is kept as it is: a model the gateway no longer
+// serves fails the reply, as it always has.
+func (s *Service) choose(ctx context.Context, owner domain.Owner, gatewayToken string, conversation domain.Conversation, model, collectionID string) (*domain.Collection, error) {
+	if model != conversation.Model {
+		models, err := s.listModels(ctx, owner.TenantID, gatewayToken)
+		if err != nil {
+			return nil, fmt.Errorf("list chat models: %w", err)
+		}
+		if !offers(models, model) {
+			return nil, domain.ErrUnknownModel
+		}
+	}
+	switch {
+	case collectionID == "":
+		return nil, nil
+	case conversation.Collection != nil && conversation.Collection.ID == collectionID:
+		return conversation.Collection, nil
+	}
+	return s.collection(ctx, owner, gatewayToken, collectionID)
 }
 
 // inFlight refuses a new message while the last one awaits its reply or its

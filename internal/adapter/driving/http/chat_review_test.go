@@ -173,6 +173,42 @@ func TestAHeldMessageIsGivenBackInItsConversation(t *testing.T) {
 	}
 }
 
+// A message to another model is previewed with that model's rules, given
+// back with it, and sent to it once confirmed.
+func TestAHeldMessageKeepsTheModelItIsAddressedTo(t *testing.T) {
+	f := newReviewFixture(t)
+	rec := f.post(t, "/o/main/chat", url.Values{"model": {"acme/large"}, "message": {"Bonjour, je suis Jean"}})
+	path := sentLocation(t, rec)
+	f.settle(t, path)
+
+	if rec := f.post(t, path+"/messages", url.Values{"model": {"acme/small"}, "message": {"Et Jean ?"}}); rec.Code != http.StatusSeeOther {
+		t.Fatalf("send status=%d", rec.Code)
+	}
+	held := f.heldMessage(t, path)
+	if held.Model != "acme/small" {
+		t.Fatalf("held message model = %q, want acme/small", held.Model)
+	}
+	assertContains(t, pageRequest(t, f.handler, path, false).Body.String(), "avant de le transmettre à Small.")
+
+	rec = f.post(t, path+"/messages/"+strconv.FormatInt(held.ID, 10)+"/edit", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("edit status=%d", rec.Code)
+	}
+	assertContains(t, rec.Body.String(), ">Et Jean ?</textarea>", `value="acme/small" selected>Small</option>`, `data-switch-from="acme/large" class=`)
+
+	if rec := f.post(t, path+"/messages", url.Values{"model": {"acme/small"}, "message": {"Et Jean ?"}}); rec.Code != http.StatusSeeOther {
+		t.Fatalf("send again status=%d", rec.Code)
+	}
+	held = f.heldMessage(t, path)
+	if rec := f.post(t, path+"/messages/"+strconv.FormatInt(held.ID, 10)+"/confirm", nil); rec.Code != http.StatusSeeOther {
+		t.Fatalf("confirm status=%d", rec.Code)
+	}
+	f.settle(t, path)
+	if last := f.xolo.lastRequest(); !strings.Contains(last, `"model":"acme/small"`) || !strings.Contains(last, `"content":"Et Jean ?"`) {
+		t.Fatalf("request = %s, want the message as typed for acme/small", last)
+	}
+}
+
 func TestReviewActionsRefuseAnUnknownMessage(t *testing.T) {
 	f := newReviewFixture(t)
 	path := f.hold(t, "Je suis Jean")
