@@ -28,8 +28,8 @@ var errAttachmentsTooLarge = errors.New("attached documents are too large")
 // names of every file chosen, which a refusal asks to attach again.
 type composerForm struct {
 	Model string
-	// Collection is the RAG collection chosen for a new conversation, empty
-	// for none.
+	// Collection is the RAG collection chosen for the message, empty for
+	// none.
 	Collection string
 	Message    string
 	Uploads    []chatdomain.Upload
@@ -39,7 +39,7 @@ type composerForm struct {
 // refused is the composer given back after a refusal: the message, and the
 // documents chosen, to attach again.
 func (f composerForm) refused(fieldError string) composerState {
-	return composerState{Draft: f.Message, FieldError: fieldError, Reattach: f.Files}
+	return composerState{Draft: f.Message, FieldError: fieldError, Reattach: f.Files, Model: f.Model, Collection: f.Collection}
 }
 
 // isAttachmentRefusal reports a form refused for its files, which keeps its

@@ -181,15 +181,18 @@ it is not an authenticity signature. See [adoption](provisioning-adoption.md).
       archive over 10,000 entries or 64 MiB once expanded is refused before it
       is read, and a parser panic only refuses the document.
 - [ ] Every prompt and the conversation history go to the Xolo gateway, and
-      through it to the model providers it routes to. Record both in the
-      processor inventory, with where they process and retain data. In
-      `delegated` mode, the gateway is the endpoint of the tenant's service
-      binding, written by the control plane, and it also receives the
+      through it to the model providers it routes to. A member may pick
+      another model before any message: that model's provider then receives
+      the whole history, documents included, under the pseudonymization rules
+      Xolo applies to it, which the composer says before sending. Record
+      both in the processor inventory, with where they process and retain
+      data. In `delegated` mode, the gateway is the endpoint of the tenant's
+      service binding, written by the control plane, and it also receives the
       member's access token and organization ID, to apply and report the
       member's own budget. The binding itself holds no personal data.
-- [ ] In a conversation linked to a RAG collection, RAG receives the
-      retrieval query, the last user message as typed, before each
-      generation, with the member's access token for the `rag` audience, at
+- [ ] For a message addressed to a RAG collection, RAG receives the
+      retrieval query, that message as typed, before each generation of its
+      reply, with the member's access token for the `rag` audience, at
       the endpoint of the tenant's RAG service binding. It receives nothing
       else of the conversation: no history, no reply, no document text, no
       file name. Xolo's pseudonymization does not apply to that query. Record
@@ -210,11 +213,13 @@ it is not an authenticity signature. See [adoption](provisioning-adoption.md).
       retention. A grant revoked in RAG fails the next reply but does not
       remove the references already kept. A reply that quotes a passage is
       part of the reply and follows its rules.
-- [ ] A conversation linked to a RAG collection keeps the collection's ID and
-      its name when it was linked, in `chat_conversations`, under the same
-      forced tenant RLS, and they go with the conversation. A collection name
-      may itself be personal data. Listing the readable collections, as the
-      new conversation page renders and again at the first message, sends
+- [ ] A member message addressed to a RAG collection keeps the collection's
+      ID and its name when it was chosen, in `chat_messages`, and its
+      conversation those of its latest member message, in
+      `chat_conversations`, under the same forced tenant RLS; they go with the
+      message and the conversation. A collection name may itself be personal
+      data. Listing the readable collections, as a chat page renders and again
+      when a message chooses another collection, sends
       RAG only the organization ID and the member's access token, never
       conversation content, and logs carry the error class of a failed list,
       never the token.

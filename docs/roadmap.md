@@ -487,8 +487,7 @@ implementation order.
 
 - Per-tenant branding, provisioned by the console as an App Covenant resource.
 - Pinned conversations; content search; tools; token and cost details per
-  reply; changing the model of a conversation; editing a sent message; bulk
-  export and delete.
+  reply; editing a sent message; bulk export and delete.
 - English UI and translations.
 - Links to the Xolo console for tenant owners.
 - A read-only, resolved model profile in Xolo (or a provisioning scope

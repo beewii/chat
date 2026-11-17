@@ -336,7 +336,10 @@ model dialog, searchable and filtered by declared capability (its declared
 description, capabilities, context and price, and what the gateway does with
 its messages; a native select without JavaScript,
 a plain label when only one model is offered; `CHAT_XOLO_DEFAULT_MODEL` is
-preselected when listed), and sends a message. The composer is a floating
+preselected when listed), and sends a message. Each later message may go to
+another model: the composer of a conversation preselects the model of its
+latest message, says that another one receives the whole conversation, and
+offers another when Xolo no longer serves it. The composer is a floating
 card with round attach, send and stop actions; the draft stays editable while
 a reply generates, and the conversation follows the reply with the
 message-scroller primitive, with "Aller à la fin" once the member scrolls up.
@@ -389,9 +392,9 @@ disabled. Without `CHAT_XOLO_API_TOKEN`, the chat pages say that no gateway is
 configured. Prompts and replies are never logged; logs carry conversation IDs,
 model names and gateway errors only.
 
-Each reply also keeps the model Xolo reports serving it, the `model` of its
-stream chunks, and its header shows it beside the conversation's model when
-they differ: for a virtual model such as a smart router, the provider
+Each reply is named after the model of the message it answers, and also
+keeps the model Xolo reports serving it, the `model` of its stream chunks,
+which its header shows beside it when they differ: for a virtual model such as a smart router, the provider
 identifier of the model its pipeline chose (for example
 `default-smart via mistral-small-latest`). This is the provider's identifier as
 Xolo reports it, not the Xolo model name, and when a pipeline falls back to
@@ -415,23 +418,25 @@ chat pages; the conversations stay readable. See
 [Authentication](docs/authentication.md#delegated-gateway-access-deviation) for
 the stored token.
 
-With `CHAT_RAG_SERVICE` set (delegated mode only), a member may link a new
-conversation to one RAG collection they can read, chosen beside the model and
-fixed with it by the first message. The chat follows the tenant's binding to
-that application, written by the control plane like the gateway's, and calls
+With `CHAT_RAG_SERVICE` set (delegated mode only), a member may address each
+message to one RAG collection they can read, chosen beside the model; a
+conversation preselects the collection of its latest message. The chat
+follows the tenant's binding to that application, written by the control
+plane like the gateway's, and calls
 RAG's retrieval API there with the same access token: its audience must also
 include the RAG binding's, so with Dex add `audience:server:client_id:rag` to
 `CHAT_AUTH_OIDC_SCOPES` and `trustedPeers: [chat]` to the `rag` client;
-sessions opened before then sign in again. The new conversation page lists
-the collections as it renders, within three seconds. Without a RAG binding,
+sessions opened before then sign in again. The chat pages list the
+collections as they render, within three seconds. Without a RAG binding,
 with a suspended one or no readable collection, no choice shows; when RAG
-cannot be read, the page says so and the member writes without a collection.
-The chat stores the collection's ID and name with the conversation, never a
+cannot be read, the page says so, a new conversation starts without a
+collection and a further message keeps its conversation's.
+The chat stores the collection's ID and name with each message, never a
 passage.
 
-In such a conversation, every reply, regenerations and resumptions included,
-first retrieves up to six passages from RAG with the member's last message as
-typed (without its documents, cut to 2,000 characters). The request to Xolo
+For a message addressed to a collection, every reply, regenerations and
+resumptions included, first retrieves up to six passages from RAG with that
+message as typed (without its documents, cut to 2,000 characters). The request to Xolo
 then carries a system turn with the citation rules, the history, and the
 numbered passages after the last message, for that request only: neither the
 rules nor the passages are stored, logged or exported. The reply cites them as
@@ -483,7 +488,7 @@ serves the `llm-models` and `personal-models` provisioning families (Xolo
 #174); an older one leaves every profile unavailable. The composer of a new conversation then
 says whether the gateway is configured to pseudonymize the messages of the
 selected model, and the model list says it for each model; an open
-conversation says it for its model. The status is an icon next to the model
+conversation does the same. The status is an icon next to the model
 in the composer, a checked shield when a pseudonymizer step is found (a
 middleware around the model or a plugin of its virtual model), a crossed grey
 one otherwise, its label in a tooltip. The notice describes the configuration,

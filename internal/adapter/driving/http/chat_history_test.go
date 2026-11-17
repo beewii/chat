@@ -316,9 +316,9 @@ func TestExportConversationAsMarkdown(t *testing.T) {
 	f.store.mu.Lock()
 	stored := f.store.conversations[0]
 	stored.messages = append(stored.messages,
-		chatdomain.Message{ID: 10, Role: chatdomain.RoleUser, Status: chatdomain.StatusComplete, Content: "Et ensuite ?"},
+		chatdomain.Message{ID: 10, Role: chatdomain.RoleUser, Status: chatdomain.StatusComplete, Content: "Et ensuite ?", Model: "acme/small"},
 		chatdomain.Message{ID: 11, Role: chatdomain.RoleAssistant, Status: chatdomain.StatusStopped, Content: "Une partie"},
-		chatdomain.Message{ID: 12, Role: chatdomain.RoleUser, Status: chatdomain.StatusComplete, Content: "Encore ?"},
+		chatdomain.Message{ID: 12, Role: chatdomain.RoleUser, Status: chatdomain.StatusComplete, Content: "Encore ?", Model: "acme/small"},
 		chatdomain.Message{ID: 13, Role: chatdomain.RoleAssistant, Status: chatdomain.StatusFailed, Failure: chatdomain.FailureRateLimited},
 	)
 	f.store.mu.Unlock()

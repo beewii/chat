@@ -211,8 +211,9 @@ func TestStartLinksTheChosenCollection(t *testing.T) {
 	}
 	full, fragment := pageBodies(t, f.handler, path)
 	for _, body := range []string{full, fragment} {
-		assertContains(t, body, `data-conversation-collection>Collection : Politiques</span>`)
-		refuteContains(t, body, `name="collection"`)
+		// The next message starts from the conversation's collection.
+		assertContains(t, body, `data-conversation-collection>Collection : Politiques</span>`,
+			`id="composer-collection" name="collection"`, `value="21111111-2222-4333-8444-555555555555" selected>Politiques</option>`)
 	}
 
 	// Without a collection, nothing is linked and RAG is not read at start.
@@ -220,6 +221,59 @@ func TestStartLinksTheChosenCollection(t *testing.T) {
 	path = f.start(t, "Sans collection")
 	if collections := f.collections(); len(collections) != 2 || collections[0] != nil || len(f.rag.requests()) != calls {
 		t.Fatalf("stored collections = %+v, RAG calls %d, want %d", collections, len(f.rag.requests()), calls)
+	}
+	refuteContains(t, pageRequest(t, f.handler, path, false).Body.String(), "data-conversation-collection")
+}
+
+// Each message chooses its collection, the conversation's preselected: it
+// may change, go, or stay while the collections cannot be read.
+func TestAMessageChoosesItsCollection(t *testing.T) {
+	const juridique = "31111111-2222-4333-8444-555555555555"
+	f := newRAGFixture(t, nil, ragToken, http.StatusOK, ragCollections)
+	path := f.start(t, "Bonjour")
+	if len(f.rag.retrieved()) != 0 {
+		t.Fatal("a message without a collection was retrieved from")
+	}
+
+	rec := f.post(t, path+"/messages", url.Values{"model": {"acme/large"}, "collection": {juridique}, "message": {"Et le droit ?"}})
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("send status=%d", rec.Code)
+	}
+	f.settle(t, path)
+	if retrievals := f.rag.retrieved(); len(retrievals) != 1 || !strings.Contains(retrievals[0], `"query":"Et le droit ?"`) || !strings.Contains(retrievals[0], `"collection_id":"`+juridique+`"`) {
+		t.Fatalf("retrievals = %q", retrievals)
+	}
+	full, fragment := pageBodies(t, f.handler, path)
+	for _, body := range []string{full, fragment} {
+		assertContains(t, body, `data-conversation-collection>Collection : Juridique</span>`, `value="`+juridique+`" selected>Juridique</option>`)
+	}
+
+	// A collection the member may not read keeps the draft and its choice.
+	rec = f.post(t, path+"/messages", url.Values{"model": {"acme/large"}, "collection": {"41111111-2222-4333-8444-555555555555"}, "message": {"Ailleurs"}})
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("unreadable collection status=%d", rec.Code)
+	}
+	assertContains(t, rec.Body.String(), "Choisissez une collection que vous pouvez lire, ou aucune.", ">Ailleurs</textarea>")
+
+	// Collections that cannot be read leave the next message with the
+	// conversation's.
+	f.rag.mu.Lock()
+	f.rag.status, f.rag.body = http.StatusServiceUnavailable, `{"code": "unavailable"}`
+	f.rag.mu.Unlock()
+	body := pageRequest(t, f.handler, path, false).Body.String()
+	assertContains(t, body, `<input type="hidden" name="collection" value="`+juridique+`">`, "Vos collections ne peuvent pas être lues pour le moment : le message garde la collection de la conversation.")
+	refuteContains(t, body, `id="composer-collection"`)
+	f.rag.mu.Lock()
+	f.rag.status, f.rag.body = http.StatusOK, ragCollections
+	f.rag.mu.Unlock()
+
+	// No collection is never retrieved from, and unlinks the conversation.
+	if rec := f.post(t, path+"/messages", url.Values{"model": {"acme/large"}, "collection": {""}, "message": {"Sans source"}}); rec.Code != http.StatusSeeOther {
+		t.Fatalf("send without a collection status=%d", rec.Code)
+	}
+	f.settle(t, path)
+	if len(f.rag.retrieved()) != 1 {
+		t.Fatalf("retrievals = %d, want 1", len(f.rag.retrieved()))
 	}
 	refuteContains(t, pageRequest(t, f.handler, path, false).Body.String(), "data-conversation-collection")
 }

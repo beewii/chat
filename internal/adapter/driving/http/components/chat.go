@@ -76,18 +76,22 @@ type Composer struct {
 	FieldError string
 	// ModelLabel names the model the message goes to.
 	ModelLabel string
-	// Models and Selected offer the model choice of a new conversation; an
-	// open conversation keeps its model and sets neither, but Model.
+	// Models and Selected offer the model of the message. Model is the one
+	// it goes to when no model can be offered, as when the gateway cannot
+	// list them for an open conversation.
 	Models   []chatdomain.Model
 	Selected string
 	Model    string
+	// Current is the model of an open conversation's latest message:
+	// choosing another tells that the whole conversation goes to it.
+	Current string
 	// Profiles tell what the gateway applies to each model; nil when the
 	// chat does not read them.
 	Profiles map[string]chatdomain.ModelProfile
-	// Collections offer the RAG collection of a new conversation beside the
+	// Collections offer the RAG collection of the message beside the
 	// model, with Collection the one chosen, empty for none; none is offered
 	// when the list is empty. CollectionsFailed says that they could not be
-	// read.
+	// read: a Collection chosen then still goes with the message.
 	Collections       []chatdomain.Collection
 	Collection        string
 	CollectionsFailed bool
@@ -159,7 +163,7 @@ type pseudonymizationNotice struct {
 
 // MessageView is how a message renders in its conversation.
 type MessageView struct {
-	// Model is the conversation's model, named ModelLabel.
+	// Model is the model the message was addressed to, named ModelLabel.
 	Model      string
 	ModelLabel string
 	// ReplyPath is the path of the reply's routes; MessagePath that of a
@@ -168,6 +172,22 @@ type MessageView struct {
 	MessagePath string
 	// Latest marks the last message, whose reply can be regenerated.
 	Latest bool
+}
+
+// MessageViews are the views of a conversation's messages, oldest first,
+// each named after the model it was addressed to: a reply, the one of the
+// member message it answers. models name them; replyPath and messagePath
+// give each message its routes.
+func MessageViews(messages []chatdomain.Message, models []chatdomain.Model, replyPath, messagePath func(int64) string) []MessageView {
+	views := make([]MessageView, len(messages))
+	var model string
+	for i, m := range messages {
+		if m.Role == chatdomain.RoleUser {
+			model = m.Model
+		}
+		views[i] = MessageView{Model: model, ModelLabel: ModelLabel(model, models), ReplyPath: replyPath(m.ID), MessagePath: messagePath(m.ID), Latest: i == len(messages)-1}
+	}
+	return views
 }
 
 // replyLabel names a reply's article after its model, and the model that
@@ -180,7 +200,7 @@ func replyLabel(ctx context.Context, m chatdomain.Message, view MessageView) str
 }
 
 // ServedModel is the model that served a reply when it is worth naming
-// beside the conversation's model, model, named label: one the gateway
+// beside the model it was addressed to, model, named label: one the gateway
 // reported that is neither of them, such as the provider identifier a
 // virtual model routed the reply to.
 func ServedModel(m chatdomain.Message, model, label string) string {

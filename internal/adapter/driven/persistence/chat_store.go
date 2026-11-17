@@ -27,7 +27,7 @@ func NewChatStore(pool *pgxpool.Pool) *ChatStore { return &ChatStore{pool: pool}
 
 const (
 	conversationColumns = `id, title, model, collection_id, collection_name, created_at, updated_at`
-	messageColumns      = `id, role, status, COALESCE(failure, ''), content, created_at, COALESCE(preview, ''), replacements, COALESCE(served_model, '')`
+	messageColumns      = `id, role, status, COALESCE(failure, ''), content, created_at, COALESCE(preview, ''), replacements, COALESCE(served_model, ''), COALESCE(model, ''), collection_id, collection_name`
 )
 
 // storedReplacement is the JSON form of a replacement in chat_messages.
@@ -40,10 +40,8 @@ type storedReplacement struct {
 func (s *ChatStore) CreateConversation(ctx context.Context, owner domain.Owner, conversation domain.NewConversation, first domain.MemberMessage) (domain.Conversation, domain.Message, error) {
 	var created domain.Conversation
 	var reply domain.Message
-	var collectionID, collectionName *string
-	if conversation.Collection != nil {
-		collectionID, collectionName = &conversation.Collection.ID, &conversation.Collection.Name
-	}
+	collectionID, collectionName := collectionColumns(conversation.Collection)
+	first.Model, first.Collection = conversation.Model, conversation.Collection
 	err := withTenant(ctx, s.pool, owner.TenantID, func(tx pgx.Tx) error {
 		if err := requireLiveOwner(ctx, tx, owner); err != nil {
 			return err
@@ -66,7 +64,8 @@ func (s *ChatStore) CreateConversation(ctx context.Context, owner domain.Owner, 
 }
 
 // SubmitMessage relies on the conversation lock and the one-in-flight index
-// to refuse a message while another is held or awaits its reply.
+// to refuse a message while another is held or awaits its reply. The
+// conversation takes the message's choice in the same transaction.
 func (s *ChatStore) SubmitMessage(ctx context.Context, owner domain.Owner, conversationID string, message domain.MemberMessage) (domain.Message, error) {
 	var reply domain.Message
 	err := withTenant(ctx, s.pool, owner.TenantID, func(tx pgx.Tx) error {
@@ -85,7 +84,14 @@ func (s *ChatStore) SubmitMessage(ctx context.Context, owner domain.Owner, conve
 		case !errors.Is(err, pgx.ErrNoRows):
 			return err
 		}
-		reply, err = insertTurn(ctx, tx, owner.TenantID, conversationID, message)
+		if reply, err = insertTurn(ctx, tx, owner.TenantID, conversationID, message); err != nil {
+			return err
+		}
+		collectionID, collectionName := collectionColumns(message.Collection)
+		_, err = tx.Exec(ctx, `
+			UPDATE chat_conversations SET model = $3, collection_id = $4, collection_name = $5
+			WHERE tenant_id = $1 AND id = $2`,
+			owner.TenantID, conversationID, message.Model, collectionID, collectionName)
 		return err
 	})
 	if err != nil {
@@ -127,12 +133,12 @@ func (s *ChatStore) ConfirmMessage(ctx context.Context, owner domain.Owner, conv
 }
 
 // WithdrawMessage deletes a held message, with its documents by cascade, and
-// the conversation it leaves empty.
+// the conversation it leaves empty; a conversation that remains takes back
+// the choice of its latest member message.
 func (s *ChatStore) WithdrawMessage(ctx context.Context, owner domain.Owner, conversationID string, messageID int64) (domain.Draft, error) {
 	var draft domain.Draft
 	err := withTenant(ctx, s.pool, owner.TenantID, func(tx pgx.Tx) error {
-		var conversation domain.Conversation
-		if err := lockConversation(ctx, tx, owner, conversationID, &conversation); err != nil {
+		if err := lockConversation(ctx, tx, owner, conversationID, nil); err != nil {
 			return err
 		}
 		rows, err := tx.Query(ctx, `
@@ -147,17 +153,29 @@ func (s *ChatStore) WithdrawMessage(ctx context.Context, owner domain.Owner, con
 		if draft.Documents, err = pgx.CollectRows(rows, pgx.RowTo[string]); err != nil {
 			return err
 		}
+		var collectionID, collectionName *string
 		err = tx.QueryRow(ctx, `
 			DELETE FROM chat_messages
 			WHERE tenant_id = $1 AND conversation_id = $2 AND id = $3 AND status = 'review'
-			RETURNING content`,
-			owner.TenantID, conversationID, messageID).Scan(&draft.Content)
+			RETURNING content, model, collection_id, collection_name`,
+			owner.TenantID, conversationID, messageID).Scan(&draft.Content, &draft.Model, &collectionID, &collectionName)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return domain.ErrNoReview
 		} else if err != nil {
 			return err
 		}
-		draft.Model, draft.Collection = conversation.Model, conversation.Collection
+		draft.Collection = collectionOf(collectionID, collectionName)
+		if _, err := tx.Exec(ctx, `
+			UPDATE chat_conversations c SET model = m.model, collection_id = m.collection_id, collection_name = m.collection_name
+			FROM (
+				SELECT model, collection_id, collection_name FROM chat_messages
+				WHERE tenant_id = $1 AND conversation_id = $2 AND role = 'user'
+				ORDER BY id DESC LIMIT 1
+			) m
+			WHERE c.tenant_id = $1 AND c.id = $2`,
+			owner.TenantID, conversationID); err != nil {
+			return err
+		}
 		tag, err := tx.Exec(ctx, `
 			DELETE FROM chat_conversations c
 			WHERE tenant_id = $1 AND id = $2
@@ -420,13 +438,14 @@ func insertTurn(ctx context.Context, tx pgx.Tx, tenantID, conversationID string,
 	if err != nil {
 		return domain.Message{}, err
 	}
+	collectionID, collectionName := collectionColumns(message.Collection)
 	if message.Held {
 		var held domain.Message
 		if err := scanMessage(tx.QueryRow(ctx, `
-			INSERT INTO chat_messages (tenant_id, conversation_id, role, status, content, preview, replacements)
-			VALUES ($1, $2, 'user', 'review', $3, NULLIF($4, ''), $5)
+			INSERT INTO chat_messages (tenant_id, conversation_id, role, status, content, preview, replacements, model, collection_id, collection_name)
+			VALUES ($1, $2, 'user', 'review', $3, NULLIF($4, ''), $5, $6, $7, $8)
 			RETURNING `+messageColumns,
-			tenantID, conversationID, message.Content, message.Preview, replacements), &held); err != nil {
+			tenantID, conversationID, message.Content, message.Preview, replacements, message.Model, collectionID, collectionName), &held); err != nil {
 			return domain.Message{}, err
 		}
 		held.Documents = message.Documents
@@ -434,10 +453,10 @@ func insertTurn(ctx context.Context, tx pgx.Tx, tenantID, conversationID string,
 	}
 	var messageID int64
 	if err := tx.QueryRow(ctx, `
-		INSERT INTO chat_messages (tenant_id, conversation_id, role, status, content, replacements)
-		VALUES ($1, $2, 'user', 'complete', $3, $4)
+		INSERT INTO chat_messages (tenant_id, conversation_id, role, status, content, replacements, model, collection_id, collection_name)
+		VALUES ($1, $2, 'user', 'complete', $3, $4, $5, $6, $7)
 		RETURNING id`,
-		tenantID, conversationID, message.Content, replacements).Scan(&messageID); err != nil {
+		tenantID, conversationID, message.Content, replacements, message.Model, collectionID, collectionName).Scan(&messageID); err != nil {
 		return domain.Message{}, err
 	}
 	if err := insertDocuments(ctx, tx, tenantID, messageID, message.Documents); err != nil {
@@ -557,9 +576,11 @@ func insertCitations(ctx context.Context, tx pgx.Tx, tenantID string, messageID 
 
 func scanMessage(row pgx.Row, message *domain.Message) error {
 	var replacements []byte
-	if err := row.Scan(&message.ID, &message.Role, &message.Status, &message.Failure, &message.Content, &message.CreatedAt, &message.Preview, &replacements, &message.ServedModel); err != nil {
+	var collectionID, collectionName *string
+	if err := row.Scan(&message.ID, &message.Role, &message.Status, &message.Failure, &message.Content, &message.CreatedAt, &message.Preview, &replacements, &message.ServedModel, &message.Model, &collectionID, &collectionName); err != nil {
 		return err
 	}
+	message.Collection = collectionOf(collectionID, collectionName)
 	if len(replacements) == 0 {
 		return nil
 	}
@@ -579,11 +600,24 @@ func scanConversation(row pgx.Row, conversation *domain.Conversation) error {
 	if err := row.Scan(&conversation.ID, &conversation.Title, &conversation.Model, &collectionID, &collectionName, &conversation.CreatedAt, &conversation.UpdatedAt); err != nil {
 		return err
 	}
-	conversation.Collection = nil
-	if collectionID != nil && collectionName != nil {
-		conversation.Collection = &domain.Collection{ID: *collectionID, Name: *collectionName}
-	}
+	conversation.Collection = collectionOf(collectionID, collectionName)
 	return nil
+}
+
+// collectionColumns are the stored identifier and name of a collection, both
+// NULL for none.
+func collectionColumns(collection *domain.Collection) (id, name *string) {
+	if collection == nil {
+		return nil, nil
+	}
+	return &collection.ID, &collection.Name
+}
+
+func collectionOf(id, name *string) *domain.Collection {
+	if id == nil || name == nil {
+		return nil
+	}
+	return &domain.Collection{ID: *id, Name: *name}
 }
 
 // chatError hides missing, foreign, malformed and deleted-scope conversations,

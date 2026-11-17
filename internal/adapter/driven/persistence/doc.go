@@ -192,4 +192,15 @@
 // Migration 000027 adds chat_messages.served_model, the model the gateway
 // reported serving a reply, null for a member message and when it reported
 // none; FinishReply writes it with the final state, and rollback forgets it.
+// Migration 000028 adds the choice of each member message,
+// chat_messages.model, collection_id and collection_name, set for member
+// messages only, the collection both or neither, under check constraints. It
+// backfills them from their conversation, lifting the forced RLS of both
+// tables for its transaction only, as migration 000006 does. Member messages
+// are stored with their choice; SubmitMessage makes it the conversation's in
+// the same transaction, and WithdrawMessage gives it back with the draft and
+// restores the conversation's from its latest member message, so the
+// conversation columns always hold the choice of its latest member message.
+// Rollback drops them: every reply then reads as generated with its
+// conversation's latest choice.
 package persistence

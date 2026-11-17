@@ -149,9 +149,14 @@ func (h *handler) exportConversation(w http.ResponseWriter, r *http.Request) {
 		h.logger.WarnContext(r.Context(), "list chat models", "error", err)
 	}
 	ctx := r.Context()
-	label := appcomponents.ModelLabel(conversation.Model, models)
 	parts := []string{"# " + conversation.Title}
+	// Each reply is named after the model of the message it answers.
+	var model, label string
 	for _, message := range messages {
+		if message.Role == chatdomain.RoleUser {
+			model = message.Model
+			label = appcomponents.ModelLabel(model, models)
+		}
 		switch {
 		case message.Status == chatdomain.StatusReview:
 			// Not sent: it waits for the member's review.
@@ -171,7 +176,7 @@ func (h *handler) exportConversation(w http.ResponseWriter, r *http.Request) {
 			speaker := t(ctx, "chat.export.speaker", label)
 			// The gateway names the served model: it reads literally, as the
 			// references below do.
-			if served := appcomponents.ServedModel(message, conversation.Model, label); served != "" {
+			if served := appcomponents.ServedModel(message, model, label); served != "" {
 				speaker = t(ctx, "chat.export.speaker_served", label, markdownText(served))
 			}
 			reply := "**" + speaker + "**"

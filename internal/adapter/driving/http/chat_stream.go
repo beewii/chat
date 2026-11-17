@@ -153,7 +153,7 @@ func (h *handler) streamReply(w http.ResponseWriter, r *http.Request) {
 		// swapped too when the conversation can be read.
 		if loaded {
 			if state.Conversation, state.Messages, err = h.chat.Conversation(r.Context(), owner, conversationID); err == nil {
-				state.Models, state.Profiles = h.servedModels(r)
+				h.readChoice(r, &state)
 				if err := h.renderStreamComposer(ctxWithBrand, state, &done); err != nil {
 					return
 				}
@@ -163,8 +163,12 @@ func (h *handler) streamReply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	state.Models, state.Profiles = h.servedModels(r)
-	label := appcomponents.ModelLabel(state.Conversation.Model, state.Models)
+	h.readChoice(r, &state)
+	views := appcomponents.MessageViews(state.Messages, state.Models, func(id int64) string {
+		return replyPath(access.Organization.Slug, conversationID, id)
+	}, func(id int64) string {
+		return messagePath(access.Organization.Slug, conversationID, id)
+	})
 	// The reply's article gives way to the conversation from the reply on:
 	// another tab may have sent a newer message, whose pending reply then
 	// streams here, or which waits for its review, or regenerated the reply
@@ -173,14 +177,7 @@ func (h *handler) streamReply(w http.ResponseWriter, r *http.Request) {
 		if m.ID < replyID {
 			continue
 		}
-		view := appcomponents.MessageView{
-			Model:       state.Conversation.Model,
-			ModelLabel:  label,
-			ReplyPath:   replyPath(access.Organization.Slug, conversationID, m.ID),
-			MessagePath: messagePath(access.Organization.Slug, conversationID, m.ID),
-			Latest:      i == len(state.Messages)-1,
-		}
-		if err := appcomponents.ChatMessage(m, view).Render(ctxWithBrand, &done); err != nil {
+		if err := appcomponents.ChatMessage(m, views[i]).Render(ctxWithBrand, &done); err != nil {
 			h.logger.ErrorContext(r.Context(), "render streamed reply", "error", err)
 			return
 		}

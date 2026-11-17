@@ -120,7 +120,7 @@ func TestAMessageWithReplacedValuesIsHeldForReview(t *testing.T) {
 	if _, _, calls := completer.sent(); calls != 0 {
 		t.Fatalf("a held message reached the gateway %d times", calls)
 	}
-	if _, err := service.SendMessage(context.Background(), owner, "", conversation.ID, "Autre", nil); !errors.Is(err, domain.ErrReviewPending) {
+	if _, err := service.SendMessage(context.Background(), owner, "", conversation.ID, "", "", "Autre", nil); !errors.Is(err, domain.ErrReviewPending) {
 		t.Errorf("SendMessage() while held error = %v, want ErrReviewPending", err)
 	}
 
@@ -212,7 +212,7 @@ func TestSendMessagePreviewsWithTheConversationsModelAndHistory(t *testing.T) {
 	}
 	follow(t, service, conversation.ID, reply.ID)
 
-	held, err := service.SendMessage(context.Background(), owner, "", conversation.ID, "Et Jean ?", nil)
+	held, err := service.SendMessage(context.Background(), owner, "", conversation.ID, "", "", "Et Jean ?", nil)
 	if err != nil || held.Status != domain.StatusReview {
 		t.Fatalf("SendMessage() = %+v, %v, want a held message", held, err)
 	}
@@ -266,7 +266,7 @@ func TestAHeldMessageGivesItsPlaceBack(t *testing.T) {
 		conversation = started
 	}
 	calls := len(pseudonymizer.recorded())
-	if _, err := service.SendMessage(context.Background(), owner, "", conversation.ID, "Et Jean ?", nil); !errors.Is(err, domain.ErrReviewPending) {
+	if _, err := service.SendMessage(context.Background(), owner, "", conversation.ID, "", "", "Et Jean ?", nil); !errors.Is(err, domain.ErrReviewPending) {
 		t.Fatalf("SendMessage() while held error = %v, want ErrReviewPending", err)
 	}
 	if len(pseudonymizer.recorded()) != calls {

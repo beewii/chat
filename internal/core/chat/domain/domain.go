@@ -5,6 +5,7 @@ package domain
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -149,17 +150,20 @@ const (
 	FailureCollectionUnreadable Failure = "collection_unreadable"
 )
 
+// Conversation holds the choice of its latest member message, which the
+// next one starts from: its Model, and the RAG Collection it is addressed
+// to, as RAG named it then, nil for none.
 type Conversation struct {
-	ID    string
-	Title string
-	Model string
-	// Collection is the RAG collection the conversation is linked to, as RAG
-	// named it then; nil when it is not linked.
+	ID         string
+	Title      string
+	Model      string
 	Collection *Collection
 	CreatedAt  time.Time
 	UpdatedAt  time.Time
 }
 
+// NewConversation is a conversation to start, with the choice of its first
+// message.
 type NewConversation struct {
 	Title      string
 	Model      string
@@ -187,23 +191,32 @@ type Message struct {
 	// ServedModel is the model the gateway reported serving a reply, empty
 	// when it reported none.
 	ServedModel string
+	// Model and Collection are the choice of a member message: the model
+	// and the RAG collection it is addressed to, nil for none, which its
+	// reply is generated with. A reply carries neither (ChoiceOf).
+	Model      string
+	Collection *Collection
 }
 
-// MemberMessage is a member message ready to store. A Held message waits for
-// the member to review its Preview and those of its Documents. Replacements
-// cover the message and its Documents.
+// MemberMessage is a member message ready to store, addressed to Model and
+// Collection, nil for none. A Held message waits for the member to review
+// its Preview and those of its Documents. Replacements cover the message and
+// its Documents.
 type MemberMessage struct {
 	Content      string
 	Preview      string
 	Replacements []Replacement
 	Documents    []Document
 	Held         bool
+	Model        string
+	Collection   *Collection
 }
 
-// Draft is a held message given back to the member to edit. Model is its
-// conversation's model; ConversationDeleted reports that the message was the
-// conversation's only one, so the conversation went with it. Documents names
-// the documents it carried, which are not kept and must be attached again.
+// Draft is a held message given back to the member to edit, with the
+// choice it was addressed to; ConversationDeleted reports that the message
+// was the conversation's only one, so the conversation went with it.
+// Documents names the documents it carried, which are not kept and must be
+// attached again.
 type Draft struct {
 	Content    string
 	Model      string
@@ -291,6 +304,19 @@ func History(messages []Message) []Turn {
 		}
 	}
 	return turns
+}
+
+// ChoiceOf returns the model and the RAG collection of the message id
+// among messages: a member message's own, and for a reply those of the
+// member message it answers. It returns none when id is not there.
+func ChoiceOf(messages []Message, id int64) (string, *Collection) {
+	i := slices.IndexFunc(messages, func(message Message) bool { return message.ID == id })
+	for ; i >= 0; i-- {
+		if messages[i].Role == RoleUser {
+			return messages[i].Model, messages[i].Collection
+		}
+	}
+	return "", nil
 }
 
 // FailureFor classifies why the gateway could not finish a reply.

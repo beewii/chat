@@ -129,7 +129,7 @@ func TestStartConversationLinksAReadableCollection(t *testing.T) {
 
 	// A further message keeps the link and never reads RAG again.
 	calls := len(rag.accesses)
-	if _, err := service.SendMessage(context.Background(), owner, "member-token", conversation.ID, "Encore", nil); err != nil {
+	if _, err := service.SendMessage(context.Background(), owner, "member-token", conversation.ID, "", "", "Encore", nil); err != nil {
 		t.Fatal(err)
 	}
 	if stored, _, _ := store.Conversation(context.Background(), owner, conversation.ID); !reflect.DeepEqual(stored.Collection, &policies) || len(rag.accesses) != calls {
@@ -233,7 +233,7 @@ func TestACitedReplyKeepsTheReferencesOfItsPassagesOnly(t *testing.T) {
 
 	// A follow-up retrieves with its own message, and the history it sends
 	// holds no earlier source or rule.
-	pending, err := service.SendMessage(context.Background(), owner, "member-token", conversation.ID, "And expenses?", nil)
+	pending, err := service.SendMessage(context.Background(), owner, "member-token", conversation.ID, "", "", "And expenses?", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -309,7 +309,7 @@ func TestARetrievalFailureFailsTheReplyBeforeTheGateway(t *testing.T) {
 			follow(t, service, conversation.ID, reply.ID)
 
 			rag.failRetrievals(tt.err)
-			pending, err := service.SendMessage(context.Background(), owner, "member-token", conversation.ID, "And expenses?", nil)
+			pending, err := service.SendMessage(context.Background(), owner, "member-token", conversation.ID, "", "", "And expenses?", nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -334,7 +334,7 @@ func TestALinkedConversationFailsWithoutItsRAGBinding(t *testing.T) {
 	}
 	follow(t, service, conversation.ID, reply.ID)
 	delete(bindings, "rag")
-	pending, err := service.SendMessage(context.Background(), owner, "member-token", conversation.ID, "And expenses?", nil)
+	pending, err := service.SendMessage(context.Background(), owner, "member-token", conversation.ID, "", "", "And expenses?", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
