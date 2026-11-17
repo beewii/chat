@@ -88,7 +88,8 @@
 // When the chat offers RAG collections, a new conversation reads those the
 // member may read as it renders, full document and fragment alike, and the
 // composer offers them beside the model in a native select, no collection
-// first; the field is collection. No select shows without a RAG binding,
+// first; the field is collection. chat.js replaces it with a pill opening
+// the listbox of the select primitive, which sets the native select. No select shows without a RAG binding,
 // with a suspended one or an empty list; when they cannot be read, the
 // composer says so under the form and still sends without a collection. A
 // start with a collection the member may not read is refused with 422, and

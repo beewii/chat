@@ -9,6 +9,7 @@ import (
 
 	"github.com/a-h/templ"
 
+	selectui "github.com/beewii/chat/internal/adapter/driving/http/ui/select"
 	"github.com/beewii/chat/internal/adapter/driving/http/ui/textarea"
 	chatdomain "github.com/beewii/chat/internal/core/chat/domain"
 )
@@ -141,6 +142,17 @@ func (c Composer) pseudonymizations(ctx context.Context, labels map[string]strin
 		})
 	}
 	return notices
+}
+
+// collectionItems are the collections the message may be addressed to, none
+// first, as the native select and the listbox offer them.
+func (c Composer) collectionItems(ctx context.Context) []selectui.ItemData {
+	items := make([]selectui.ItemData, 0, len(c.Collections)+1)
+	items = append(items, selectui.ItemData{Value: "", Label: t(ctx, "composer.collection_none")})
+	for _, collection := range c.Collections {
+		items = append(items, selectui.ItemData{Value: collection.ID, Label: collection.Name})
+	}
+	return items
 }
 
 // lowerFirst lowers the first letter of s, which a notice continues after

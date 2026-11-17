@@ -14,6 +14,7 @@ import (
 	"github.com/beewii/chat/internal/adapter/driving/http/ui/message"
 	"github.com/beewii/chat/internal/adapter/driving/http/ui/messagescroller"
 	"github.com/beewii/chat/internal/adapter/driving/http/ui/nativeselect"
+	selectui "github.com/beewii/chat/internal/adapter/driving/http/ui/select"
 	"github.com/beewii/chat/internal/adapter/driving/http/ui/textarea"
 	"github.com/beewii/chat/internal/adapter/driving/http/ui/toggle"
 	"github.com/beewii/chat/internal/adapter/driving/http/ui/tooltip"
@@ -269,7 +270,10 @@ templ ChatComposer(c Composer) {
 						case len(c.Models) == 1:
 							// One model: a static label, no false choice.
 							<input type="hidden" name="model" value={ c.Models[0].ID }/>
-							<span class="inline-flex h-8 items-center rounded-full bg-secondary px-3 text-[13px] font-medium">{ labels[c.Models[0].ID] }</span>
+							<span class={ composerPill + " pr-3.5" }>
+								@icon.Cpu(icon.Props{Size: 16, Class: "flex-none text-brand", Attributes: templ.Attributes{"aria-hidden": "true"}})
+								<span class="truncate">{ labels[c.Models[0].ID] }</span>
+							</span>
 						case len(c.Models) > 1:
 							@modelChoice(c, labels)
 						case c.Model != "":
@@ -349,7 +353,7 @@ templ switchNotice() {
 templ modelChoice(c Composer, labels map[string]string) {
 	<span class="inline-flex min-w-0" data-model-select>
 		<label for="composer-model" class="sr-text">{ t(ctx, "composer.model") }</label>
-		@nativeselect.NativeSelect(nativeselect.Props{ID: "composer-model", Name: "model", Disabled: c.Disabled, Class: "h-10 min-w-0 max-w-[260px] rounded-full"}) {
+		@nativeselect.NativeSelect(nativeselect.Props{ID: "composer-model", Name: "model", Disabled: c.Disabled, Class: composerSelect}) {
 			for _, model := range c.Models {
 				@nativeselect.Option(nativeselect.OptionProps{Value: model.ID, Selected: model.ID == c.Selected}) {
 					{ labels[model.ID] }
@@ -363,7 +367,7 @@ templ modelChoice(c Composer, labels map[string]string) {
 		disabled?={ c.Disabled }
 		aria-label={ t(ctx, "composer.model_trigger", labels[c.Selected]) }
 		data-model-trigger
-		class={ "inline-flex h-10 max-w-[260px] min-w-0 flex-none cursor-pointer items-center gap-2 rounded-full bg-secondary pr-3 pl-3.5 text-[13px] font-medium text-foreground hover:bg-secondary-hover aria-expanded:bg-secondary-hover disabled:pointer-events-none disabled:opacity-(--opacity-disabled) " + focusOutline }
+		class={ composerPillTrigger }
 	>
 		@icon.Cpu(icon.Props{Size: 16, Class: "flex-none text-brand", Attributes: templ.Attributes{"aria-hidden": "true"}})
 		<span class="truncate" data-model-trigger-label>{ labels[c.Selected] }</span>
@@ -373,21 +377,41 @@ templ modelChoice(c Composer, labels map[string]string) {
 }
 
 // collectionChoice is the RAG collection of the message, none first: a
-// native select.
+// native select, the field the form posts, which chat.js replaces with a
+// pill opening a listbox of the collections, as tall as the model's.
+// Picking there sets the select.
 templ collectionChoice(c Composer) {
-	<span class="inline-flex min-w-0">
+	{{ items := c.collectionItems(ctx) }}
+	<span class="inline-flex min-w-0" data-collection-select>
 		<label for="composer-collection" class="sr-text">{ t(ctx, "composer.collection") }</label>
-		@nativeselect.NativeSelect(nativeselect.Props{ID: "composer-collection", Name: "collection", Disabled: c.Disabled, Class: "h-10 min-w-0 max-w-[220px] rounded-full"}) {
-			@nativeselect.Option(nativeselect.OptionProps{Value: "", Selected: c.Collection == ""}) {
-				{ t(ctx, "composer.collection_none") }
-			}
-			for _, collection := range c.Collections {
-				@nativeselect.Option(nativeselect.OptionProps{Value: collection.ID, Selected: collection.ID == c.Collection}) {
-					{ collection.Name }
+		@nativeselect.NativeSelect(nativeselect.Props{ID: "composer-collection", Name: "collection", Disabled: c.Disabled, Class: composerSelect}) {
+			for _, item := range items {
+				@nativeselect.Option(nativeselect.OptionProps{Value: item.Value, Selected: item.Value == c.Collection}) {
+					{ item.Label.(string) }
 				}
 			}
 		}
 	</span>
+	@selectui.Select(selectui.Props{ID: "composer-collection-menu", Items: items, DefaultValue: c.Collection, Disabled: c.Disabled}) {
+		@selectui.Trigger(selectui.TriggerProps{Class: composerPillTrigger + " data-[size=default]:h-10 py-0 [&>svg:last-child]:hidden", Attributes: templ.Attributes{"hidden": true, "aria-label": t(ctx, "composer.collection"), "data-collection-trigger": true}}) {
+			@icon.Library(icon.Props{Size: 16, Class: "flex-none text-brand", Attributes: templ.Attributes{"aria-hidden": "true"}})
+			@selectui.Value(selectui.ValueProps{Class: "min-w-0 truncate"})
+			// The chevrons of the model pill, in place of the primitive's.
+			@icon.ChevronsUpDown(icon.Props{Size: 14, Class: "flex-none text-muted-foreground", Attributes: templ.Attributes{"aria-hidden": "true"}})
+		}
+		@selectui.Content(selectui.ContentProps{AlignItemWithTrigger: new(bool), Align: selectui.AlignStart, Class: menuContent + " w-auto max-w-[min(360px,calc(100vw-16px))] min-w-(--anchor-width)"}) {
+			for _, item := range items {
+				@selectui.Item(selectui.ItemProps{Value: item.Value, Class: menuItem + " pr-9"}) {
+					if item.Value == "" {
+						@icon.CircleSlash(icon.Props{Size: 16, Class: "flex-none text-muted-foreground", Attributes: templ.Attributes{"aria-hidden": "true"}})
+					} else {
+						@icon.Library(icon.Props{Size: 16, Class: "flex-none text-muted-foreground", Attributes: templ.Attributes{"aria-hidden": "true"}})
+					}
+					<span class="truncate">{ item.Label.(string) }</span>
+				}
+			}
+		}
+	}
 }
 
 // ModelDialogID names the dialog that chooses the model of the message.

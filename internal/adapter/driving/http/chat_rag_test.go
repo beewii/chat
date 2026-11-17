@@ -245,7 +245,11 @@ func TestAMessageChoosesItsCollection(t *testing.T) {
 	}
 	full, fragment := pageBodies(t, f.handler, path)
 	for _, body := range []string{full, fragment} {
-		assertContains(t, body, `data-conversation-collection>Collection : Juridique</span>`, `value="`+juridique+`" selected>Juridique</option>`)
+		assertContains(t, body, `data-conversation-collection>Collection : Juridique</span>`, `value="`+juridique+`" selected>Juridique</option>`,
+			// chat.js swaps in a pill opening a listbox, which sets the
+			// native select.
+			"data-collection-select", `role="combobox"`, `aria-haspopup="listbox"`, `aria-label="Collection"`, "data-collection-trigger hidden",
+			`role="listbox"`, `data-templ-value="`+juridique+`" data-selected aria-selected="true"`, `data-templ-value="" aria-selected="false"`)
 	}
 
 	// A collection the member may not read keeps the draft and its choice.
