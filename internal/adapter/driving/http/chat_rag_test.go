@@ -255,14 +255,20 @@ func TestAMessageChoosesItsCollection(t *testing.T) {
 	}
 	assertContains(t, rec.Body.String(), "Choisissez une collection que vous pouvez lire, ou aucune.", ">Ailleurs</textarea>")
 
-	// Collections that cannot be read leave the next message with the
-	// conversation's.
+	// While the collections cannot be read, the conversation's stays
+	// offered beside none, and another one is refused with the way out.
 	f.rag.mu.Lock()
 	f.rag.status, f.rag.body = http.StatusServiceUnavailable, `{"code": "unavailable"}`
 	f.rag.mu.Unlock()
 	body := pageRequest(t, f.handler, path, false).Body.String()
-	assertContains(t, body, `<input type="hidden" name="collection" value="`+juridique+`">`, "Vos collections ne peuvent pas être lues pour le moment : le message garde la collection de la conversation.")
-	refuteContains(t, body, `id="composer-collection"`)
+	assertContains(t, body, `id="composer-collection" name="collection"`, `value="">Aucune collection</option>`, `value="`+juridique+`" selected>Juridique</option>`,
+		"Vos collections ne peuvent pas être lues pour le moment : seule celle de la conversation reste proposée.")
+	refuteContains(t, body, "Politiques</option>")
+	rec = f.post(t, path+"/messages", url.Values{"model": {"acme/large"}, "collection": {"21111111-2222-4333-8444-555555555555"}, "message": {"Ailleurs"}})
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("collection during an outage status=%d", rec.Code)
+	}
+	assertContains(t, rec.Body.String(), "Envoyez sans collection, ou réessayez plus tard.", ">Ailleurs</textarea>", `value="" selected>Aucune collection</option>`)
 	f.rag.mu.Lock()
 	f.rag.status, f.rag.body = http.StatusOK, ragCollections
 	f.rag.mu.Unlock()

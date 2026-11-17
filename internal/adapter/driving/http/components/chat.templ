@@ -277,8 +277,6 @@ templ ChatComposer(c Composer) {
 					}
 					if len(c.Collections) > 0 {
 						@collectionChoice(c)
-					} else if c.CollectionsFailed && c.Collection != "" {
-						<input type="hidden" name="collection" value={ c.Collection }/>
 					}
 					if notices := c.pseudonymizations(ctx, labels); len(notices) > 0 {
 						// The status of the selected model shows, next to the
@@ -303,7 +301,7 @@ templ ChatComposer(c Composer) {
 			</div>
 			if c.CollectionsFailed {
 				<p id="composer-collections" class="m-0 text-center text-[12px] text-pretty text-muted-foreground">
-					if c.Collection != "" {
+					if len(c.Collections) > 0 {
 						{ t(ctx, "composer.collections_unavailable_kept") }
 					} else {
 						{ t(ctx, "composer.collections_unavailable") }
@@ -312,11 +310,18 @@ templ ChatComposer(c Composer) {
 			}
 			if c.Current != "" && len(c.Models) > 0 {
 				// Shown while the selected model is not the conversation's;
-				// chat.js follows the model select.
-				<p id="composer-switch" role="status" data-switch-from={ c.Current } hidden?={ c.Selected == c.Current } class="m-0 flex items-start justify-center gap-1.5 text-center text-[12px] text-pretty text-muted-foreground">
-					@icon.Info(icon.Props{Size: 14, Class: "mt-px flex-none", Attributes: templ.Attributes{"aria-hidden": "true"}})
-					{ t(ctx, "composer.switch_notice") }
+				// chat.js follows the model select. Without JavaScript the
+				// select changes unseen, so the notice always shows.
+				<p id="composer-switch" role="status" data-switch-from={ c.Current } hidden?={ c.Selected == c.Current } class={ switchNoticeClass }>
+					@switchNotice()
 				</p>
+				if c.Selected == c.Current {
+					<noscript>
+						<p class={ switchNoticeClass }>
+							@switchNotice()
+						</p>
+					</noscript>
+				}
 			}
 			<p id="composer-help" class="m-0 text-center text-[12px] text-pretty text-muted-foreground">
 				if c.Help != "" {
@@ -327,6 +332,14 @@ templ ChatComposer(c Composer) {
 			</p>
 		</div>
 	</form>
+}
+
+const switchNoticeClass = "m-0 flex items-start justify-center gap-1.5 text-center text-[12px] text-pretty text-muted-foreground"
+
+// switchNotice tells that another model receives the whole conversation.
+templ switchNotice() {
+	@icon.Info(icon.Props{Size: 14, Class: "mt-px flex-none", Attributes: templ.Attributes{"aria-hidden": "true"}})
+	{ t(ctx, "composer.switch_notice") }
 }
 
 // modelChoice is the model of the message: a native select, which

@@ -225,3 +225,29 @@ func TestAHeldMessageKeepsTheModelItWasPreviewedWith(t *testing.T) {
 		t.Fatalf("confirmed message sent to %q with %+v, want acme/large as typed", model, turns)
 	}
 }
+
+func TestAMemberAtTheBoundAsksNothingToCheckAChoice(t *testing.T) {
+	ctx := context.Background()
+	catalog := &countingCatalog{}
+	hold := make(chan struct{})
+	service := New(catalog, &fakeCompleter{hold: hold}, newFakeStore(), Options{DefaultModel: "acme/large", MaxMessageBytes: 64})
+	t.Cleanup(func() {
+		close(hold)
+		_ = service.Close(context.Background())
+	})
+	var last domain.Conversation
+	for range MaxConcurrentReplies {
+		conversation, _, err := service.StartConversation(ctx, owner, "", "acme/small", "", "Bonjour", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		last = conversation
+	}
+	lists := catalog.listed()
+	if _, err := service.SendMessage(ctx, owner, "", last.ID, "acme/large", "", "Encore", nil); !errors.Is(err, domain.ErrTooManyReplies) {
+		t.Fatalf("SendMessage() at the bound error = %v, want ErrTooManyReplies", err)
+	}
+	if catalog.listed() != lists {
+		t.Fatalf("a member at the bound listed the models")
+	}
+}

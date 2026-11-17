@@ -153,10 +153,20 @@ func (s conversationState) held() bool {
 	return len(s.Messages) > 0 && s.Messages[len(s.Messages)-1].Status == chatdomain.StatusReview
 }
 
+// offeredCollections are the collections the composer offers beside none:
+// those the member may read, or, while they cannot be read, the
+// conversation's alone, so the member may keep it or drop it.
+func (s conversationState) offeredCollections() []chatdomain.Collection {
+	if s.CollectionsFailed && s.Conversation.Collection != nil {
+		return []chatdomain.Collection{*s.Conversation.Collection}
+	}
+	return s.Collections
+}
+
 // choice is the model and the collection the composer preselects: those of
 // a draft it keeps, otherwise the conversation's. A model the gateway no
-// longer lists gives way to its default, and a collection the member may no
-// longer read to none; both are kept while the gateway or RAG cannot say.
+// longer lists gives way to its default, kept while the gateway cannot say,
+// and a collection the composer does not offer to none.
 func (s conversationState) choice() (model, collection string) {
 	model = s.Conversation.Model
 	if s.Conversation.Collection != nil {
@@ -168,7 +178,7 @@ func (s conversationState) choice() (model, collection string) {
 	if s.Models != nil && !slices.ContainsFunc(s.Models, func(m chatdomain.Model) bool { return m.ID == model }) {
 		model = s.DefaultModel
 	}
-	if !s.CollectionsFailed && !slices.ContainsFunc(s.Collections, func(c chatdomain.Collection) bool { return c.ID == collection }) {
+	if !slices.ContainsFunc(s.offeredCollections(), func(c chatdomain.Collection) bool { return c.ID == collection }) {
 		collection = ""
 	}
 	return model, collection
@@ -196,7 +206,7 @@ func (s conversationState) composer(ctx context.Context) appcomponents.Composer 
 		Selected:          model,
 		Current:           s.Conversation.Model,
 		Profiles:          s.Profiles,
-		Collections:       s.Collections,
+		Collections:       s.offeredCollections(),
 		Collection:        collection,
 		CollectionsFailed: s.CollectionsFailed,
 		Disabled:          noModel || pending || s.held(),

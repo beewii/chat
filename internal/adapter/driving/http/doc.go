@@ -96,13 +96,15 @@
 // kept. An open conversation shows the model and the collection of its
 // latest message, and its composer offers both as a new conversation does,
 // preselecting them, the gateway's default for a model it no longer lists
-// and none for a collection the member may no longer read; while the models
-// or the collections cannot be read, the conversation's go with the message
-// as hidden fields. A message with another choice is refused as a start is,
-// with 422 or 503 and its draft and choice kept, and a gateway that cannot
-// list the models for it with 503. A model other than the conversation's
-// shows a notice that it receives the whole conversation, which chat.js
-// follows on the model select. A model the gateway no longer serves leaves
+// and none for a collection the member may no longer read. While the models
+// cannot be read, the conversation's goes with the message as a hidden
+// field; while the collections cannot be read, the conversation's stays
+// offered beside none. A message with another choice is refused as a start
+// is, with 422 or 503 and its draft and choice kept, and a gateway that
+// cannot list the models for it with 503. A model other than the
+// conversation's shows a notice that it receives the whole conversation,
+// which chat.js follows on the model select and which always shows without
+// JavaScript. A model the gateway no longer serves leaves
 // the conversation going on with another; only a gateway that serves none
 // disables the composer. A held message withdrawn gives its draft back with
 // its model and collection. A reply that

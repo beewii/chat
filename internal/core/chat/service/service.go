@@ -500,6 +500,11 @@ func (s *Service) SendMessage(ctx context.Context, owner domain.Owner, gatewayTo
 	if err != nil {
 		return domain.Message{}, err
 	}
+	// The message takes its place before the gateway or RAG is asked to
+	// check its choice, so a member at the bound asks neither.
+	if err := s.reserve(owner); err != nil {
+		return domain.Message{}, err
+	}
 	// The conversation holds the choice the message starts from and the
 	// history the preview detects the language on; it tells a message in
 	// flight before the gateway or RAG is asked, and the store still guards
@@ -509,15 +514,14 @@ func (s *Service) SendMessage(ctx context.Context, owner domain.Owner, gatewayTo
 		err = inFlight(history)
 	}
 	if err != nil {
+		s.release(owner)
 		return domain.Message{}, fmt.Errorf("read conversation: %w", err)
 	}
 	collection := conversation.Collection
 	if model == "" {
 		model = conversation.Model
 	} else if collection, err = s.choose(ctx, owner, gatewayToken, conversation, model, collectionID); err != nil {
-		return domain.Message{}, err
-	}
-	if err := s.reserve(owner); err != nil {
+		s.release(owner)
 		return domain.Message{}, err
 	}
 	message := s.prepare(ctx, owner, model, history, content, documents)

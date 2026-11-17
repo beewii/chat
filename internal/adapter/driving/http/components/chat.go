@@ -91,7 +91,7 @@ type Composer struct {
 	// Collections offer the RAG collection of the message beside the
 	// model, with Collection the one chosen, empty for none; none is offered
 	// when the list is empty. CollectionsFailed says that they could not be
-	// read: a Collection chosen then still goes with the message.
+	// read: Collections then hold at most the conversation's own.
 	Collections       []chatdomain.Collection
 	Collection        string
 	CollectionsFailed bool
