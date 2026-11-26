@@ -225,28 +225,28 @@ func TestManagerKeepsTheCooldownForACancelledRequest(t *testing.T) {
 type cancelledAfterCheck struct {
 	context.Context
 	checked atomic.Bool
+	done    chan struct{}
+	once    sync.Once
 }
 
 func (c *cancelledAfterCheck) Err() error {
 	if c.checked.Swap(true) {
 		return context.Canceled
 	}
+	c.once.Do(func() { close(c.done) })
 	return nil
 }
 
-func (c *cancelledAfterCheck) Done() <-chan struct{} {
-	done := make(chan struct{})
-	close(done)
-	return done
-}
+func (c *cancelledAfterCheck) Done() <-chan struct{} { return c.done }
 
 func TestManagerFinishesARestartWhoseRequestIsCancelled(t *testing.T) {
 	manager, _ := startManager(t, buildPlugins(t), time.Second)
 	before := killPlugin(t, manager, "ui-plugin")
 	time.Sleep(time.Second)
-	if _, err := manager.UITarget(&cancelledAfterCheck{Context: t.Context()}, "ui-plugin"); err != nil {
-		t.Fatalf("UITarget whose request is cancelled during the restart error = %v", err)
+	if _, err := manager.UITarget(&cancelledAfterCheck{Context: t.Context(), done: make(chan struct{})}, "ui-plugin"); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("UITarget whose request is cancelled during the restart error = %v, want ErrUnavailable", err)
 	}
+	// The next request waits for the restart the cancelled one started.
 	if _, err := manager.UITarget(t.Context(), "ui-plugin"); err != nil {
 		t.Fatalf("UITarget after the restart error = %v", err)
 	}

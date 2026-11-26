@@ -68,11 +68,12 @@ type Manager struct {
 	closed  bool
 }
 
-// entry is one plugin. restart serializes restarts, which can last a whole
-// start timeout; mu guards the fields only briefly, so Plugins and Shutdown
-// never wait for a restart.
+// entry is one plugin. restart, a one-slot semaphore, serializes restarts,
+// which can last a whole start timeout, and guards launched; a caller waits
+// for it only while its context lives. mu guards plugin, client and target
+// only briefly, so Plugins and Shutdown never wait for a restart.
 type entry struct {
-	restart  sync.Mutex
+	restart  chan struct{}
 	mu       sync.Mutex
 	plugin   Plugin
 	client   *goplugin.Client
@@ -175,7 +176,8 @@ func (m *Manager) Plugins() []Plugin {
 
 // UITarget returns the UI of a plugin, restarting the plugin first when its
 // process has exited and the restart cooldown, counted from its previous
-// start attempt, has elapsed.
+// start attempt, has elapsed. A caller stops waiting, with ErrUnavailable,
+// once ctx ends; a restart it started carries on for the next caller.
 func (m *Manager) UITarget(ctx context.Context, name string) (Target, error) {
 	m.mu.Lock()
 	loaded, root := m.entries[name], m.root
@@ -183,24 +185,54 @@ func (m *Manager) UITarget(ctx context.Context, name string) (Target, error) {
 	if loaded == nil {
 		return Target{}, ErrNotFound
 	}
-	loaded.restart.Lock()
-	defer loaded.restart.Unlock()
-	plugin, client, target := loaded.state()
-	if !plugin.HasUI {
-		return Target{}, ErrNotFound
-	}
-	// A request cancelled while it waited gets no target and must not use up
-	// the cooldown.
-	if ctx.Err() != nil {
+	select {
+	case loaded.restart <- struct{}{}:
+	case <-ctx.Done():
 		return Target{}, ErrUnavailable
 	}
-	if !client.Exited() {
+	plugin, client, target := loaded.state()
+	switch {
+	case !plugin.HasUI:
+		<-loaded.restart
+		return Target{}, ErrNotFound
+	// A request cancelled while it waited gets no target and must not use up
+	// the cooldown.
+	case ctx.Err() != nil:
+		<-loaded.restart
+		return Target{}, ErrUnavailable
+	case !client.Exited():
+		<-loaded.restart
 		return target, nil
-	}
-	if m.isClosed() || time.Since(loaded.launched) < m.options.RestartCooldown {
+	case m.isClosed() || time.Since(loaded.launched) < m.options.RestartCooldown:
+		<-loaded.restart
 		return Target{}, ErrUnavailable
 	}
 	loaded.launched = time.Now()
+	type result struct {
+		target Target
+		err    error
+	}
+	done := make(chan result, 1)
+	// The restart serves every caller waiting on it, so the request that
+	// starts it must not cancel it; handshake still bounds it by the start
+	// timeout. It releases the semaphore when it ends.
+	restartCtx := context.WithoutCancel(ctx)
+	go func() {
+		defer func() { <-loaded.restart }()
+		target, err := m.restart(restartCtx, loaded, client, root, name)
+		done <- result{target, err}
+	}()
+	select {
+	case restarted := <-done:
+		return restarted.target, restarted.err
+	case <-ctx.Done():
+		return Target{}, ErrUnavailable
+	}
+}
+
+// restart replaces the exited client of loaded with a new process of the
+// plugin, revalidated in root.
+func (m *Manager) restart(ctx context.Context, loaded *entry, exited *goplugin.Client, root, name string) (Target, error) {
 	logger := m.options.Logger
 	logger.WarnContext(ctx, "plugin exited, restarting", "plugin", name)
 	err := checkDirectory(root)
@@ -212,14 +244,12 @@ func (m *Manager) UITarget(ctx context.Context, name string) (Target, error) {
 		logger.WarnContext(ctx, "plugin not restarted", "plugin", name, "error", err)
 		return Target{}, ErrUnavailable
 	}
-	// The restart serves every caller waiting on it, so the request that runs
-	// it must not cancel it; handshake still bounds it by the start timeout.
-	restarted, err := m.launch(context.WithoutCancel(ctx), found)
+	restarted, err := m.launch(ctx, found)
 	if err != nil {
 		logger.WarnContext(ctx, "plugin not restarted", "plugin", name, "error", err)
 		return Target{}, ErrUnavailable
 	}
-	client.Kill()
+	exited.Kill()
 	// Shutdown sets closed before it takes mu, so a client published here
 	// after the check is killed by Shutdown.
 	loaded.mu.Lock()
@@ -345,7 +375,8 @@ func handshake(ctx context.Context, client *goplugin.Client, host *hostServer, t
 			Description: descriptor.GetDescription(),
 			HasUI:       response.GetUiPort() != 0,
 		},
-		client: client,
-		target: Target{Port: response.GetUiPort(), Token: token},
+		client:  client,
+		target:  Target{Port: response.GetUiPort(), Token: token},
+		restart: make(chan struct{}, 1),
 	}, nil
 }

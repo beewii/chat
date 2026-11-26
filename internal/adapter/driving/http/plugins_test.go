@@ -599,6 +599,38 @@ func TestPluginProxyAnswersBeforeTheWriteDeadline(t *testing.T) {
 	}
 }
 
+// restartingPluginHost is a plugin whose restart outlasts the request: the
+// manager gives up when the request context ends.
+type restartingPluginHost struct{ fakePluginHost }
+
+func (*restartingPluginHost) UITarget(ctx context.Context, _ string) (PluginTarget, error) {
+	<-ctx.Done()
+	return PluginTarget{}, ErrPluginUnavailable
+}
+
+func TestPluginProxyAnswersASlowRestartBeforeTheWriteDeadline(t *testing.T) {
+	previous := pluginRequestTimeout
+	pluginRequestTimeout = 500 * time.Millisecond
+	t.Cleanup(func() { pluginRequestTimeout = previous })
+	auth, tenancy := ownerFakes()
+	host := httptest.NewUnstartedServer(newPluginTestHandler(t, auth, tenancy, &restartingPluginHost{}))
+	host.Config.WriteTimeout = 1500 * time.Millisecond
+	host.Start()
+	defer host.Close()
+	request, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, host.URL+"/plugins/example/", nil)
+	request.Host = "demo.localhost"
+	request.Header.Set("HX-Request", "true")
+	request.AddCookie(session())
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatalf("no answer before the write deadline: %v", err)
+	}
+	_ = response.Body.Close()
+	if response.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("slow restart: status %d, want the 503 notice", response.StatusCode)
+	}
+}
+
 func TestPluginTransportEndsAStalledBody(t *testing.T) {
 	release := make(chan struct{})
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -2,6 +2,7 @@ package pluginhost
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"log/slog"
 	"os"
@@ -94,5 +95,24 @@ func TestUITargetOfAnUnknownPlugin(t *testing.T) {
 	manager := newTestManager(t, t.TempDir(), &logs)
 	if _, err := manager.UITarget(t.Context(), "missing"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("error = %v, want ErrNotFound", err)
+	}
+}
+
+// A request waiting behind a restart in progress gives up when its context
+// ends, so the proxy can still answer before the public write deadline.
+func TestUITargetStopsWaitingForARestartWhenTheRequestEnds(t *testing.T) {
+	var logs bytes.Buffer
+	manager := newTestManager(t, t.TempDir(), &logs)
+	loaded := &entry{restart: make(chan struct{}, 1)}
+	manager.entries["slow"] = loaded
+	loaded.restart <- struct{}{}
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	started := time.Now()
+	if _, err := manager.UITarget(ctx, "slow"); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("UITarget behind a restart error = %v, want ErrUnavailable", err)
+	}
+	if waited := time.Since(started); waited > 2*time.Second {
+		t.Fatalf("UITarget waited %s past the request deadline", waited)
 	}
 }

@@ -40,7 +40,9 @@
 //
 // UITarget restarts a dead plugin on demand, at most once per restart
 // cooldown counted from its previous start attempt, under a per-plugin
-// restart lock. Start runs once and stops launching when its context is done;
+// restart semaphore. A caller waits for it only while its context lives and
+// then gets ErrUnavailable; the restart it started finishes for the next
+// caller. Start runs once and stops launching when its context is done;
 // when it fails after launching plugins, it stops them first.
 // Shutdown stops every plugin concurrently, without waiting for a restart in
 // progress, and refuses later starts and restarts.

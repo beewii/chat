@@ -53,10 +53,11 @@ modes, and Linux alone kills a plugin when the host dies.
 5. A plugin that fails any step is skipped with a warning; the others start.
 6. A dead plugin with a UI is restarted when its UI is next requested, at most
    once per `CHAT_PLUGINS_RESTART_COOLDOWN` counted from its previous start
-   attempt, successful or not. Other requests for that plugin wait for the
-   restart, up to twice the start timeout per attempt; when the cooldown is
-   shorter than that, a failed attempt can be followed by another one they
-   also wait for.
+   attempt, successful or not. Requests for that plugin, the one that started
+   the restart included, wait for it only until their own deadline (20
+   seconds, see Pages) and then get the 503 notice; the restart carries on,
+   bounded by the start timeout, and the next request finds the plugin
+   running.
 7. On shutdown the host stops every plugin after the HTTP servers have drained
    and before the database pools close. On Linux the kernel also kills a plugin
    when the host dies.
@@ -145,8 +146,9 @@ origin, or with an escaped dot segment, is a 502; such an HTMX header is
 dropped. The host reads a plugin response whole, at most 4 MiB, before it
 answers: nothing is streamed, and a response cut off midway or above the
 limit is a 502. A plugin request lasts at most 20 seconds from the moment
-the proxy takes it, request body, plugin restart and response included, so
-the host can still answer within its own 30-second write timeout.
+the proxy takes it, request body, the wait for a plugin restart and response
+included, so the host can still answer within its own 30-second write
+timeout.
 
 A bundled plugin page links the host assets the shared layout does
 (`/assets/js/theme.js`, `/assets/css/output.css`, htmx and the shadcn-templ
