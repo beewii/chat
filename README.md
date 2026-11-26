@@ -115,6 +115,10 @@ make up
 make roles
 make down
 make generate
+make proto
+make proto-check
+make plugins
+make plugin-example
 make assets
 make fmt
 make vet
@@ -128,6 +132,30 @@ make docker-build
 make verify
 ```
 
+`make proto` regenerates the plugin SDK gRPC code in `pkg/pluginsdk/pluginv1`
+with buf and the pinned protoc plugins; no system `protoc` is needed.
+`make proto-check`, part of `make verify`, fails when the committed code is
+stale. The SDK is a nested module, so `fmt`, `vet`, `lint`, `vuln` and `test`
+run in it too, and `make architecture` also runs `scripts/check-pluginsdk.sh`:
+the SDK depends on no root package, shares the root Go version and plugin
+stack, carries the Apache-2.0 SPDX header on every hand-written source, its
+proto declares no option such as `go_package`, and its generated code names
+no module path.
+
+`make plugins` builds every bundled plugin under `plugins/` into
+`bin/plugins/`; `make build` and `make verify` run it, and `make dev` rebuilds
+the plugins and restarts `serve` after any Go, module or `pkg/pluginsdk/`
+change, since bundled plugins may import `internal/`. `make plugins` also
+removes every other file from `bin/plugins`, which holds bundled plugins only.
+`.env.dist` points `CHAT_PLUGINS_DIR` at `bin/plugins`; an existing `.env`
+needs `CHAT_PLUGINS_DIR=./bin/plugins` added by hand. A Dependabot update of
+the protobuf generators needs `make proto` committed on its branch. The image
+builds the same plugins into `/plugins`, owned by root and read-only (`0555`),
+and sets `CHAT_PLUGINS_DIR=/plugins`: the `nonroot` user runs them but cannot
+change them. Set `CHAT_PLUGINS_DIR` to an empty value to disable them. These
+hosted plugins are distinct from the Xolo gateway plugins that pseudonymize or
+filter a request inside the gateway. See [Plugins](docs/plugins.md).
+
 `make test-integration` owns an isolated `postgres-test` Compose service with a
 tmpfs data directory and fixed test-only roles. It always removes the service.
 `make verify` includes this gate, so Docker is an explicit verification
@@ -135,8 +163,8 @@ dependency. The GitHub Actions jobs call the same repository targets, except
 that the `image` job builds the same Dockerfile through Buildx to use its cache.
 
 CI keeps one cache per job for the Go modules, `.tmp/go-build` and
-`.tmp/staticcheck`, keyed on the Go version and `go.sum`, and the BuildKit
-layers of the image in the GitHub Actions cache. Tests that depend on something
+`.tmp/staticcheck`, keyed on the Go version and both `go.sum` files, and the
+BuildKit layers of the image in the GitHub Actions cache. Tests that depend on something
 outside the Go test cache, such as a database, must pass `-count=1` to keep
 running against a restored cache.
 
@@ -158,6 +186,7 @@ internal/adapter/driven/smtp/                 informational access email
 internal/adapter/driven/xolo/                 Xolo model list, streamed completions and member quota
 internal/adapter/driven/xoloprovisioning/     what Xolo applies to each model, read from its provisioning API
 internal/adapter/driven/rag/                  RAG collections and passages, read with the member's token
+internal/adapter/driven/pluginhost/           plugin processes started by serve
 internal/adapter/driving/http/                public host routing and server-rendered pages
 internal/adapter/driving/http/components/     application shell and page building blocks
 internal/adapter/driving/http/ui/             shadcn-templ primitives copied by its CLI
@@ -165,6 +194,8 @@ internal/adapter/driving/provisioning/        mTLS JSON control plane
 internal/cli/                                 commands, composition, and coordinated lifecycle
 internal/config/                              CHAT_* configuration
 internal/i18n/                                embedded message catalogs and language negotiation
+pkg/pluginsdk/                                plugin SDK, a nested Apache-2.0 module
+plugins/                                      bundled plugins, AGPL package main
 assets/                                       embedded CSS, fonts, scripts, HTMX, and the shadcn-templ bundle
 docs/                                         extension and operational guidance
 ```
@@ -636,6 +667,10 @@ Important variables:
 | `CHAT_BASE_URL` | `http://localhost:8080` |
 | `CHAT_SESSION_TTL` | `336h` |
 | `CHAT_DEFAULT_LOCALE` | `fr`; must name a catalog in `internal/i18n/locales` |
+| `CHAT_PLUGINS_DIR` | empty (plugins disabled) |
+| `CHAT_PLUGINS_START_TIMEOUT` | `10s`; one second through two minutes |
+| `CHAT_PLUGINS_RESTART_COOLDOWN` | `30s`; one second through one hour |
+| `CHAT_PLUGINS_MEM_LIMIT` | empty, or a `GOMEMLIMIT` size such as `512MiB` |
 | `CHAT_TENANT_CACHE_TTL` | `5s` (`0` disables, maximum `1m`) |
 | `CHAT_AUTH_OIDC_PLATFORM_PERMISSIONS_CLAIM` | `permissions` |
 | `CHAT_DEV_PLATFORM_ADMIN_EMAIL` | empty; development only |
