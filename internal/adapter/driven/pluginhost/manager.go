@@ -331,7 +331,12 @@ func (m *Manager) Shutdown() {
 // launch starts one plugin and runs Describe and Initialize under the start
 // timeout. ctx bounds only these calls: the child outlives it.
 func (m *Manager) launch(ctx context.Context, found candidate) (*entry, error) {
-	cmd := exec.Command(found.path)
+	// starting ends only when the handshake is abandoned, such as by Shutdown
+	// during a restart: os/exec then kills the process, which ends go-plugin's
+	// wait for its address. client.Kill cannot, since that wait holds the
+	// client lock. A plugin that starts keeps running until client.Kill.
+	starting, abandon := context.WithCancel(context.Background())
+	cmd := exec.CommandContext(starting, found.path)
 	cmd.Env = pluginEnv(m.options.LogLevel, m.options.MemLimit)
 	bindToHost(cmd)
 	client := goplugin.NewClient(&goplugin.ClientConfig{
@@ -345,14 +350,13 @@ func (m *Manager) launch(ctx context.Context, found candidate) (*entry, error) {
 		Logger:           pluginLogger(m.options.Logger, found.name, m.options.LogLevel),
 	})
 	host := &hostServer{plugin: found.name, settings: m.options.Settings, secrets: m.options.SecretsEnabled, logger: m.options.Logger}
-	// A cancelled ctx, such as Shutdown during a restart, ends a handshake
-	// still waiting for the plugin process.
-	stop := context.AfterFunc(ctx, client.Kill)
+	stop := context.AfterFunc(ctx, abandon)
 	loaded, err := handshake(ctx, client, host, m.options.StartTimeout)
 	if !stop() && err == nil {
 		err = fmt.Errorf("start: %w", context.Cause(ctx))
 	}
 	if err != nil {
+		abandon()
 		client.Kill()
 		return nil, err
 	}
