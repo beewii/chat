@@ -55,8 +55,7 @@ func (h *handler) searchConversations(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	access := organizationAccessFromRequest(r)
-	state := searchState{Organization: access.Organization, Shell: h.organizationShell(w, r, access), Query: r.URL.Query().Get("q")}
-	state.Shell.ActiveConversation = searchPath(access.Organization.Slug)
+	state := searchState{Organization: access.Organization, Query: r.URL.Query().Get("q")}
 	state.Searched = strings.TrimSpace(state.Query) != ""
 	if state.Searched {
 		conversations, err := h.chat.SearchConversations(r.Context(), chatOwner(r), state.Query)
@@ -73,10 +72,14 @@ func (h *handler) searchConversations(w http.ResponseWriter, r *http.Request) {
 			})
 		}
 	}
+	// Search as you type refreshes the results only: no shell, so the
+	// organization is remembered by the search page itself.
 	if isHTMX(r) && r.Header.Get("HX-Target") == searchResultsID {
 		h.render(w, r, http.StatusOK, searchResults(state))
 		return
 	}
+	state.Shell = h.organizationShell(w, r, access)
+	state.Shell.ActiveConversation = searchPath(access.Organization.Slug)
 	h.renderPageOrFragment(w, r, http.StatusOK, searchPage(state), searchMain(state))
 }
 

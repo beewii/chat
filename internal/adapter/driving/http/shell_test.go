@@ -371,3 +371,29 @@ func TestOnlyOrganizationPagesRememberTheOrganization(t *testing.T) {
 		}
 	}
 }
+
+// A team page whose candidate lookup fails, and a search that refreshes its
+// results as one types, remember nothing; the search page itself does.
+func TestPagesRememberTheOrganizationOnlyOnceTheyAnswer(t *testing.T) {
+	name := developmentLastOrganizationCookieName
+	auth, tenancy, teams := teamFixtures(tenantdomain.OrganizationRoleAdmin)
+	teams.candidatesErr = tenantdomain.ErrNotFound
+	response := pageRequest(t, newTeamTestHandler(auth, tenancy, teams, nil), "/o/main/teams/platform", false)
+	if response.Code != http.StatusNotFound || lastOrganizationCookie(t, response, name) != nil {
+		t.Fatalf("failed team page: status %d, cookies %v", response.Code, response.Result().Cookies())
+	}
+
+	f := newChatFixture(t)
+	results := httptest.NewRequest(http.MethodGet, "http://demo.localhost/o/main/chat/search?q=bonjour", nil)
+	results.AddCookie(session())
+	results.Header.Set("HX-Request", "true")
+	results.Header.Set("HX-Target", searchResultsID)
+	refresh := httptest.NewRecorder()
+	f.handler.ServeHTTP(refresh, results)
+	if refresh.Code != http.StatusOK || lastOrganizationCookie(t, refresh, name) != nil {
+		t.Fatalf("search refresh: status %d, cookies %v", refresh.Code, refresh.Result().Cookies())
+	}
+	if cookie := lastOrganizationCookie(t, pageRequest(t, f.handler, "/o/main/chat/search?q=bonjour", false), name); cookie == nil || cookie.Value != "main" {
+		t.Fatalf("search page cookie = %+v", cookie)
+	}
+}
