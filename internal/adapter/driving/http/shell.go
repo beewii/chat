@@ -32,9 +32,17 @@ func lastOrganizationCookieName(development bool) string {
 	return productionLastOrganizationCookieName
 }
 
-// rememberOrganization keeps the slug of an organization the request has just
-// been authorized for, so pages outside an organization show it in the
-// sidebar. Only GET requests write it, and only when it changes.
+// organizationShell is shell for a page of the organization of access, which
+// it remembers for the pages outside an organization. Only the page handlers
+// of an organization call it once they have found what they show, so a
+// background fragment or a missing resource remembers nothing.
+func (h *handler) organizationShell(w http.ResponseWriter, r *http.Request, access tenantdomain.OrganizationAccess) appcomponents.Shell {
+	h.rememberOrganization(w, r, access.Organization.Slug)
+	return h.shell(r, access)
+}
+
+// rememberOrganization keeps the slug of an organization the request has been
+// authorized for. Only GET requests write it, and only when it changes.
 func (h *handler) rememberOrganization(w http.ResponseWriter, r *http.Request, slug string) {
 	if r.Method != http.MethodGet {
 		return

@@ -67,14 +67,13 @@ func (h *handler) organization(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 		return
 	}
-	h.rememberOrganization(w, r, access.Organization.Slug)
 	// The chat is the product: members land on it directly.
 	if h.chat != nil && access.Role.Permits(tenantdomain.PermissionUseChat) {
 		http.Redirect(w, r, chatPath(access.Organization.Slug), http.StatusSeeOther)
 		return
 	}
 	state := organizationState{
-		Shell:          h.shell(r, access),
+		Shell:          h.organizationShell(w, r, access),
 		Access:         access,
 		CanManage:      access.Role.Permits(tenantdomain.PermissionManageOrganizationMembers),
 		CanManageTeams: h.teamConsole != nil && access.Role.Permits(tenantdomain.PermissionManageTeams),

@@ -354,3 +354,20 @@ func TestPagesOutsideAnOrganizationShowTheLastVisitedOne(t *testing.T) {
 	assertContains(t, body, `href="/o/main/"`, `text-muted-foreground">Main</span>`)
 	refuteContains(t, body, `text-muted-foreground">Second</span>`)
 }
+
+// Only an organization page remembers its organization: not the redirect of
+// the organization home, a missing conversation, nor the day's budget the
+// sidebar of a console page loads in the background.
+func TestOnlyOrganizationPagesRememberTheOrganization(t *testing.T) {
+	f := newDelegatedFixture(t, nil, memberToken)
+	name := developmentLastOrganizationCookieName
+	if cookie := lastOrganizationCookie(t, pageRequest(t, f.handler, "/o/main/chat", false), name); cookie == nil || cookie.Value != "main" {
+		t.Fatalf("chat page cookie = %+v", cookie)
+	}
+	for _, path := range []string{"/o/main/", "/o/main/chat/00000000-0000-0000-0000-0000000000ff", "/o/main/chat/usage/today"} {
+		response := pageRequest(t, f.handler, path, true)
+		if cookie := lastOrganizationCookie(t, response, name); cookie != nil {
+			t.Errorf("%s (status %d) remembers %+v", path, response.Code, cookie)
+		}
+	}
+}

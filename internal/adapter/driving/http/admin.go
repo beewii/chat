@@ -60,7 +60,6 @@ func (h *handler) requireOrganizationPermission(permission tenantdomain.Permissi
 			h.renderPageOrFragment(w, r, http.StatusForbidden, forbiddenAdminPage(), forbiddenAdminMain())
 			return
 		}
-		h.rememberOrganization(w, r, access.Organization.Slug)
 		next(w, r.WithContext(context.WithValue(r.Context(), organizationAccessKey, access)))
 	})
 }
@@ -213,7 +212,7 @@ func (h *handler) organizationMembers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	state := membersState{
-		Shell:         h.shell(r, access),
+		Shell:         h.organizationShell(w, r, access),
 		Organization:  access.Organization,
 		Members:       members,
 		Writable:      h.localResource("organization_membership"),

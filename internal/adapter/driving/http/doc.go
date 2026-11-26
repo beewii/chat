@@ -80,11 +80,13 @@
 // management console to its application switcher); signed-out pages and notices use
 // components.CenteredShell. A page outside an organization (/organizations,
 // the tenant console) shows in the sidebar the organization last visited,
-// which requireOrganizationPermission and the organization home remember in
-// the last_organization cookie (__Host- prefixed outside development) on a
-// GET they authorized, revalidated against the person's memberships on every
-// use, else the first organization they can access, else none: a tenant
-// owner without a membership never sees an organization this way. Theme
+// which the page handlers of an organization remember through
+// organizationShell in the last_organization cookie (__Host- prefixed outside
+// development) on a GET, once they have found what they show: a redirect, a
+// missing resource or a background fragment remembers nothing. The cookie is
+// revalidated against the person's memberships on every use, else the sidebar
+// shows the first organization they can access, else none: a tenant owner
+// without a membership never sees an organization this way. Theme
 // changes belong in the assets/css sources.
 //
 // Every page is localized. The localize middleware resolves the request

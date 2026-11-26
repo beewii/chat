@@ -55,7 +55,7 @@ func (h *handler) searchConversations(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	access := organizationAccessFromRequest(r)
-	state := searchState{Organization: access.Organization, Shell: h.shell(r, access), Query: r.URL.Query().Get("q")}
+	state := searchState{Organization: access.Organization, Shell: h.organizationShell(w, r, access), Query: r.URL.Query().Get("q")}
 	state.Shell.ActiveConversation = searchPath(access.Organization.Slug)
 	state.Searched = strings.TrimSpace(state.Query) != ""
 	if state.Searched {
