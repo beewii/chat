@@ -22,4 +22,9 @@
 // component package needs no dependency on the adapter. A context without a
 // resolved language, such as a component rendered directly in a test, renders
 // in Unlocalized (French).
+//
+// Bundle.Has, and Has for the context bundle, report whether the source
+// catalog defines a key, which a printer cannot: it renders a missing key as
+// itself. The console uses it for the optional plugin.<name>.title and
+// plugin.<name>.description of a plugin.
 package i18n

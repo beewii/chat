@@ -15,6 +15,10 @@ const (
 	HeaderBasePath  = "X-Chat-Plugin-Base-Path"
 	HeaderRequestID = "X-Chat-Request-Id"
 	HeaderSourceURL = "X-Chat-Source-URL"
+	// HeaderBrandStylesheet carries the same-origin URL of the brand
+	// stylesheet, empty when the deployment configures none. A plugin page
+	// links it after the host stylesheet, as the host pages do.
+	HeaderBrandStylesheet = "X-Chat-Brand-Stylesheet"
 	// HeaderToken carries the UI token of Initialize. ServeWithUI refuses a
 	// request without it and removes it before the handler runs.
 	HeaderToken = "X-Chat-Plugin-Token"
@@ -30,6 +34,8 @@ type Request struct {
 	BasePath  string
 	RequestID string
 	SourceURL string
+	// BrandStylesheet is the URL of the brand stylesheet, or empty.
+	BrandStylesheet string
 }
 
 type requestKey struct{}

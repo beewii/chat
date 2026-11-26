@@ -35,7 +35,9 @@ type Options struct {
 	Auth      authenticator
 	Tenancy   tenancyResolver
 	Teams     teamManager
-	Platform  platformManager
+	// Plugins serves /plugins/{plugin}/ when set.
+	Plugins  PluginHost
+	Platform platformManager
 
 	BaseURL                string
 	FormActionOrigins      []string
@@ -87,6 +89,8 @@ type handler struct {
 	auth                  authenticator
 	tenancy               tenancyResolver
 	teamConsole           teamManager
+	plugins               PluginHost
+	pluginTransport       http.RoundTripper
 	platform              platformManager
 	authOrigin            *url.URL
 	baseHostname          string
@@ -149,7 +153,7 @@ func NewHandler(options Options) http.Handler {
 		tenancy = newCachedTenancyResolver(tenancy, options.TenantCacheTTL)
 	}
 	h := &handler{
-		ownership: maps.Clone(options.Ownership), logger: logger, readiness: options.Readiness, auth: options.Auth, tenancy: tenancy, teamConsole: options.Teams, platform: options.Platform,
+		ownership: maps.Clone(options.Ownership), logger: logger, readiness: options.Readiness, auth: options.Auth, tenancy: tenancy, teamConsole: options.Teams, platform: options.Platform, plugins: options.Plugins, pluginTransport: newPluginTransport(),
 		authOrigin: authOrigin, baseHostname: baseHostname,
 		sessionTTL: options.SessionTTL, authRequestTTL: options.AuthRequestTTL, authHandoffTTL: options.AuthHandoffTTL,
 		secureCookies:         !options.Development,
@@ -266,6 +270,11 @@ func (h *handler) registerApplicationRoutes(mux *http.ServeMux, authLimiter *aut
 	mux.HandleFunc("POST /admin/organizations/{organizationSlug}/members", h.requireConsoleWrites("organization_membership", h.requirePermission(tenantdomain.PermissionManageOrganizations, h.adminSetOrganizationMembership)))
 	mux.HandleFunc("POST /admin/accounts/{userID}/status", h.requireConsoleWrites("member", h.requirePermission(tenantdomain.PermissionManageAccounts, h.adminSetAccountStatus)))
 	mux.HandleFunc("POST /admin/accounts/{userID}/role", h.requireConsoleWrites("member", h.requirePermission(tenantdomain.PermissionManageAccounts, h.adminSetAccountRole)))
+	// Registered without plugins too, so the console link never leads to a 404.
+	mux.HandleFunc("GET /admin/plugins", h.requirePermission(tenantdomain.PermissionManagePlugins, h.adminPlugins))
+	if h.plugins != nil {
+		mux.HandleFunc("/plugins/{plugin}/{path...}", h.requirePermission(tenantdomain.PermissionManagePlugins, h.pluginProxy))
+	}
 }
 
 func (h *handler) dispatch(w http.ResponseWriter, r *http.Request) {

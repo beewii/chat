@@ -261,3 +261,16 @@ func TestContextCarriesTheLanguage(t *testing.T) {
 		t.Fatalf("options=%v language=%v", got, Language(ctx))
 	}
 }
+
+func TestHasReportsSourceKeys(t *testing.T) {
+	bundle, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bundle.Has("sign_in.title") || !Has(bundle.WithLanguage(t.Context(), Unlocalized), "sign_in.title") {
+		t.Fatal("Has(sign_in.title) = false")
+	}
+	if bundle.Has("plugin.missing.title") {
+		t.Fatal("Has reports a missing key")
+	}
+}

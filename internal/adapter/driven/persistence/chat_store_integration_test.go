@@ -917,7 +917,7 @@ func TestChatMessageChoiceMigrationBackfillsMemberMessages(t *testing.T) {
 		_, _ = engine.Close()
 		_ = db.Close()
 	})
-	if err := engine.Steps(-1); err != nil {
+	if err := migrateTestTo(engine, 27); err != nil {
 		t.Fatalf("roll back 000028: %v", err)
 	}
 
@@ -943,7 +943,7 @@ func TestChatMessageChoiceMigrationBackfillsMemberMessages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := engine.Steps(1); err != nil {
+	if err := migrateTestTo(engine, 28); err != nil {
 		t.Fatalf("apply 000028: %v", err)
 	}
 
@@ -987,7 +987,7 @@ func TestChatMessageChoiceMigrationBackfillsMemberMessages(t *testing.T) {
 	}
 
 	// Rolling back keeps the messages without their choice.
-	if err := engine.Steps(-1); err != nil {
+	if err := migrateTestTo(engine, 27); err != nil {
 		t.Fatalf("roll back 000028: %v", err)
 	}
 	var columns, messages int
@@ -999,7 +999,7 @@ func TestChatMessageChoiceMigrationBackfillsMemberMessages(t *testing.T) {
 	}); err != nil || messages != 4 {
 		t.Fatalf("messages after rollback = %d, %v", messages, err)
 	}
-	if err := engine.Steps(1); err != nil {
+	if err := engine.Up(); err != nil {
 		t.Fatalf("apply 000028 again: %v", err)
 	}
 }

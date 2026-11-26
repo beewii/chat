@@ -203,4 +203,10 @@
 // conversation columns always hold the choice of its latest member message.
 // Rollback drops them: every reply then reads as generated with its
 // conversation's latest choice.
+// Migration 000029 adds plugin_configs and plugin_secrets under forced RLS,
+// granted to the application role only, cascading from tenants and frozen
+// while the tenant is pending deletion; its rollback refuses while rows
+// remain. PluginSettingsStore seals secrets with AES-256-GCM, the nonce
+// prefixed, and the additional data tenant|plugin|key; it records no audit
+// fact, since plugin settings are not tenancy facts.
 package persistence

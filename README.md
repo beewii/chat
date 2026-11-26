@@ -152,8 +152,11 @@ needs `CHAT_PLUGINS_DIR=./bin/plugins` added by hand. A Dependabot update of
 the protobuf generators needs `make proto` committed on its branch. The image
 builds the same plugins into `/plugins`, owned by root and read-only (`0555`),
 and sets `CHAT_PLUGINS_DIR=/plugins`: the `nonroot` user runs them but cannot
-change them. Set `CHAT_PLUGINS_DIR` to an empty value to disable them. These
-hosted plugins are distinct from the Xolo gateway plugins that pseudonymize or
+change them. Set `CHAT_PLUGINS_DIR` to an empty value to disable them. The
+tenant console lists the loaded plugins at `/admin/plugins`, and a plugin with
+pages opens at `/plugins/<name>/` for the tenant owner; the bundled `example`
+shows a greeting setting and a write-only token, which needs
+`CHAT_PLUGINS_SECRET_KEY`. These hosted plugins are distinct from the Xolo gateway plugins that pseudonymize or
 filter a request inside the gateway. See [Plugins](docs/plugins.md).
 
 `make test-integration` owns an isolated `postgres-test` Compose service with a
@@ -671,6 +674,7 @@ Important variables:
 | `CHAT_PLUGINS_START_TIMEOUT` | `10s`; one second through two minutes |
 | `CHAT_PLUGINS_RESTART_COOLDOWN` | `30s`; one second through one hour |
 | `CHAT_PLUGINS_MEM_LIMIT` | empty, or a `GOMEMLIMIT` size such as `512MiB` |
+| `CHAT_PLUGINS_SECRET_KEY` | empty (plugin secrets refused), or standard base64 of 32 bytes |
 | `CHAT_TENANT_CACHE_TTL` | `5s` (`0` disables, maximum `1m`) |
 | `CHAT_AUTH_OIDC_PLATFORM_PERMISSIONS_CLAIM` | `permissions` |
 | `CHAT_DEV_PLATFORM_ADMIN_EMAIL` | empty; development only |

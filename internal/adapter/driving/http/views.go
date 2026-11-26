@@ -87,6 +87,11 @@ type adminAccountsState struct {
 	Writable bool
 }
 
+type adminPluginsState struct {
+	Shell   appcomponents.Shell
+	Plugins []PluginInfo
+}
+
 type adminAuditState struct {
 	Shell  appcomponents.Shell
 	Events []tenantdomain.Event
@@ -145,6 +150,20 @@ func invalidRequestPage() templ.Component {
 }
 func invalidRequestMain() templ.Component {
 	return noticeMain("notice.invalid_request.title", "notice.invalid_request.title", "notice.invalid_request.message")
+}
+
+func pluginUnavailablePage() templ.Component {
+	return noticePage("notice.plugin_unavailable.title", "notice.plugin_unavailable.title", "notice.plugin_unavailable.message")
+}
+func pluginUnavailableMain() templ.Component {
+	return noticeMain("notice.plugin_unavailable.title", "notice.plugin_unavailable.title", "notice.plugin_unavailable.message")
+}
+
+func pluginUpstreamPage() templ.Component {
+	return noticePage("notice.plugin_upstream.title", "notice.plugin_upstream.title", "notice.plugin_upstream.message")
+}
+func pluginUpstreamMain() templ.Component {
+	return noticeMain("notice.plugin_upstream.title", "notice.plugin_upstream.title", "notice.plugin_upstream.message")
 }
 
 func invalidTenantPage() templ.Component {

@@ -23,13 +23,14 @@ templ PageHeader(eyebrow, title, description string) {
 	</div>
 }
 
-// ConsoleTabs links the three tenant console pages. They are separate routes,
+// ConsoleTabs links the tenant console pages. They are separate routes,
 // so the tabs are links rather than the shadcn-templ client-side tabs.
 templ ConsoleTabs(current string) {
 	<nav aria-label={ t(ctx, "page.console.label") } class="flex border-b border-border">
 		@consoleTab("/admin", t(ctx, "page.console.organizations"), current)
 		@consoleTab("/admin/accounts", t(ctx, "page.console.accounts"), current)
 		@consoleTab("/admin/audit", t(ctx, "page.console.audit"), current)
+		@consoleTab("/admin/plugins", t(ctx, "page.console.plugins"), current)
 	</nav>
 }
 

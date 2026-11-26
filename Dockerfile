@@ -7,6 +7,7 @@ RUN npm ci
 COPY assets/css/globals.css assets/css/tw-animate.css assets/css/shadcn-tailwind.css ./assets/css/
 COPY assets/css/theme ./assets/css/theme
 COPY internal ./internal
+COPY plugins ./plugins
 RUN npm run assets:vendor && npm run css:build
 
 FROM golang:1.27.3-bookworm@sha256:32fa283222e2905d9fee971f60c842e5c815fdc036cf7ea599bf36bd7ca8f67f AS build
@@ -56,6 +57,8 @@ RUN --mount=type=cache,target=/var/cache/chat-models \
 # After the server and the models, so a plugin change keeps the layers above.
 # Same flags as make plugin-%.
 COPY plugins ./plugins
+# Plugin templates are generated here, after the server layers.
+RUN make generate
 RUN set -e; mkdir -p /out/plugins; \
     for main in plugins/*/main.go; do \
         [ -e "$main" ] || continue; \
