@@ -212,7 +212,7 @@ func (h *handler) organizationMembers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	state := membersState{
-		Shell:         h.shell(r, access),
+		Shell:         h.organizationShell(w, r, access),
 		Organization:  access.Organization,
 		Members:       members,
 		Writable:      h.localResource("organization_membership"),

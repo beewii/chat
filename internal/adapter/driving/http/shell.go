@@ -2,6 +2,7 @@ package httpadapter
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -18,8 +19,71 @@ var organizationRoleLabels = map[tenantdomain.OrganizationRole]string{
 	tenantdomain.OrganizationRoleMember: "organizations.role.member",
 }
 
+const (
+	developmentLastOrganizationCookieName = "last_organization"
+	productionLastOrganizationCookieName  = "__Host-last_organization"
+	lastOrganizationCookieTTL             = 365 * 24 * time.Hour
+)
+
+func lastOrganizationCookieName(development bool) string {
+	if development {
+		return developmentLastOrganizationCookieName
+	}
+	return productionLastOrganizationCookieName
+}
+
+// organizationShell is shell for a page of the organization of access, which
+// it remembers for the pages outside an organization. Only the page handlers
+// of an organization call it once they have found what they show, so a
+// background fragment or a missing resource remembers nothing.
+func (h *handler) organizationShell(w http.ResponseWriter, r *http.Request, access tenantdomain.OrganizationAccess) appcomponents.Shell {
+	h.rememberOrganization(w, r, access.Organization.Slug)
+	return h.shell(r, access)
+}
+
+// rememberOrganization keeps the slug of an organization the request has been
+// authorized for. Only GET requests write it, and only when it changes.
+func (h *handler) rememberOrganization(w http.ResponseWriter, r *http.Request, slug string) {
+	if r.Method != http.MethodGet {
+		return
+	}
+	if cookie, err := r.Cookie(h.lastOrganizationCookieName); err == nil && cookie.Value == slug {
+		return
+	}
+	h.setCookie(w, h.lastOrganizationCookieName, slug, lastOrganizationCookieTTL)
+}
+
+// lastVisitedOrganization is the organization the sidebar shows on a page
+// outside one: the remembered one while the person is still a member, else
+// the first they can access, else none. Both lookups are membership-scoped,
+// so a tenant owner without a membership gets none. The sidebar is a
+// convenience: a failed lookup leaves it out.
+func (h *handler) lastVisitedOrganization(r *http.Request) tenantdomain.OrganizationAccess {
+	tenant, identity := tenantFromRequest(r), identityFromRequest(r)
+	if cookie, err := r.Cookie(h.lastOrganizationCookieName); err == nil && cookie.Value != "" {
+		access, err := h.tenancy.ResolveAccessibleOrganization(r.Context(), tenant.ID, identity.ID, cookie.Value)
+		if err == nil {
+			return access
+		}
+		if !errors.Is(err, tenantdomain.ErrNotFound) {
+			h.logger.WarnContext(r.Context(), "resolve the last organization for the sidebar", "error", err)
+		}
+	}
+	accessible, err := h.tenancy.ListAccessibleOrganizations(r.Context(), tenant.ID, identity.ID)
+	if err != nil {
+		h.logger.WarnContext(r.Context(), "list organizations for the sidebar", "error", err)
+		return tenantdomain.OrganizationAccess{}
+	}
+	if len(accessible) == 0 {
+		return tenantdomain.OrganizationAccess{}
+	}
+	return accessible[0]
+}
+
 // shell builds the navigation around a signed-in tenant page. access is the
-// zero value outside an organization, which leaves out the organization
+// organization of the page, or the zero value outside an organization: the
+// sidebar then shows the last visited organization, else the first
+// accessible one, and without any membership it leaves out the organization
 // switcher and the organization links.
 func (h *handler) shell(r *http.Request, access tenantdomain.OrganizationAccess) appcomponents.Shell {
 	identity := identityFromRequest(r)
@@ -37,6 +101,9 @@ func (h *handler) shell(r *http.Request, access tenantdomain.OrganizationAccess)
 			Email:         identity.Email,
 			TenantConsole: actorFromRequest(r).TenantRole.Permits(tenantdomain.PermissionManageOrganizations),
 		},
+	}
+	if access.Organization.Slug == "" {
+		access = h.lastVisitedOrganization(r)
 	}
 	if access.Organization.Slug == "" {
 		return shell

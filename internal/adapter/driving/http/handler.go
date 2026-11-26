@@ -105,13 +105,16 @@ type handler struct {
 	authRequestCookieName string
 	authHandoffCookieName string
 	localeCookieName      string
-	locales               *i18n.Bundle
-	defaultLocale         language.Tag
-	brand                 appcomponents.Brand
-	chat                  chatService
-	gatewayDelegated      bool
-	console               appcomponents.AppLink
-	replies               context.Context
+	// lastOrganizationCookieName remembers the organization the sidebar shows
+	// on pages outside one.
+	lastOrganizationCookieName string
+	locales                    *i18n.Bundle
+	defaultLocale              language.Tag
+	brand                      appcomponents.Brand
+	chat                       chatService
+	gatewayDelegated           bool
+	console                    appcomponents.AppLink
+	replies                    context.Context
 	// maxAttachmentBytes bounds the files of one message; uploads matches
 	// the composer routes that may send them.
 	maxAttachmentBytes int64
@@ -156,23 +159,24 @@ func NewHandler(options Options) http.Handler {
 		ownership: maps.Clone(options.Ownership), logger: logger, readiness: options.Readiness, auth: options.Auth, tenancy: tenancy, teamConsole: options.Teams, platform: options.Platform, plugins: options.Plugins, pluginTransport: newPluginTransport(),
 		authOrigin: authOrigin, baseHostname: baseHostname,
 		sessionTTL: options.SessionTTL, authRequestTTL: options.AuthRequestTTL, authHandoffTTL: options.AuthHandoffTTL,
-		secureCookies:         !options.Development,
-		consoleWrites:         options.TenantConsoleWrites,
-		standalone:            options.Standalone,
-		development:           options.Development,
-		sessionCookieName:     sessionCookieName(options.Development),
-		authRequestCookieName: authRequestCookieName(options.Development),
-		authHandoffCookieName: authHandoffCookieName(options.Development),
-		localeCookieName:      localeCookieName(options.Development),
-		locales:               locales,
-		defaultLocale:         defaultLocale,
-		brand:                 options.Brand.Brand(),
-		chat:                  options.Chat,
-		gatewayDelegated:      options.GatewayDelegated,
-		console:               appcomponents.AppLink{Href: options.ConsoleURL, Name: options.ConsoleName},
-		replies:               options.Replies,
-		maxAttachmentBytes:    options.MaxAttachmentBytes,
-		uploads:               uploadRoutes(),
+		secureCookies:              !options.Development,
+		consoleWrites:              options.TenantConsoleWrites,
+		standalone:                 options.Standalone,
+		development:                options.Development,
+		sessionCookieName:          sessionCookieName(options.Development),
+		authRequestCookieName:      authRequestCookieName(options.Development),
+		authHandoffCookieName:      authHandoffCookieName(options.Development),
+		localeCookieName:           localeCookieName(options.Development),
+		lastOrganizationCookieName: lastOrganizationCookieName(options.Development),
+		locales:                    locales,
+		defaultLocale:              defaultLocale,
+		brand:                      options.Brand.Brand(),
+		chat:                       options.Chat,
+		gatewayDelegated:           options.GatewayDelegated,
+		console:                    appcomponents.AppLink{Href: options.ConsoleURL, Name: options.ConsoleName},
+		replies:                    options.Replies,
+		maxAttachmentBytes:         options.MaxAttachmentBytes,
+		uploads:                    uploadRoutes(),
 	}
 	if h.maxAttachmentBytes <= 0 {
 		h.maxAttachmentBytes = defaultMaxAttachmentBytes

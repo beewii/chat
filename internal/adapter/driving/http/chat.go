@@ -250,7 +250,14 @@ func (h *handler) newChat(w http.ResponseWriter, r *http.Request) {
 // the member learns what is wrong and keeps the conversation history.
 func (h *handler) renderNewChat(w http.ResponseWriter, r *http.Request, status int, state chatState) {
 	access := organizationAccessFromRequest(r)
-	state.Organization, state.Shell, state.AttachLimit = access.Organization, h.shell(r, access), h.maxAttachmentBytes
+	state.Organization, state.AttachLimit = access.Organization, h.maxAttachmentBytes
+	// Only a page that answers remembers its organization, not the 503 of a
+	// chat that is not configured.
+	if status < http.StatusMultipleChoices {
+		state.Shell = h.organizationShell(w, r, access)
+	} else {
+		state.Shell = h.shell(r, access)
+	}
 	switch {
 	case h.chat == nil:
 		state.Problem = chatProblemNotConfigured
@@ -353,7 +360,7 @@ func (h *handler) renderConversationMode(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	access := organizationAccessFromRequest(r)
-	state := conversationState{composerState: composer, AttachLimit: h.maxAttachmentBytes, Mode: mode, Title: title, Organization: access.Organization, Shell: h.shell(r, access), Conversation: conversation, Messages: messages}
+	state := conversationState{composerState: composer, AttachLimit: h.maxAttachmentBytes, Mode: mode, Title: title, Organization: access.Organization, Shell: h.organizationShell(w, r, access), Conversation: conversation, Messages: messages}
 	if mode == conversationRename && title.Error == "" {
 		state.Title.Draft = conversation.Title
 	}
@@ -670,8 +677,7 @@ func (h *handler) chatUsage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	access := organizationAccessFromRequest(r)
-	state := usageState{Organization: access.Organization, Shell: h.shell(r, access)}
-	state.Shell.User.UsageCurrent = true
+	state := usageState{Organization: access.Organization}
 	switch quota, err := h.chat.Quota(r.Context(), chatOwner(r), gatewayToken(r)); {
 	case err == nil:
 		state.Budget = &appcomponents.UsageBudget{Quota: quota, Now: time.Now()}
@@ -690,6 +696,8 @@ func (h *handler) chatUsage(w http.ResponseWriter, r *http.Request) {
 		h.chatFailure(w, r, "read member quota", err)
 		return
 	}
+	state.Shell = h.organizationShell(w, r, access)
+	state.Shell.User.UsageCurrent = true
 	h.renderPageOrFragment(w, r, http.StatusOK, usagePage(state), usageMain(state))
 }
 

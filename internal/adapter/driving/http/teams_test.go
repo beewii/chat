@@ -23,6 +23,9 @@ type fakeTeams struct {
 	candidates []tenantdomain.OrganizationMember
 	calls      []string
 	err        error
+	// candidatesErr fails the candidate lookup alone, as a team removed
+	// between the two reads of the team page would.
+	candidatesErr error
 }
 
 func (f *fakeTeams) record(call string) error {
@@ -42,7 +45,10 @@ func (f *fakeTeams) Team(_ context.Context, _ tenantdomain.Actor, _ tenantdomain
 	return f.team(slug), f.members, f.record("read:" + slug)
 }
 func (f *fakeTeams) TeamCandidates(_ context.Context, _ tenantdomain.Actor, _ tenantdomain.OrganizationAccess, slug string) ([]tenantdomain.OrganizationMember, error) {
-	return f.candidates, f.record("candidates:" + slug)
+	if err := f.record("candidates:" + slug); err != nil {
+		return nil, err
+	}
+	return f.candidates, f.candidatesErr
 }
 func (f *fakeTeams) RenameTeam(_ context.Context, _ tenantdomain.Actor, _ tenantdomain.OrganizationAccess, teamSlug, slug, name string) (tenantdomain.Team, error) {
 	return f.team(slug), f.record("rename:" + teamSlug + ":" + slug + ":" + name)

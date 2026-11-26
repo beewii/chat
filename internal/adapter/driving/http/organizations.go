@@ -73,7 +73,7 @@ func (h *handler) organization(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	state := organizationState{
-		Shell:          h.shell(r, access),
+		Shell:          h.organizationShell(w, r, access),
 		Access:         access,
 		CanManage:      access.Role.Permits(tenantdomain.PermissionManageOrganizationMembers),
 		CanManageTeams: h.teamConsole != nil && access.Role.Permits(tenantdomain.PermissionManageTeams),

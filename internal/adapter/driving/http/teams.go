@@ -40,7 +40,7 @@ func (h *handler) teams(w http.ResponseWriter, r *http.Request) {
 		h.tenancyFailure(w, r, "list teams", err)
 		return
 	}
-	state := teamsState{Shell: h.shell(r, access), Organization: access.Organization, Teams: teams, Writable: h.localResource("team")}
+	state := teamsState{Shell: h.organizationShell(w, r, access), Organization: access.Organization, Teams: teams, Writable: h.localResource("team")}
 	h.renderPageOrFragment(w, r, http.StatusOK, teamsPage(state), teamsMain(state))
 }
 
@@ -51,13 +51,14 @@ func (h *handler) team(w http.ResponseWriter, r *http.Request) {
 		h.tenancyFailure(w, r, "read team", err)
 		return
 	}
-	state := teamState{Shell: h.shell(r, access), Organization: access.Organization, Team: team, Members: members, TeamWritable: h.localResource("team"), MembersWritable: h.localResource("team_membership")}
+	state := teamState{Organization: access.Organization, Team: team, Members: members, TeamWritable: h.localResource("team"), MembersWritable: h.localResource("team_membership")}
 	if state.MembersWritable {
 		if state.Candidates, err = h.teamConsole.TeamCandidates(r.Context(), actorFromRequest(r), access, team.Slug); err != nil {
 			h.tenancyFailure(w, r, "list team candidates", err)
 			return
 		}
 	}
+	state.Shell = h.organizationShell(w, r, access)
 	h.renderPageOrFragment(w, r, http.StatusOK, teamPage(state), teamMain(state))
 }
 
