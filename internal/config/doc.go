@@ -71,4 +71,8 @@
 // DeletionRetention defaults to 30 days (one second through ten years); it is
 // persisted when deletion is scheduled. PurgePollInterval defaults to one minute
 // (one second through one hour). Expiry alone never authorizes a purge.
+// PluginsDir enables plugins when set and must carry no NUL or surrounding
+// whitespace. PluginsStartTimeout (one second through two minutes) bounds a
+// plugin handshake; PluginsRestartCooldown (one second through one hour)
+// spaces restarts; PluginsMemLimit is empty or a GOMEMLIMIT size.
 package config

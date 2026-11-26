@@ -49,4 +49,8 @@
 // A third concrete worker loop purges acknowledged, expired resources in both
 // modes through the dedicated maintenance connection, never owner credentials.
 // One scope per transaction bounds failure; cancellation stops all loops.
+// When CHAT_PLUGINS_DIR is set, serve builds the plugin manager from the
+// configuration, like the pools, and starts it just before the servers run.
+// Its Shutdown is deferred after every pool, so plugins stop once requests
+// have drained and before the pools close. The worker starts no plugin.
 package cli
