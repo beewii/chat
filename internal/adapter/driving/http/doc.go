@@ -78,7 +78,14 @@
 // by shell from the session identity and the organization access, so the
 // sidebar offers only what the roles permit (Options.ConsoleURL adds the
 // management console to its application switcher); signed-out pages and notices use
-// components.CenteredShell. Theme changes belong in the assets/css sources.
+// components.CenteredShell. A page outside an organization (/organizations,
+// the tenant console) shows in the sidebar the organization last visited,
+// which requireOrganizationPermission and the organization home remember in
+// the last_organization cookie (__Host- prefixed outside development) on a
+// GET they authorized, revalidated against the person's memberships on every
+// use, else the first organization they can access, else none: a tenant
+// owner without a membership never sees an organization this way. Theme
+// changes belong in the assets/css sources.
 //
 // Every page is localized. The localize middleware resolves the request
 // language once: the locale cookie set by POST /locale, then Accept-Language,

@@ -60,6 +60,7 @@ func (h *handler) requireOrganizationPermission(permission tenantdomain.Permissi
 			h.renderPageOrFragment(w, r, http.StatusForbidden, forbiddenAdminPage(), forbiddenAdminMain())
 			return
 		}
+		h.rememberOrganization(w, r, access.Organization.Slug)
 		next(w, r.WithContext(context.WithValue(r.Context(), organizationAccessKey, access)))
 	})
 }
