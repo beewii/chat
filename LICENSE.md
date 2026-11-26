@@ -1,3 +1,15 @@
+Chat is distributed under the GNU Affero General Public License version 3
+only, reproduced below, with one additional permission granted under its
+section 7: plugins that talk to Chat only through the interfaces of the
+plugin SDK may be distributed under any license, under the conditions of
+[LICENSE-EXCEPTION](LICENSE-EXCEPTION). The plugin SDK (`pkg/pluginsdk`) is
+distributed under the Apache License 2.0
+([pkg/pluginsdk/LICENSE](pkg/pluginsdk/LICENSE)).
+
+Copyright (c) 2026 Benjamin Gaudé
+
+---
+
 GNU AFFERO GENERAL PUBLIC LICENSE
 Version 3, 19 November 2007
 

@@ -12,7 +12,8 @@ It is a server-first Go application with a Cobra CLI, PostgreSQL row-level
 security, tenant and organization provisioning, direct OAuth/OpenID Connect
 authentication, templ and HTMX pages, Tailwind CSS, HTTP safety middleware,
 and one explicit CI pipeline. It is free software under the
-[GNU Affero General Public License v3.0](LICENSE).
+[GNU Affero General Public License v3.0](LICENSE.md),
+with a plugin exception; see [License](#license).
 
 A tenant is the customer, configuration, and isolation boundary. An
 organization is a workspace inside one tenant. Accounts, organizations, and
@@ -1244,3 +1245,31 @@ stop workers first. It preserves the event feed and resource data. The managed
 worker performs audit/publication, orphan-principal and terminal-delivery
 maintenance at startup and hourly. Review retention values for the deployment
 before first startup, and protect database backups containing signing secrets.
+
+## License
+
+The Chat core is distributed under the [AGPL-3.0-only](LICENSE.md) license,
+with the additional permission granted by [LICENSE-EXCEPTION](LICENSE-EXCEPTION):
+a plugin may be distributed under any license when it
+
+1. runs as its own executable, outside the application;
+2. communicates with it only through the plugin SDK gRPC services and, for a
+   plugin that serves a user interface, the HTTP requests the host forwards
+   under the SDK contract;
+3. incorporates no source code of the core other than the SDK.
+
+The permission does not cover changes to the core, dynamic loading, direct
+database access, undocumented internal interfaces, forks, or third-party
+components; see the LIMITS section of the exception.
+
+- The plugin SDK (`pkg/pluginsdk`) is distributed under the Apache License 2.0.
+- Bundled plugins under `plugins/` are part of the core and are AGPL-3.0-only.
+- Section 13 of the AGPL requires offering the corresponding source code to
+  every user who interacts with Chat over a network: every page links to
+  `CHAT_SOURCE_URL`, and a deployment that changes the code must point it at
+  its own source.
+- The exception covers the code whose rights holders grant it, not go-anon
+  (GPL-3.0), which keeps its own license and ships with the image under
+  `/usr/share/doc/chat`.
+- Revisions committed before the AGPL relicensing remain available under the
+  MIT license they were committed with.
