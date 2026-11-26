@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -430,6 +431,9 @@ func TestAdminPluginsPage(t *testing.T) {
 				t.Errorf("fragment=%v: page lacks %q", fragment, want)
 			}
 		}
+		if !regexp.MustCompile(`<a href="/plugins/example/"[^>]*hx-boost="false"`).MatchString(body) {
+			t.Errorf("fragment=%v: the Open link is boosted, which hides the notice of a failing plugin", fragment)
+		}
 		if strings.Contains(body, `href="/plugins/third-party/"`) || strings.Contains(body, "Descriptor text") {
 			t.Fatalf("headless link or untranslated description: %s", body)
 		}
@@ -513,8 +517,9 @@ func TestPluginProxyDropsRequestTrailers(t *testing.T) {
 	}
 }
 
-func TestPluginProxyAbortsACutOffResponse(t *testing.T) {
+func TestPluginProxyAnswersACutOffResponseWithTheNotice(t *testing.T) {
 	upstream := newPluginUpstream(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Length", "100")
 		w.WriteHeader(http.StatusOK)
 		_, _ = io.WriteString(w, "partial")
 		w.(http.Flusher).Flush()
@@ -524,19 +529,29 @@ func TestPluginProxyAbortsACutOffResponse(t *testing.T) {
 		}
 	})
 	auth, tenancy := ownerFakes()
-	host := httptest.NewServer(newPluginTestHandler(t, auth, tenancy, &fakePluginHost{target: PluginTarget{Port: upstream.port(t), Token: "s3cret"}}))
-	defer host.Close()
-	request, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, host.URL+"/plugins/example/", nil)
-	request.Host = "demo.localhost"
-	request.AddCookie(session())
-	response, err := http.DefaultClient.Do(request)
-	if err != nil {
-		return
+	handler := newPluginTestHandler(t, auth, tenancy, &fakePluginHost{target: PluginTarget{Port: upstream.port(t), Token: "s3cret"}})
+	response := serve(handler, pluginRequest(http.MethodGet, "/plugins/example/", nil, true))
+	if response.Code != http.StatusBadGateway || strings.Contains(response.Body.String(), "partial") || !strings.Contains(response.Body.String(), "invalid response") {
+		t.Fatalf("cut-off plugin response: %d %s", response.Code, response.Body)
 	}
-	body, err := io.ReadAll(response.Body)
-	_ = response.Body.Close()
-	if err == nil {
-		t.Fatalf("a cut-off plugin response ended cleanly: %q", body)
+}
+
+func TestPluginProxyRefusesAnOversizedResponse(t *testing.T) {
+	upstream := newPluginUpstream(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write(bytes.Repeat([]byte("a"), maxPluginResponse+1))
+	})
+	auth, tenancy := ownerFakes()
+	handler := newPluginTestHandler(t, auth, tenancy, &fakePluginHost{target: PluginTarget{Port: upstream.port(t), Token: "s3cret"}})
+	if response := serve(handler, pluginRequest(http.MethodGet, "/plugins/example/", nil, true)); response.Code != http.StatusBadGateway || response.Body.Len() > maxPluginResponse {
+		t.Fatalf("oversized plugin response: %d, %d bytes", response.Code, response.Body.Len())
+	}
+	limit := newPluginUpstream(t, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write(bytes.Repeat([]byte("a"), maxPluginResponse))
+	})
+	handler = newPluginTestHandler(t, auth, tenancy, &fakePluginHost{target: PluginTarget{Port: limit.port(t), Token: "s3cret"}})
+	if response := serve(handler, pluginRequest(http.MethodGet, "/plugins/example/", nil, true)); response.Code != http.StatusOK || response.Body.Len() != maxPluginResponse || response.Header().Get("Content-Length") != strconv.Itoa(maxPluginResponse) {
+		t.Fatalf("plugin response at the limit: %d, %d bytes", response.Code, response.Body.Len())
 	}
 }
 

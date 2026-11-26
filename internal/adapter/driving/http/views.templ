@@ -336,7 +336,9 @@ templ pluginMeta(plugin PluginInfo) {
 
 templ pluginActions(plugin PluginInfo) {
 	if plugin.HasUI {
-		@appcomponents.LinkButton(button.Props{Href: "/plugins/" + plugin.Name + "/", Variant: button.VariantOutline, Size: button.SizeSm}) {
+		// A full navigation: a boosted one would not swap the 404, 502 or 503
+		// notice of a failing plugin.
+		@appcomponents.LinkButton(button.Props{Href: "/plugins/" + plugin.Name + "/", Variant: button.VariantOutline, Size: button.SizeSm, Attributes: templ.Attributes{"hx-boost": "false"}}) {
 			{ t(ctx, "admin.plugins.open") }
 		}
 	} else {

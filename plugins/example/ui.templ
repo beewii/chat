@@ -42,7 +42,9 @@ templ fragment(state pageState) {
 	<main id="contenu" class="h-svh overflow-y-auto bg-background text-foreground">
 		<div class="mx-auto grid w-full max-w-3xl gap-5 px-6 pt-6 pb-14">
 			<div>
-				@appcomponents.LinkButton(button.Props{Href: "/admin/plugins", Variant: button.VariantGhost, Size: button.SizeSm}) {
+				// A full navigation: the console needs the host layout scripts,
+				// which this document does not load.
+				@appcomponents.LinkButton(button.Props{Href: "/admin/plugins", Variant: button.VariantGhost, Size: button.SizeSm, Attributes: templ.Attributes{"hx-boost": "false"}}) {
 					@icon.ArrowLeft(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
 					{ t(ctx, "plugin.example.back") }
 				}

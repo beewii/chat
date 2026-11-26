@@ -117,6 +117,9 @@ func TestPageAsDocumentAndFragment(t *testing.T) {
 				t.Errorf("page lacks %q", want)
 			}
 		}
+		if !regexp.MustCompile(`<a href="/admin/plugins"[^>]*hx-boost="false"`).MatchString(body) {
+			t.Error("the return link is boosted, which keeps this document's head for the console")
+		}
 		if inlineStyleOrScript.MatchString(body) {
 			t.Fatalf("page has inline style or script: %s", body)
 		}

@@ -142,8 +142,10 @@ passes unchanged in the history headers) under the base path, keeping
 escaped segments. An absolute target on the plugin's own loopback origin
 counts as a plugin path, `/` when it has none. A `Location` on another
 origin, or with an escaped dot segment, is a 502; such an HTMX header is
-dropped. A plugin response cut off midway aborts the client connection, and
-a whole exchange with a plugin, body included, lasts at most 30 seconds.
+dropped. The host reads a plugin response whole, at most 4 MiB, before it
+answers: nothing is streamed, and a response cut off midway or above the
+limit is a 502. A whole exchange with a plugin, body included, lasts at most
+30 seconds.
 
 A bundled plugin page links the host assets the shared layout does
 (`/assets/js/theme.js`, `/assets/css/output.css`, htmx and the shadcn-templ

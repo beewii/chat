@@ -77,6 +77,12 @@ var errPluginLocation = errors.New("plugin redirect outside its base path")
 // headers must not hold the request.
 const pluginRequestTimeout = 30 * time.Second
 
+// maxPluginResponse bounds a plugin response, which the host reads whole
+// before it answers: nothing is streamed through the proxy.
+const maxPluginResponse = 4 << 20
+
+var errPluginResponseTooLarge = errors.New("plugin response exceeds the size limit")
+
 func newPluginTransport() http.RoundTripper {
 	return withoutInterimResponses{timeout: pluginRequestTimeout, base: &http.Transport{
 		Proxy:                 nil,
@@ -109,21 +115,6 @@ func (t withoutInterimResponses) RoundTrip(request *http.Request) (*http.Respons
 	}
 	response.Body = &cancelOnClose{ReadCloser: response.Body, release: func() { stop(); cancel() }}
 	return response, nil
-}
-
-// withoutTrailers drops the trailers the transport records once the body is
-// read, before ReverseProxy relays them.
-type withoutTrailers struct {
-	io.ReadCloser
-	response *http.Response
-}
-
-func (b *withoutTrailers) Read(p []byte) (int, error) {
-	n, err := b.ReadCloser.Read(p)
-	if err != nil {
-		b.response.Trailer = nil
-	}
-	return n, err
 }
 
 type cancelOnClose struct {
@@ -213,10 +204,22 @@ func (h *handler) pluginProxy(w http.ResponseWriter, r *http.Request) {
 			for _, header := range pluginResponseHeaders {
 				response.Header.Del(header)
 			}
-			// Trailers would carry fields past this filter after the body.
+			// The body is read whole, so a plugin that fails or overflows
+			// midway gets the 502 notice instead of a truncated page, and
+			// nothing is streamed. Trailers, recorded once the body is read,
+			// would carry fields past this filter.
+			body, err := io.ReadAll(io.LimitReader(response.Body, maxPluginResponse+1))
+			_ = response.Body.Close()
+			if err != nil {
+				return fmt.Errorf("read plugin response: %w", err)
+			}
+			if len(body) > maxPluginResponse {
+				return errPluginResponseTooLarge
+			}
+			response.Body, response.ContentLength, response.TransferEncoding = io.NopCloser(bytes.NewReader(body)), int64(len(body)), nil
+			response.Header.Set("Content-Length", strconv.Itoa(len(body)))
 			response.Trailer = nil
 			response.Header.Del("Trailer")
-			response.Body = &withoutTrailers{ReadCloser: response.Body, response: response}
 			// Plugin pages are owner-only: no shared cache may keep one.
 			response.Header.Set("Cache-Control", "no-store")
 			for header := range response.Header {

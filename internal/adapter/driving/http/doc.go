@@ -58,8 +58,11 @@
 // X-Chat-* header with the host's own (tenant, user, locale, base path,
 // request ID, source URL, brand stylesheet URL, UI token), never forwards
 // Cookie or Authorization, drops Set-Cookie, the security and cache headers
-// of the response (plugin pages are no-store), skips 1xx responses, and
-// confines Location and the HTMX navigation headers under the base path. The
+// of the response (plugin pages are no-store), skips 1xx responses, reads the
+// response whole, at most 4 MiB, so nothing is streamed and a cut-off or
+// oversized one is a 502, and confines Location and the HTMX navigation
+// headers under the base path. The console Open link is a full navigation,
+// which shows the notice of a failing plugin. The
 // route lives on the application mux, never on the uploads mux. Unknown or
 // headless plugins are 404, unavailable ones 503, failures 502.
 //
