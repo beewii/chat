@@ -67,10 +67,11 @@ change to `pluginv1` increments it. The SDK is tagged `pkg/pluginsdk/vX.Y.Z`.
 
 ## Environment and limits
 
-A plugin never inherits the host environment, so it never sees the database
-URLs or keys. It receives only go-plugin's own variables,
+A plugin does not inherit the host environment: the database URLs and keys
+are not passed to it. It receives only go-plugin's own variables,
 `CHAT_PLUGIN_LOG_LEVEL` and, when `CHAT_PLUGINS_MEM_LIMIT` is set,
-`GOMEMLIMIT`.
+`GOMEMLIMIT`. This filter keeps secrets out of a plugin's environment by
+default; it is not a sandbox (see the trust model).
 
 `pluginsdk.Serve` points `slog.Default` at stderr in the format go-plugin
 forwards, so plugin log records reach the host log at their level.
@@ -81,9 +82,15 @@ settings are stored.
 
 ## Trust model
 
-A plugin runs with the privileges of the application and is trusted with the
-data of every tenant; the host isolates plugins from one another. Only the
-operator may write to the plugins directory.
+A plugin runs as the same operating-system user as `serve`, with no
+namespace, credential or filesystem restriction. It can read anything the
+host process can, including the host environment through
+`/proc/<pid>/environ`, and it can reach the other plugins' processes. The
+environment filter and the mutual TLS of the gRPC channel are narrow
+protections against accidental exposure and other local clients, not a
+boundary against a hostile plugin. Install only plugins trusted with the
+application's secrets and the data of every tenant. Only the operator may
+write to the plugins directory.
 
 ## Build, name and install
 

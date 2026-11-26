@@ -209,7 +209,9 @@ func (m *Manager) UITarget(ctx context.Context, name string) (Target, error) {
 		logger.WarnContext(ctx, "plugin not restarted", "plugin", name, "error", err)
 		return Target{}, ErrUnavailable
 	}
-	restarted, err := m.launch(ctx, found)
+	// The restart serves every caller waiting on it, so the request that runs
+	// it must not cancel it; handshake still bounds it by the start timeout.
+	restarted, err := m.launch(context.WithoutCancel(ctx), found)
 	if err != nil {
 		logger.WarnContext(ctx, "plugin not restarted", "plugin", name, "error", err)
 		return Target{}, ErrUnavailable

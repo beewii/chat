@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -182,6 +183,41 @@ func TestManagerKeepsTheCooldownForACancelledRequest(t *testing.T) {
 	}
 	if _, err := manager.UITarget(t.Context(), "ui-plugin"); err != nil {
 		t.Fatalf("a cancelled request used up the cooldown: %v", err)
+	}
+}
+
+// cancelledAfterCheck is a request that is still live when UITarget checks it
+// and cancelled once the restart has begun.
+type cancelledAfterCheck struct {
+	context.Context
+	checked atomic.Bool
+}
+
+func (c *cancelledAfterCheck) Err() error {
+	if c.checked.Swap(true) {
+		return context.Canceled
+	}
+	return nil
+}
+
+func (c *cancelledAfterCheck) Done() <-chan struct{} {
+	done := make(chan struct{})
+	close(done)
+	return done
+}
+
+func TestManagerFinishesARestartWhoseRequestIsCancelled(t *testing.T) {
+	manager, _ := startManager(t, buildPlugins(t), time.Second)
+	before := killPlugin(t, manager, "ui-plugin")
+	time.Sleep(time.Second)
+	if _, err := manager.UITarget(&cancelledAfterCheck{Context: t.Context()}, "ui-plugin"); err != nil {
+		t.Fatalf("UITarget whose request is cancelled during the restart error = %v", err)
+	}
+	if _, err := manager.UITarget(t.Context(), "ui-plugin"); err != nil {
+		t.Fatalf("UITarget after the restart error = %v", err)
+	}
+	if after := currentPID(manager, "ui-plugin"); after == before {
+		t.Fatalf("plugin was not restarted: pid %d", after)
 	}
 }
 
