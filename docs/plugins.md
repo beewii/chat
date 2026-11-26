@@ -144,9 +144,9 @@ counts as a plugin path, `/` when it has none. A `Location` on another
 origin, or with an escaped dot segment, is a 502; such an HTMX header is
 dropped. The host reads a plugin response whole, at most 4 MiB, before it
 answers: nothing is streamed, and a response cut off midway or above the
-limit is a 502. A whole exchange with a plugin, body included, lasts at most
-20 seconds, so the host can still answer within its own 30-second write
-timeout.
+limit is a 502. A plugin request lasts at most 20 seconds from the moment
+the proxy takes it, request body, plugin restart and response included, so
+the host can still answer within its own 30-second write timeout.
 
 A bundled plugin page links the host assets the shared layout does
 (`/assets/js/theme.js`, `/assets/css/output.css`, htmx and the shadcn-templ

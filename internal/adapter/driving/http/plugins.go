@@ -72,11 +72,12 @@ var pluginHistoryHeaders = map[string]bool{"HX-Push": true, "HX-Push-Url": true,
 
 var errPluginLocation = errors.New("plugin redirect outside its base path")
 
-// pluginRequestTimeout bounds a whole plugin exchange, body included: a
-// plugin that stops writing after its headers must not hold the request. It
-// starts after the public server's 30-second write deadline, so it stays well
-// below it, leaving time to write the 502 notice.
-const pluginRequestTimeout = 20 * time.Second
+// pluginRequestTimeout bounds a whole plugin request from the moment the proxy
+// takes it, body read and plugin resolution included: a plugin that stops
+// writing after its headers must not hold the request. It stays well below the
+// public server's 30-second write deadline, which starts a little earlier,
+// leaving time to write the 502 notice. A variable so tests can shorten it.
+var pluginRequestTimeout = 20 * time.Second
 
 // maxPluginResponse bounds a plugin response, which the host reads whole
 // before it answers: nothing is streamed through the proxy.
@@ -134,6 +135,11 @@ func (b *cancelOnClose) Close() error {
 // middleware. The client's credentials never reach the plugin: the host
 // states who is asking through its own headers.
 func (h *handler) pluginProxy(w http.ResponseWriter, r *http.Request) {
+	// The deadline is fixed on entry, so a slow body or a plugin restart
+	// counts against it; the transport ends the exchange when it passes.
+	ctx, cancel := context.WithTimeout(r.Context(), pluginRequestTimeout)
+	defer cancel()
+	r = r.WithContext(ctx)
 	name := r.PathValue("plugin")
 	// The body is read first so an oversized one is refused before the
 	// plugin is resolved, which may restart it, or sees anything.

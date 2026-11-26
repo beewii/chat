@@ -555,6 +555,50 @@ func TestPluginProxyRefusesAnOversizedResponse(t *testing.T) {
 	}
 }
 
+// The exchange deadline is fixed when the proxy takes the request: a body that
+// arrives late, then a plugin that stalls after its headers, still leave time
+// to write the 502 notice before the public write deadline.
+func TestPluginProxyAnswersBeforeTheWriteDeadline(t *testing.T) {
+	previous := pluginRequestTimeout
+	pluginRequestTimeout = 500 * time.Millisecond
+	t.Cleanup(func() { pluginRequestTimeout = previous })
+	release := make(chan struct{})
+	upstream := newPluginUpstream(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		w.(http.Flusher).Flush()
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	})
+	defer close(release)
+	auth, tenancy := ownerFakes()
+	host := httptest.NewUnstartedServer(newPluginTestHandler(t, auth, tenancy, &fakePluginHost{target: PluginTarget{Port: upstream.port(t), Token: "s3cret"}}))
+	host.Config.WriteTimeout = 1500 * time.Millisecond
+	host.Start()
+	defer host.Close()
+	body, writer := io.Pipe()
+	go func() {
+		time.Sleep(1100 * time.Millisecond)
+		_, _ = io.WriteString(writer, "greeting=hi")
+		_ = writer.Close()
+	}()
+	request, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, host.URL+"/plugins/example/greeting", body)
+	request.Host = "demo.localhost"
+	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	request.Header.Set("HX-Request", "true")
+	request.AddCookie(session())
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatalf("no answer before the write deadline: %v", err)
+	}
+	notice, err := io.ReadAll(response.Body)
+	_ = response.Body.Close()
+	if err != nil || (response.StatusCode != http.StatusBadGateway && response.StatusCode != http.StatusServiceUnavailable) {
+		t.Fatalf("late body and stalled plugin: %d %q %v", response.StatusCode, notice, err)
+	}
+}
+
 func TestPluginTransportEndsAStalledBody(t *testing.T) {
 	release := make(chan struct{})
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
