@@ -72,10 +72,11 @@ var pluginHistoryHeaders = map[string]bool{"HX-Push": true, "HX-Push-Url": true,
 
 var errPluginLocation = errors.New("plugin redirect outside its base path")
 
-// pluginRequestTimeout bounds a whole plugin exchange, body included, like
-// the public server's write timeout: a plugin that stops writing after its
-// headers must not hold the request.
-const pluginRequestTimeout = 30 * time.Second
+// pluginRequestTimeout bounds a whole plugin exchange, body included: a
+// plugin that stops writing after its headers must not hold the request. It
+// starts after the public server's 30-second write deadline, so it stays well
+// below it, leaving time to write the 502 notice.
+const pluginRequestTimeout = 20 * time.Second
 
 // maxPluginResponse bounds a plugin response, which the host reads whole
 // before it answers: nothing is streamed through the proxy.
