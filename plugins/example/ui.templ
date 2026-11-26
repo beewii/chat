@@ -1,0 +1,120 @@
+package main
+
+import (
+	appcomponents "github.com/beewii/chat/internal/adapter/driving/http/components"
+	uibundle "github.com/beewii/chat/internal/adapter/driving/http/ui"
+	"github.com/beewii/chat/internal/adapter/driving/http/ui/button"
+	"github.com/beewii/chat/internal/adapter/driving/http/ui/icon"
+	"github.com/beewii/chat/internal/adapter/driving/http/ui/input"
+)
+
+// document is the full page for a direct load, with the assets of the host
+// layout, which the host serves from its own origin, and the brand stylesheet
+// the host states.
+templ document(state pageState) {
+	<!DOCTYPE html>
+	<html lang={ state.Lang }>
+		<head>
+			<meta charset="utf-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1"/>
+			<meta name="color-scheme" content="light dark"/>
+			<!-- Same htmx configuration as the host layout: the CSP refuses inline styles. -->
+			<meta name="htmx-config" content='{"includeIndicatorStyles":false,"attributesToSettle":["class","width","height"],"historyCacheSize":0,"refreshOnHistoryMiss":true}'/>
+			<title>{ t(ctx, "plugin.example.title") }</title>
+			<script src="/assets/js/theme.js"></script>
+			<link rel="stylesheet" href="/assets/css/output.css"/>
+			if stylesheet := appcomponents.BrandFrom(ctx).StylesheetURL; stylesheet != "" {
+				<link rel="stylesheet" href={ stylesheet }/>
+			}
+			<script defer src="/assets/vendor/htmx.min.js"></script>
+			@uibundle.Scripts()
+		</head>
+		<body hx-boost="true">
+			<a href="#contenu" class="sr-only focus:fixed focus:top-4 focus:left-4 focus:z-50 focus:not-sr-only focus:rounded-md focus:bg-primary focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-primary-foreground focus:focus-ring">{ t(ctx, "layout.skip_to_content") }</a>
+			@fragment(state)
+		</body>
+	</html>
+}
+
+// fragment is what a boosted navigation swaps into the body.
+templ fragment(state pageState) {
+	<title>{ t(ctx, "plugin.example.title") }</title>
+	<main id="contenu" class="h-svh overflow-y-auto bg-background text-foreground">
+		<div class="mx-auto grid w-full max-w-3xl gap-5 px-6 pt-6 pb-14">
+			<div>
+				// A full navigation: the console needs the host layout scripts,
+				// which this document does not load.
+				@appcomponents.LinkButton(button.Props{Href: "/admin/plugins", Variant: button.VariantGhost, Size: button.SizeSm, Attributes: templ.Attributes{"hx-boost": "false"}}) {
+					@icon.ArrowLeft(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
+					{ t(ctx, "plugin.example.back") }
+				}
+			</div>
+			@appcomponents.PageHeader(t(ctx, "page.console.plugins"), t(ctx, "plugin.example.title"), t(ctx, "plugin.example.intro"))
+			switch state.Notice {
+				case noticeGreetingSaved:
+					@notice(t(ctx, "plugin.example.greeting.saved"))
+				case noticeTokenStored:
+					@notice(t(ctx, "plugin.example.token.stored"))
+				case noticeTokenCleared:
+					@notice(t(ctx, "plugin.example.token.cleared"))
+			}
+			switch state.Error {
+				case errorGreetingTooLong:
+					@appcomponents.ErrorAlert(t(ctx, "plugin.example.failure"), t(ctx, "plugin.example.greeting.too_long"))
+				case errorTokenRequired:
+					@appcomponents.ErrorAlert(t(ctx, "plugin.example.failure"), t(ctx, "plugin.example.token.required"))
+				case errorHost:
+					@appcomponents.ErrorAlert(t(ctx, "plugin.example.failure"), t(ctx, "plugin.example.error"))
+			}
+			if !state.Unavailable {
+				@settings(state)
+			}
+			// The page body carries the source offer: a boosted navigation
+			// swaps the body only.
+			@appcomponents.SourceNotice("")
+		</div>
+	</main>
+}
+
+templ settings(state pageState) {
+	@appcomponents.FormCard(t(ctx, "plugin.example.greeting.title"), greetingStatus(ctx, state)) {
+		<form method="post" action={ templ.SafeURL(state.BasePath + "greeting") } hx-boost="false" class="grid gap-2">
+			@appcomponents.FormFields() {
+				@appcomponents.FormField("greeting", t(ctx, "plugin.example.greeting.label")) {
+					@input.Input(input.Props{ID: "greeting", Name: "greeting", Value: state.GreetingInput, Attributes: templ.Attributes{"aria-describedby": "greeting-help"}})
+				}
+				@button.Button(button.Props{Type: button.TypeSubmit}) {
+					{ t(ctx, "plugin.example.greeting.save") }
+				}
+			}
+			<p id="greeting-help" class="text-[13px] text-muted-foreground">{ t(ctx, "plugin.example.greeting.help") }</p>
+		</form>
+	}
+	@appcomponents.FormCard(t(ctx, "plugin.example.token.title"), tokenStatus(ctx, state)) {
+		if state.SecretsEnabled {
+			<form method="post" action={ templ.SafeURL(state.BasePath + "token") } hx-boost="false">
+				@appcomponents.FormFields() {
+					@appcomponents.FormField("token", t(ctx, "plugin.example.token.label")) {
+						@input.Input(input.Props{ID: "token", Name: "token", Type: "password", Attributes: templ.Attributes{"autocomplete": "off"}})
+					}
+					@button.Button(button.Props{Type: button.TypeSubmit}) {
+						{ t(ctx, "plugin.example.token.store") }
+					}
+				}
+			</form>
+			if state.TokenStored || state.TokenUnknown {
+				<form method="post" action={ templ.SafeURL(state.BasePath + "token/clear") } hx-boost="false">
+					@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline}) {
+						{ t(ctx, "plugin.example.token.clear") }
+					}
+				</form>
+			}
+		}
+	}
+}
+
+templ notice(text string) {
+	<div role="status">
+		@appcomponents.InfoNotice(text)
+	</div>
+}

@@ -32,12 +32,13 @@ func requireToken(next http.Handler, token string, host HostClient) http.Handler
 		r.Header.Del(HeaderToken)
 		ctx := ContextWithHostClient(r.Context(), host)
 		ctx = ContextWithRequest(ctx, Request{
-			TenantID:  r.Header.Get(HeaderTenantID),
-			UserID:    r.Header.Get(HeaderUserID),
-			Locale:    r.Header.Get(HeaderLocale),
-			BasePath:  r.Header.Get(HeaderBasePath),
-			RequestID: r.Header.Get(HeaderRequestID),
-			SourceURL: r.Header.Get(HeaderSourceURL),
+			TenantID:        r.Header.Get(HeaderTenantID),
+			UserID:          r.Header.Get(HeaderUserID),
+			Locale:          r.Header.Get(HeaderLocale),
+			BasePath:        r.Header.Get(HeaderBasePath),
+			RequestID:       r.Header.Get(HeaderRequestID),
+			SourceURL:       r.Header.Get(HeaderSourceURL),
+			BrandStylesheet: r.Header.Get(HeaderBrandStylesheet),
 		})
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})

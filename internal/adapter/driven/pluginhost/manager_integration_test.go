@@ -6,15 +6,22 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"io"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/beewii/chat/pkg/pluginsdk"
 )
 
 // buildPlugins builds the example plugin and the UI fixture into one
@@ -87,7 +94,7 @@ func TestManagerLoadsPluginsAndRefusesARenamedCopy(t *testing.T) {
 	manager, logs := startManager(t, dir, time.Second)
 
 	plugins := manager.Plugins()
-	if len(plugins) != 2 || plugins[0].Name != "example" || plugins[0].HasUI || plugins[1].Name != "ui-plugin" || !plugins[1].HasUI {
+	if len(plugins) != 2 || plugins[0].Name != "example" || !plugins[0].HasUI || plugins[1].Name != "ui-plugin" || !plugins[1].HasUI {
 		t.Fatalf("plugins = %+v\n%s", plugins, logs)
 	}
 	if plugins[0].Version != "0.1.0" || plugins[0].DisplayName != "Example" {
@@ -96,8 +103,37 @@ func TestManagerLoadsPluginsAndRefusesARenamedCopy(t *testing.T) {
 	if !bytes.Contains(logs.Bytes(), []byte(`plugin=renamed`)) || !bytes.Contains(logs.Bytes(), []byte("not as its file name")) {
 		t.Fatalf("renamed copy not refused:\n%s", logs)
 	}
-	if _, err := manager.UITarget(t.Context(), "example"); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("UITarget(example) error = %v, want ErrNotFound for a plugin without UI", err)
+	if target, err := manager.UITarget(t.Context(), "example"); err != nil || target.Port == 0 {
+		t.Fatalf("UITarget(example) = %+v, %v", target, err)
+	}
+}
+
+func TestManagerTargetReachesThePluginUIWithItsTokenOnly(t *testing.T) {
+	manager, _ := startManager(t, buildPlugins(t), time.Second)
+	target, err := manager.UITarget(t.Context(), "ui-plugin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	url := fmt.Sprintf("http://127.0.0.1:%d/settings", target.Port)
+	for token, want := range map[string]int{"": http.StatusForbidden, "wrong": http.StatusForbidden, target.Token: http.StatusOK} {
+		request, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, url, nil)
+		if token != "" {
+			request.Header.Set(pluginsdk.HeaderToken, token)
+		}
+		request.Header.Set(pluginsdk.HeaderTenantID, "tenant-1")
+		request.Header.Set(pluginsdk.HeaderBasePath, "/plugins/ui-plugin/")
+		response, err := http.DefaultClient.Do(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(response.Body)
+		_ = response.Body.Close()
+		if response.StatusCode != want {
+			t.Fatalf("token %q: status %d, want %d", token, response.StatusCode, want)
+		}
+		if want == http.StatusOK && string(body) != "ui-plugin /settings tenant=tenant-1 base=/plugins/ui-plugin/" {
+			t.Fatalf("body = %q", body)
+		}
 	}
 }
 
@@ -191,33 +227,89 @@ func TestManagerKeepsTheCooldownForACancelledRequest(t *testing.T) {
 type cancelledAfterCheck struct {
 	context.Context
 	checked atomic.Bool
+	done    chan struct{}
+	once    sync.Once
 }
 
 func (c *cancelledAfterCheck) Err() error {
 	if c.checked.Swap(true) {
 		return context.Canceled
 	}
+	c.once.Do(func() { close(c.done) })
 	return nil
 }
 
-func (c *cancelledAfterCheck) Done() <-chan struct{} {
-	done := make(chan struct{})
-	close(done)
-	return done
-}
+func (c *cancelledAfterCheck) Done() <-chan struct{} { return c.done }
 
 func TestManagerFinishesARestartWhoseRequestIsCancelled(t *testing.T) {
 	manager, _ := startManager(t, buildPlugins(t), time.Second)
 	before := killPlugin(t, manager, "ui-plugin")
 	time.Sleep(time.Second)
-	if _, err := manager.UITarget(&cancelledAfterCheck{Context: t.Context()}, "ui-plugin"); err != nil {
-		t.Fatalf("UITarget whose request is cancelled during the restart error = %v", err)
+	if _, err := manager.UITarget(&cancelledAfterCheck{Context: t.Context(), done: make(chan struct{})}, "ui-plugin"); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("UITarget whose request is cancelled during the restart error = %v, want ErrUnavailable", err)
 	}
+	// The next request waits for the restart the cancelled one started.
 	if _, err := manager.UITarget(t.Context(), "ui-plugin"); err != nil {
 		t.Fatalf("UITarget after the restart error = %v", err)
 	}
 	if after := currentPID(manager, "ui-plugin"); after == before {
 		t.Fatalf("plugin was not restarted: pid %d", after)
+	}
+}
+
+// pluginProcesses lists the running processes of the executable at path.
+func pluginProcesses(t *testing.T, path string) []int {
+	t.Helper()
+	links, _ := filepath.Glob("/proc/[0-9]*/exe")
+	var pids []int
+	for _, link := range links {
+		if target, err := os.Readlink(link); err == nil && target == path {
+			pid, _ := strconv.Atoi(filepath.Base(filepath.Dir(link)))
+			pids = append(pids, pid)
+		}
+	}
+	return pids
+}
+
+// A restart still in progress when Shutdown runs is cancelled and waited for:
+// its new process does not outlive the manager, whether it stalls before it
+// announces its address (.hang) or in Describe (.slow).
+func TestShutdownStopsARestartInProgress(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("reads /proc")
+	}
+	for _, marker := range []string{".hang", ".slow"} {
+		t.Run(marker, func(t *testing.T) {
+			dir := buildPlugins(t)
+			manager, _ := startManager(t, dir, time.Second)
+			manager.options.StartTimeout = time.Minute
+			killPlugin(t, manager, "ui-plugin")
+			time.Sleep(time.Second)
+			path := filepath.Join(dir, "ui-plugin")
+			if err := os.WriteFile(path+marker, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
+			defer cancel()
+			if _, err := manager.UITarget(ctx, "ui-plugin"); !errors.Is(err, ErrUnavailable) {
+				t.Fatalf("UITarget during a stalled restart error = %v, want ErrUnavailable", err)
+			}
+			if len(pluginProcesses(t, path)) == 0 {
+				t.Fatal("no restart in progress")
+			}
+			started := time.Now()
+			manager.Shutdown()
+			if waited := time.Since(started); waited > 10*time.Second {
+				t.Fatalf("Shutdown waited %s for the restart", waited)
+			}
+			deadline := time.Now().Add(5 * time.Second)
+			for len(pluginProcesses(t, path)) > 0 {
+				if time.Now().After(deadline) {
+					t.Fatalf("restarted plugin outlived Shutdown: %v", pluginProcesses(t, path))
+				}
+				time.Sleep(20 * time.Millisecond)
+			}
+		})
 	}
 }
 

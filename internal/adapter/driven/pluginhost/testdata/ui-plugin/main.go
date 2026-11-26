@@ -1,47 +1,38 @@
-// Command ui-plugin is a test fixture that reports a UI port, which the SDK
-// Serve never does, so restart tests can observe a UI target.
+// Command ui-plugin is a test fixture that serves a UI through
+// pluginsdk.ServeWithUI, echoing what the host states about each request.
+// While a file named after it with a .slow suffix exists, Describe stalls;
+// with a .hang suffix, the process stalls before it announces its address.
+// Tests use them to hold a restart in progress.
 package main
 
 import (
 	"context"
-	"errors"
-
-	goplugin "github.com/hashicorp/go-plugin"
-	"google.golang.org/grpc"
+	"io"
+	"net/http"
+	"os"
+	"time"
 
 	"github.com/beewii/chat/pkg/pluginsdk"
-	"github.com/beewii/chat/pkg/pluginsdk/pluginv1"
 )
 
-type server struct {
-	pluginv1.UnimplementedPluginServer
-}
+type fixture struct{}
 
-func (server) Describe(context.Context, *pluginv1.DescribeRequest) (*pluginv1.Descriptor, error) {
-	return &pluginv1.Descriptor{Name: "ui-plugin", Version: "0.0.0"}, nil
-}
-
-func (server) Initialize(context.Context, *pluginv1.InitializeRequest) (*pluginv1.InitializeResponse, error) {
-	return &pluginv1.InitializeResponse{UiPort: 1}, nil
-}
-
-type grpcPlugin struct {
-	goplugin.NetRPCUnsupportedPlugin
-}
-
-func (grpcPlugin) GRPCServer(_ *goplugin.GRPCBroker, s *grpc.Server) error {
-	pluginv1.RegisterPluginServer(s, server{})
-	return nil
-}
-
-func (grpcPlugin) GRPCClient(context.Context, *goplugin.GRPCBroker, *grpc.ClientConn) (any, error) {
-	return nil, errors.New("plugin side only")
+func (fixture) Describe(ctx context.Context) (pluginsdk.Descriptor, error) {
+	if _, err := os.Stat(os.Args[0] + ".slow"); err == nil {
+		select {
+		case <-ctx.Done():
+		case <-time.After(time.Minute):
+		}
+	}
+	return pluginsdk.Descriptor{Name: "ui-plugin", Version: "0.0.0"}, nil
 }
 
 func main() {
-	goplugin.Serve(&goplugin.ServeConfig{
-		HandshakeConfig: pluginsdk.Handshake(),
-		Plugins:         goplugin.PluginSet{pluginsdk.PluginKey: grpcPlugin{}},
-		GRPCServer:      goplugin.DefaultGRPCServer,
-	})
+	if _, err := os.Stat(os.Args[0] + ".hang"); err == nil {
+		time.Sleep(time.Minute)
+	}
+	pluginsdk.ServeWithUI(fixture{}, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		request := pluginsdk.RequestFromContext(r.Context())
+		_, _ = io.WriteString(w, "ui-plugin "+r.URL.Path+" tenant="+request.TenantID+" base="+request.BasePath)
+	}))
 }

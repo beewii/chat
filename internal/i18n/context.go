@@ -55,6 +55,9 @@ func T(ctx context.Context, key string, args ...any) string {
 	return from(ctx).printer.Sprintf(key, args...)
 }
 
+// Has reports whether the source catalog of the context bundle defines key.
+func Has(ctx context.Context, key string) bool { return from(ctx).bundle.Has(key) }
+
 // Language returns the context language, or Unlocalized without one.
 func Language(ctx context.Context) language.Tag { return from(ctx).tag }
 

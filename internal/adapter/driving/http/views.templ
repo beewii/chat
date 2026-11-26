@@ -302,6 +302,50 @@ templ choiceSelect(id, name, value string, options []selectOption) {
 	}
 }
 
+templ adminPluginsPage(state adminPluginsState) {
+	@layout(t(ctx, "admin.plugins.title")) {
+		@adminPluginsMain(state)
+	}
+}
+
+templ adminPluginsMain(state adminPluginsState) {
+	<title>{ appcomponents.PageTitle(ctx, t(ctx, "admin.plugins.title")) }</title>
+	@appcomponents.AppShell(state.Shell) {
+		@pageFrame() {
+			@consoleHeader(t(ctx, "admin.plugins.heading"), t(ctx, "admin.plugins.description"), "/admin/plugins")
+			if len(state.Plugins) == 0 {
+				@appcomponents.InfoNotice(t(ctx, "admin.plugins.empty"))
+			} else {
+				@appcomponents.ResourceList(t(ctx, "admin.plugins.heading")) {
+					for _, plugin := range state.Plugins {
+						@appcomponents.ResourceRow(appcomponents.Text(pluginTitle(ctx, plugin)), pluginMeta(plugin), pluginActions(plugin))
+					}
+				}
+			}
+		}
+	}
+}
+
+templ pluginMeta(plugin PluginInfo) {
+	if description := pluginDescription(ctx, plugin); description != "" {
+		<span class="basis-full text-[13px]">{ description }</span>
+	}
+	@appcomponents.Mono(plugin.Name)
+	@appcomponents.Mono(t(ctx, "admin.plugins.version", plugin.Version))
+}
+
+templ pluginActions(plugin PluginInfo) {
+	if plugin.HasUI {
+		// A full navigation: a boosted one would not swap the 404, 502 or 503
+		// notice of a failing plugin.
+		@appcomponents.LinkButton(button.Props{Href: "/plugins/" + plugin.Name + "/", Variant: button.VariantOutline, Size: button.SizeSm, Attributes: templ.Attributes{"hx-boost": "false"}}) {
+			{ t(ctx, "admin.plugins.open") }
+		}
+	} else {
+		<span class="text-sm text-muted-foreground">{ t(ctx, "admin.plugins.no_ui") }</span>
+	}
+}
+
 templ adminAuditPage(state adminAuditState) {
 	@layout(t(ctx, "admin.audit.title")) {
 		@adminAuditMain(state)

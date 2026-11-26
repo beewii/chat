@@ -150,6 +150,22 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger, build Bu
 	} else {
 		logger.WarnContext(ctx, "chat disabled: CHAT_XOLO_API_TOKEN is empty and CHAT_XOLO_AUTH is not delegated")
 	}
+	if cfg.PluginsDir != "" {
+		secretKey := cfg.PluginsSecretKeyBytes()
+		settings, err := persistence.NewPluginSettingsStore(publicPool, secretKey)
+		if err != nil {
+			return err
+		}
+		plugins := pluginhost.New(pluginhost.Options{Dir: cfg.PluginsDir, StartTimeout: cfg.PluginsStartTimeout, RestartCooldown: cfg.PluginsRestartCooldown, MemLimit: cfg.PluginsMemLimit, LogLevel: cfg.LogLevel, Logger: logger, Settings: settings, SecretsEnabled: len(secretKey) > 0})
+		if err := plugins.Start(ctx); err != nil {
+			return err
+		}
+		// Registered after the public pool defer, which the settings store
+		// uses: plugins stop once runServers has drained the requests, before
+		// that pool closes.
+		defer plugins.Shutdown()
+		handlerOptions.Plugins = pluginUI{manager: plugins}.host()
+	}
 	publicServer := &http.Server{Addr: cfg.HTTPAddress, Handler: httpadapter.NewHandler(handlerOptions), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
 	publicServer.RegisterOnShutdown(endStreams)
 	publicListener, err := net.Listen("tcp", publicServer.Addr)
@@ -209,18 +225,6 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger, build Bu
 			return fmt.Errorf("listen on provisioning address %s: %w", provisioningServer.Addr, err)
 		}
 		servers = append(servers, runningServer{name: "provisioning", server: provisioningServer, listener: tls.NewListener(listener, tlsConfig)})
-	}
-	if cfg.PluginsDir != "" {
-		plugins := pluginhost.New(pluginhost.Options{Dir: cfg.PluginsDir, StartTimeout: cfg.PluginsStartTimeout, RestartCooldown: cfg.PluginsRestartCooldown, MemLimit: cfg.PluginsMemLimit, LogLevel: cfg.LogLevel, Logger: logger})
-		if err := plugins.Start(ctx); err != nil {
-			for _, item := range servers {
-				_ = item.listener.Close()
-			}
-			return err
-		}
-		// Registered after every pool defer: plugins stop once runServers has
-		// drained the requests, before the pools close.
-		defer plugins.Shutdown()
 	}
 	return runServers(ctx, logger, cfg.ShutdownTimeout, servers, closeChat)
 }

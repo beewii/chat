@@ -28,7 +28,8 @@ var (
 	ErrUnavailable = errors.New("plugin unavailable")
 )
 
-// Options configure a Manager. Logger is required.
+// Options configure a Manager. Logger is required. Settings backs the Host
+// service; SecretsEnabled reports that its secret methods have a key.
 type Options struct {
 	Dir             string
 	StartTimeout    time.Duration
@@ -36,6 +37,8 @@ type Options struct {
 	MemLimit        string
 	LogLevel        slog.Level
 	Logger          *slog.Logger
+	Settings        Settings
+	SecretsEnabled  bool
 }
 
 // Plugin describes a loaded plugin.
@@ -54,9 +57,14 @@ type Target struct {
 	Token string
 }
 
-// Manager runs the plugins of one directory.
+// Manager runs the plugins of one directory. life ends with Shutdown, which
+// waits for the restarts tracked by restarts.
 type Manager struct {
 	options Options
+
+	life     context.Context
+	end      context.CancelFunc
+	restarts sync.WaitGroup
 
 	mu      sync.Mutex
 	root    string
@@ -65,11 +73,12 @@ type Manager struct {
 	closed  bool
 }
 
-// entry is one plugin. restart serializes restarts, which can last a whole
-// start timeout; mu guards the fields only briefly, so Plugins and Shutdown
-// never wait for a restart.
+// entry is one plugin. restart, a one-slot semaphore, serializes restarts,
+// which can last a whole start timeout, and guards launched; a caller waits
+// for it only while its context lives. mu guards plugin, client and target
+// only briefly, so Plugins and Shutdown never wait for a restart.
 type entry struct {
-	restart  sync.Mutex
+	restart  chan struct{}
 	mu       sync.Mutex
 	plugin   Plugin
 	client   *goplugin.Client
@@ -84,7 +93,8 @@ func (e *entry) state() (Plugin, *goplugin.Client, Target) {
 }
 
 func New(options Options) *Manager {
-	return &Manager{options: options, entries: map[string]*entry{}}
+	life, end := context.WithCancel(context.Background())
+	return &Manager{options: options, life: life, end: end, entries: map[string]*entry{}}
 }
 
 // Start launches every plugin found in the directory, once. An unreadable
@@ -172,7 +182,8 @@ func (m *Manager) Plugins() []Plugin {
 
 // UITarget returns the UI of a plugin, restarting the plugin first when its
 // process has exited and the restart cooldown, counted from its previous
-// start attempt, has elapsed.
+// start attempt, has elapsed. A caller stops waiting, with ErrUnavailable,
+// once ctx ends; a restart it started carries on for the next caller.
 func (m *Manager) UITarget(ctx context.Context, name string) (Target, error) {
 	m.mu.Lock()
 	loaded, root := m.entries[name], m.root
@@ -180,24 +191,68 @@ func (m *Manager) UITarget(ctx context.Context, name string) (Target, error) {
 	if loaded == nil {
 		return Target{}, ErrNotFound
 	}
-	loaded.restart.Lock()
-	defer loaded.restart.Unlock()
-	plugin, client, target := loaded.state()
-	if !plugin.HasUI {
-		return Target{}, ErrNotFound
+	select {
+	case loaded.restart <- struct{}{}:
+	case <-ctx.Done():
+		return Target{}, ErrUnavailable
 	}
+	plugin, client, target := loaded.state()
+	switch {
+	case !plugin.HasUI:
+		<-loaded.restart
+		return Target{}, ErrNotFound
 	// A request cancelled while it waited gets no target and must not use up
 	// the cooldown.
-	if ctx.Err() != nil {
+	case ctx.Err() != nil:
+		<-loaded.restart
 		return Target{}, ErrUnavailable
-	}
-	if !client.Exited() {
+	case !client.Exited():
+		<-loaded.restart
 		return target, nil
-	}
-	if m.isClosed() || time.Since(loaded.launched) < m.options.RestartCooldown {
+	case time.Since(loaded.launched) < m.options.RestartCooldown:
+		<-loaded.restart
 		return Target{}, ErrUnavailable
 	}
+	// Counted under mu with the closed check, so Shutdown waits for every
+	// restart it did not refuse.
+	m.mu.Lock()
+	if m.closed {
+		m.mu.Unlock()
+		<-loaded.restart
+		return Target{}, ErrUnavailable
+	}
+	m.restarts.Add(1)
+	m.mu.Unlock()
 	loaded.launched = time.Now()
+	type result struct {
+		target Target
+		err    error
+	}
+	done := make(chan result, 1)
+	// The restart serves every caller waiting on it, so the request that
+	// starts it must not cancel it: Shutdown does, and handshake bounds it by
+	// the start timeout. It releases the semaphore when it ends.
+	restartCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	stop := context.AfterFunc(m.life, cancel)
+	go func() {
+		defer m.restarts.Done()
+		defer func() { <-loaded.restart }()
+		defer cancel()
+		defer stop()
+		target, err := m.restart(restartCtx, loaded, client, root, name)
+		done <- result{target, err}
+	}()
+	select {
+	case restarted := <-done:
+		return restarted.target, restarted.err
+	case <-ctx.Done():
+		return Target{}, ErrUnavailable
+	}
+}
+
+// restart replaces the exited client of loaded with a new process of the
+// plugin, revalidated in root.
+func (m *Manager) restart(ctx context.Context, loaded *entry, exited *goplugin.Client, root, name string) (Target, error) {
 	logger := m.options.Logger
 	logger.WarnContext(ctx, "plugin exited, restarting", "plugin", name)
 	err := checkDirectory(root)
@@ -209,14 +264,12 @@ func (m *Manager) UITarget(ctx context.Context, name string) (Target, error) {
 		logger.WarnContext(ctx, "plugin not restarted", "plugin", name, "error", err)
 		return Target{}, ErrUnavailable
 	}
-	// The restart serves every caller waiting on it, so the request that runs
-	// it must not cancel it; handshake still bounds it by the start timeout.
-	restarted, err := m.launch(context.WithoutCancel(ctx), found)
+	restarted, err := m.launch(ctx, found)
 	if err != nil {
 		logger.WarnContext(ctx, "plugin not restarted", "plugin", name, "error", err)
 		return Target{}, ErrUnavailable
 	}
-	client.Kill()
+	exited.Kill()
 	// Shutdown sets closed before it takes mu, so a client published here
 	// after the check is killed by Shutdown.
 	loaded.mu.Lock()
@@ -244,8 +297,9 @@ func (m *Manager) isClosed() bool {
 	return m.closed
 }
 
-// Shutdown stops every plugin concurrently, without waiting for a restart in
-// progress, which kills its own child. Later starts and restarts are refused.
+// Shutdown stops every plugin concurrently, cancels the restarts in progress
+// and waits for them, so no plugin outlives it. Later starts and restarts are
+// refused.
 func (m *Manager) Shutdown() {
 	m.mu.Lock()
 	if m.closed {
@@ -258,6 +312,7 @@ func (m *Manager) Shutdown() {
 		entries = append(entries, loaded)
 	}
 	m.mu.Unlock()
+	m.end()
 	var stopping sync.WaitGroup
 	for _, loaded := range entries {
 		stopping.Go(func() {
@@ -267,13 +322,21 @@ func (m *Manager) Shutdown() {
 		})
 	}
 	stopping.Wait()
+	// A cancelled restart kills its own child, and one that completes sees
+	// closed and kills it.
+	m.restarts.Wait()
 	m.options.Logger.Info("plugins stopped", "count", len(entries))
 }
 
 // launch starts one plugin and runs Describe and Initialize under the start
 // timeout. ctx bounds only these calls: the child outlives it.
 func (m *Manager) launch(ctx context.Context, found candidate) (*entry, error) {
-	cmd := exec.Command(found.path)
+	// starting ends only when the handshake is abandoned, such as by Shutdown
+	// during a restart: os/exec then kills the process, which ends go-plugin's
+	// wait for its address. client.Kill cannot, since that wait holds the
+	// client lock. A plugin that starts keeps running until client.Kill.
+	starting, abandon := context.WithCancel(context.Background())
+	cmd := exec.CommandContext(starting, found.path)
 	cmd.Env = pluginEnv(m.options.LogLevel, m.options.MemLimit)
 	bindToHost(cmd)
 	client := goplugin.NewClient(&goplugin.ClientConfig{
@@ -286,15 +349,24 @@ func (m *Manager) launch(ctx context.Context, found candidate) (*entry, error) {
 		StartTimeout:     m.options.StartTimeout,
 		Logger:           pluginLogger(m.options.Logger, found.name, m.options.LogLevel),
 	})
-	loaded, err := handshake(ctx, client, found.name, m.options.StartTimeout)
+	host := &hostServer{plugin: found.name, settings: m.options.Settings, secrets: m.options.SecretsEnabled, logger: m.options.Logger}
+	stop := context.AfterFunc(ctx, abandon)
+	loaded, err := handshake(ctx, client, host, m.options.StartTimeout)
+	if !stop() && err == nil {
+		err = fmt.Errorf("start: %w", context.Cause(ctx))
+	}
 	if err != nil {
+		abandon()
 		client.Kill()
 		return nil, err
 	}
 	return loaded, nil
 }
 
-func handshake(ctx context.Context, client *goplugin.Client, name string, timeout time.Duration) (*entry, error) {
+// handshake serves host only once the plugin has described itself under the
+// name host is bound to.
+func handshake(ctx context.Context, client *goplugin.Client, host *hostServer, timeout time.Duration) (*entry, error) {
+	name := host.plugin
 	protocol, err := client.Client()
 	if err != nil {
 		return nil, fmt.Errorf("start: %w", err)
@@ -319,7 +391,7 @@ func handshake(ctx context.Context, client *goplugin.Client, name string, timeou
 	brokerID := plugin.Broker.NextId()
 	go plugin.Broker.AcceptAndServe(brokerID, func(options []grpc.ServerOption) *grpc.Server {
 		server := grpc.NewServer(options...)
-		pluginv1.RegisterHostServer(server, &hostServer{})
+		pluginv1.RegisterHostServer(server, host)
 		return server
 	})
 	token := rand.Text()
@@ -338,7 +410,8 @@ func handshake(ctx context.Context, client *goplugin.Client, name string, timeou
 			Description: descriptor.GetDescription(),
 			HasUI:       response.GetUiPort() != 0,
 		},
-		client: client,
-		target: Target{Port: response.GetUiPort(), Token: token},
+		client:  client,
+		target:  Target{Port: response.GetUiPort(), Token: token},
+		restart: make(chan struct{}, 1),
 	}, nil
 }
