@@ -412,3 +412,16 @@ func TestUsagePageRemembersTheOrganizationOnlyWhenItAnswers(t *testing.T) {
 		t.Fatalf("usage page cookie = %+v", cookie)
 	}
 }
+
+// Without a configured chat, the conversation and search URLs answer 503 and
+// remember nothing.
+func TestUnconfiguredChatErrorsRememberNothing(t *testing.T) {
+	auth, tenancy := defaultFakes()
+	handler := newTestHandler(auth, tenancy, true)
+	for _, path := range []string{"/o/main/chat/00000000-0000-0000-0000-0000000000ff", "/o/main/chat/search?q=bonjour"} {
+		response := pageRequest(t, handler, path, false, &http.Cookie{Name: developmentLastOrganizationCookieName, Value: "other"})
+		if response.Code != http.StatusServiceUnavailable || lastOrganizationCookie(t, response, developmentLastOrganizationCookieName) != nil {
+			t.Errorf("%s: status %d, cookies %v", path, response.Code, response.Result().Cookies())
+		}
+	}
+}
