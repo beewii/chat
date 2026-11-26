@@ -44,6 +44,7 @@
 // then gets ErrUnavailable; the restart it started finishes for the next
 // caller. Start runs once and stops launching when its context is done;
 // when it fails after launching plugins, it stops them first.
-// Shutdown stops every plugin concurrently, without waiting for a restart in
-// progress, and refuses later starts and restarts.
+// Shutdown stops every plugin concurrently, cancels the restarts in progress
+// and waits for them, so no plugin outlives it, and refuses later starts and
+// restarts.
 package pluginhost

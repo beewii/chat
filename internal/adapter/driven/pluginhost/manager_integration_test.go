@@ -12,6 +12,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -252,6 +254,57 @@ func TestManagerFinishesARestartWhoseRequestIsCancelled(t *testing.T) {
 	}
 	if after := currentPID(manager, "ui-plugin"); after == before {
 		t.Fatalf("plugin was not restarted: pid %d", after)
+	}
+}
+
+// pluginProcesses lists the running processes of the executable at path.
+func pluginProcesses(t *testing.T, path string) []int {
+	t.Helper()
+	links, _ := filepath.Glob("/proc/[0-9]*/exe")
+	var pids []int
+	for _, link := range links {
+		if target, err := os.Readlink(link); err == nil && target == path {
+			pid, _ := strconv.Atoi(filepath.Base(filepath.Dir(link)))
+			pids = append(pids, pid)
+		}
+	}
+	return pids
+}
+
+// A restart still in progress when Shutdown runs is cancelled and waited for:
+// its new process does not outlive the manager.
+func TestShutdownStopsARestartInProgress(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("reads /proc")
+	}
+	dir := buildPlugins(t)
+	manager, _ := startManager(t, dir, time.Second)
+	manager.options.StartTimeout = time.Minute
+	killPlugin(t, manager, "ui-plugin")
+	time.Sleep(time.Second)
+	path := filepath.Join(dir, "ui-plugin")
+	if err := os.WriteFile(path+".slow", nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
+	defer cancel()
+	if _, err := manager.UITarget(ctx, "ui-plugin"); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("UITarget during a stalled restart error = %v, want ErrUnavailable", err)
+	}
+	if len(pluginProcesses(t, path)) == 0 {
+		t.Fatal("no restart in progress")
+	}
+	started := time.Now()
+	manager.Shutdown()
+	if waited := time.Since(started); waited > 10*time.Second {
+		t.Fatalf("Shutdown waited %s for the restart", waited)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for len(pluginProcesses(t, path)) > 0 {
+		if time.Now().After(deadline) {
+			t.Fatalf("restarted plugin outlived Shutdown: %v", pluginProcesses(t, path))
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 }
 

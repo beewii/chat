@@ -1,18 +1,28 @@
 // Command ui-plugin is a test fixture that serves a UI through
 // pluginsdk.ServeWithUI, echoing what the host states about each request.
+// While a file named after it with a .slow suffix exists, Describe stalls, so
+// tests can hold a restart in progress.
 package main
 
 import (
 	"context"
 	"io"
 	"net/http"
+	"os"
+	"time"
 
 	"github.com/beewii/chat/pkg/pluginsdk"
 )
 
 type fixture struct{}
 
-func (fixture) Describe(context.Context) (pluginsdk.Descriptor, error) {
+func (fixture) Describe(ctx context.Context) (pluginsdk.Descriptor, error) {
+	if _, err := os.Stat(os.Args[0] + ".slow"); err == nil {
+		select {
+		case <-ctx.Done():
+		case <-time.After(time.Minute):
+		}
+	}
 	return pluginsdk.Descriptor{Name: "ui-plugin", Version: "0.0.0"}, nil
 }
 

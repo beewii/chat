@@ -57,9 +57,14 @@ type Target struct {
 	Token string
 }
 
-// Manager runs the plugins of one directory.
+// Manager runs the plugins of one directory. life ends with Shutdown, which
+// waits for the restarts tracked by restarts.
 type Manager struct {
 	options Options
+
+	life     context.Context
+	end      context.CancelFunc
+	restarts sync.WaitGroup
 
 	mu      sync.Mutex
 	root    string
@@ -88,7 +93,8 @@ func (e *entry) state() (Plugin, *goplugin.Client, Target) {
 }
 
 func New(options Options) *Manager {
-	return &Manager{options: options, entries: map[string]*entry{}}
+	life, end := context.WithCancel(context.Background())
+	return &Manager{options: options, life: life, end: end, entries: map[string]*entry{}}
 }
 
 // Start launches every plugin found in the directory, once. An unreadable
@@ -203,10 +209,20 @@ func (m *Manager) UITarget(ctx context.Context, name string) (Target, error) {
 	case !client.Exited():
 		<-loaded.restart
 		return target, nil
-	case m.isClosed() || time.Since(loaded.launched) < m.options.RestartCooldown:
+	case time.Since(loaded.launched) < m.options.RestartCooldown:
 		<-loaded.restart
 		return Target{}, ErrUnavailable
 	}
+	// Counted under mu with the closed check, so Shutdown waits for every
+	// restart it did not refuse.
+	m.mu.Lock()
+	if m.closed {
+		m.mu.Unlock()
+		<-loaded.restart
+		return Target{}, ErrUnavailable
+	}
+	m.restarts.Add(1)
+	m.mu.Unlock()
 	loaded.launched = time.Now()
 	type result struct {
 		target Target
@@ -214,11 +230,15 @@ func (m *Manager) UITarget(ctx context.Context, name string) (Target, error) {
 	}
 	done := make(chan result, 1)
 	// The restart serves every caller waiting on it, so the request that
-	// starts it must not cancel it; handshake still bounds it by the start
-	// timeout. It releases the semaphore when it ends.
-	restartCtx := context.WithoutCancel(ctx)
+	// starts it must not cancel it: Shutdown does, and handshake bounds it by
+	// the start timeout. It releases the semaphore when it ends.
+	restartCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	stop := context.AfterFunc(m.life, cancel)
 	go func() {
+		defer m.restarts.Done()
 		defer func() { <-loaded.restart }()
+		defer cancel()
+		defer stop()
 		target, err := m.restart(restartCtx, loaded, client, root, name)
 		done <- result{target, err}
 	}()
@@ -277,8 +297,9 @@ func (m *Manager) isClosed() bool {
 	return m.closed
 }
 
-// Shutdown stops every plugin concurrently, without waiting for a restart in
-// progress, which kills its own child. Later starts and restarts are refused.
+// Shutdown stops every plugin concurrently, cancels the restarts in progress
+// and waits for them, so no plugin outlives it. Later starts and restarts are
+// refused.
 func (m *Manager) Shutdown() {
 	m.mu.Lock()
 	if m.closed {
@@ -291,6 +312,7 @@ func (m *Manager) Shutdown() {
 		entries = append(entries, loaded)
 	}
 	m.mu.Unlock()
+	m.end()
 	var stopping sync.WaitGroup
 	for _, loaded := range entries {
 		stopping.Go(func() {
@@ -300,6 +322,9 @@ func (m *Manager) Shutdown() {
 		})
 	}
 	stopping.Wait()
+	// A cancelled restart kills its own child, and one that completes sees
+	// closed and kills it.
+	m.restarts.Wait()
 	m.options.Logger.Info("plugins stopped", "count", len(entries))
 }
 
@@ -320,7 +345,13 @@ func (m *Manager) launch(ctx context.Context, found candidate) (*entry, error) {
 		Logger:           pluginLogger(m.options.Logger, found.name, m.options.LogLevel),
 	})
 	host := &hostServer{plugin: found.name, settings: m.options.Settings, secrets: m.options.SecretsEnabled, logger: m.options.Logger}
+	// A cancelled ctx, such as Shutdown during a restart, ends a handshake
+	// still waiting for the plugin process.
+	stop := context.AfterFunc(ctx, client.Kill)
 	loaded, err := handshake(ctx, client, host, m.options.StartTimeout)
+	if !stop() && err == nil {
+		err = fmt.Errorf("start: %w", context.Cause(ctx))
+	}
 	if err != nil {
 		client.Kill()
 		return nil, err

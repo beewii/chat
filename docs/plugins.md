@@ -57,7 +57,7 @@ modes, and Linux alone kills a plugin when the host dies.
    the restart included, wait for it only until their own deadline (20
    seconds, see Pages) and then get the 503 notice; the restart carries on,
    bounded by the start timeout, and the next request finds the plugin
-   running.
+   running. Shutdown cancels a restart in progress and waits for it.
 7. On shutdown the host stops every plugin after the HTTP servers have drained
    and before the database pools close. On Linux the kernel also kills a plugin
    when the host dies.
