@@ -670,8 +670,7 @@ func (h *handler) chatUsage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	access := organizationAccessFromRequest(r)
-	state := usageState{Organization: access.Organization, Shell: h.organizationShell(w, r, access)}
-	state.Shell.User.UsageCurrent = true
+	state := usageState{Organization: access.Organization}
 	switch quota, err := h.chat.Quota(r.Context(), chatOwner(r), gatewayToken(r)); {
 	case err == nil:
 		state.Budget = &appcomponents.UsageBudget{Quota: quota, Now: time.Now()}
@@ -690,6 +689,8 @@ func (h *handler) chatUsage(w http.ResponseWriter, r *http.Request) {
 		h.chatFailure(w, r, "read member quota", err)
 		return
 	}
+	state.Shell = h.organizationShell(w, r, access)
+	state.Shell.User.UsageCurrent = true
 	h.renderPageOrFragment(w, r, http.StatusOK, usagePage(state), usageMain(state))
 }
 

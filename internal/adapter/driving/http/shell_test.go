@@ -397,3 +397,18 @@ func TestPagesRememberTheOrganizationOnlyOnceTheyAnswer(t *testing.T) {
 		t.Fatalf("search page cookie = %+v", cookie)
 	}
 }
+
+// A usage page whose budget cannot be read answers its error without
+// remembering the organization; the page that answers does.
+func TestUsagePageRemembersTheOrganizationOnlyWhenItAnswers(t *testing.T) {
+	name := developmentLastOrganizationCookieName
+	failing := newDelegatedFixture(t, &staticGateways{err: errors.New("binding store down")}, memberToken)
+	response := pageRequest(t, failing.handler, "/o/main/chat/usage", false)
+	if response.Code == http.StatusOK || lastOrganizationCookie(t, response, name) != nil {
+		t.Fatalf("failed usage page: status %d, cookies %v", response.Code, response.Result().Cookies())
+	}
+	f := newDelegatedFixture(t, nil, memberToken)
+	if cookie := lastOrganizationCookie(t, pageRequest(t, f.handler, "/o/main/chat/usage", false), name); cookie == nil || cookie.Value != "main" {
+		t.Fatalf("usage page cookie = %+v", cookie)
+	}
+}
