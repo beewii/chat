@@ -10,7 +10,7 @@ COPY internal ./internal
 COPY plugins ./plugins
 RUN npm run assets:vendor && npm run css:build
 
-FROM golang:1.27.3-bookworm@sha256:32fa283222e2905d9fee971f60c842e5c815fdc036cf7ea599bf36bd7ca8f67f AS build
+FROM golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34 AS build
 
 WORKDIR /src
 # Only the dependency files key these layers, so a source change keeps them.
