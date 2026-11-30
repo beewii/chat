@@ -130,6 +130,7 @@ make test-contract COVENANT_DIR=../app-covenant
 make build
 make docker-build
 make verify
+make release RELEASE=patch
 ```
 
 `make proto` regenerates the plugin SDK gRPC code in `pkg/pluginsdk/pluginv1`
@@ -170,6 +171,32 @@ CI keeps one cache per job for the Go modules, `.tmp/go-build` and
 BuildKit layers of the image in the GitHub Actions cache. Tests that depend on something
 outside the Go test cache, such as a database, must pass `-count=1` to keep
 running against a restored cache.
+
+## Release
+
+`make release RELEASE=patch` (or `minor`, `major`, or an explicit
+`vX.Y.Z[-prerelease]`) runs `scripts/release.sh`. On a `main` without
+uncommitted changes and equal to `origin/main`, it computes the next version
+from the latest stable `vX.Y.Z` tag, refuses a version that is not greater or
+already exists, asks for confirmation (`RELEASE_YES=1` skips it), then pushes
+two annotated tags on the same commit atomically: `vX.Y.Z` for the
+application and `pkg/pluginsdk/vX.Y.Z`, so that third-party plugins can
+`go get` the SDK at that version. A v2 or later release needs the SDK module
+path to end in `/v2` first.
+
+The `vX.Y.Z` tag starts the [release workflow](.github/workflows/release.yaml).
+It checks that the tag points to a commit of `main`, builds the image with the
+version, commit and date of the tag, scans it like the `image` CI job, and
+only then pushes it to `ghcr.io/beewii/chat` with provenance and SBOM
+attestations, and with a GitHub build attestation that anyone can check with
+`gh attestation verify oci://ghcr.io/beewii/chat:1.4.2 -R beewii/chat`. The
+CycloneDX SBOM is also uploaded as a workflow artifact. A release `v1.4.2` is
+tagged `1.4.2`, `1.4`, `1` and `latest`; a `v0` release gets no major tag, and
+a prerelease only its exact version. The image is public:
+`docker pull ghcr.io/beewii/chat:1.4.2`. GHCR creates a new package as
+private, so set its visibility to public once, in the package settings, after
+the first release. Deploy it with `CHAT_SOURCE_URL` set to the source of the tag, such as
+`https://github.com/beewii/chat/tree/v1.4.2`.
 
 ## Architecture
 
@@ -731,7 +758,7 @@ requires `CHAT_SMTP_STARTTLS=true` when SMTP credentials are set.
 ## Provisioning API and mTLS
 
 The common provisioning contract and independent harness now live in
-[App Covenant](https://github.com/beewii/app-covenant), a private repository in
+[App Covenant](https://github.com/beewii/app-covenant), a public repository in
 the Beewii organization. The local sibling directory is `../app-covenant`.
 Its `0.1.0-draft.3` contract remains a draft; supported capabilities are verified
 by the applicable conformance profile.
@@ -761,14 +788,9 @@ not become part of the common contract through this integration.
 
 The [CI workflow](.github/workflows/ci.yaml) runs four independent jobs in parallel:
 `checks`, `integration`, `contract` and `image`, which builds and scans the production
-image. One failure hides no other result. The jobs run on the labels of the
-`CI_RUNS_ON` repository variable, a JSON array such as
-`["self-hosted","linux","x64","beewii"]`, and on `ubuntu-latest` when it is unset.
-It is set on the repository because the organization's plan does not share
-organization variables with private repositories.
-Self-hosted runners on one machine share its Docker daemon, so the `.env` of each
-runner sets `COMPOSE_PROJECT_NAME` and the `*_TEST_PORT` variables of `compose.yaml`
-to values of its own. The `contract` job checks out App Covenant at
+image. One failure hides no other result. The jobs run on GitHub-hosted
+`ubuntu-latest` runners: the repository is public, so a pull request from a fork
+must never run on a self-hosted machine. The `contract` job checks out App Covenant at
 immutable commit `c2296d73736f30b612cb2c3963cb50be16cda113` into `.tmp/app-covenant`
 and runs `make test-contract COVENANT_DIR=.tmp/app-covenant`.
 The JSON report is uploaded when available, including on test failure, and
@@ -778,10 +800,8 @@ changes before updating the SHA in this README and the workflow, then validate
 the conformance check on pull requests and `main`. Verify local paired changes
 with `make test-contract COVENANT_DIR=../app-covenant`.
 
-Configure `APP_COVENANT_SSH_KEY` as both an Actions secret and a Dependabot
-secret in chat. Its public key must be a read-only deploy key on App Covenant.
-Checkout does not persist credentials. Fork pull requests without access to the
-secret cannot pass this check; run reviewed changes on a trusted branch.
+App Covenant is checked out anonymously, without credentials, so pull requests
+from forks run this check too.
 
 The minimal manifest, request IDs and strict body validation are
 implemented, as are per-URI rate limiting and concurrent last-owner protection.
