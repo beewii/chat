@@ -15,12 +15,10 @@ concurrency:
 
 # The jobs run in parallel and need nothing from each other, so one failure hides no
 # other result, and each can be run again on its own.
-# CI_RUNS_ON, a repository variable, holds the runner labels as a JSON array; the jobs
-# fall back to ubuntu-latest when it is unset, such as while the self-hosted runners are off.
 jobs:
   checks:
     name: Checks
-    runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-latest"') }}
+    runs-on: ubuntu-latest
     timeout-minutes: 15
 
     steps:
@@ -84,7 +82,7 @@ jobs:
 
   integration:
     name: Integration
-    runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-latest"') }}
+    runs-on: ubuntu-latest
     timeout-minutes: 15
 
     steps:
@@ -101,7 +99,7 @@ jobs:
 
   contract:
     name: Contract
-    runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-latest"') }}
+    runs-on: ubuntu-latest
     timeout-minutes: 15
 
     steps:
@@ -118,7 +116,6 @@ jobs:
         with:
           repository: beewii/app-covenant
           ref: c2296d73736f30b612cb2c3963cb50be16cda113
-          ssh-key: ${{ secrets.APP_COVENANT_SSH_KEY }}
           persist-credentials: false
           path: .tmp/app-covenant
 
@@ -138,7 +135,7 @@ jobs:
   # The Dockerfile builds everything itself, so this job needs no toolchain.
   image:
     name: Image
-    runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-latest"') }}
+    runs-on: ubuntu-latest
     timeout-minutes: 20
 
     steps:

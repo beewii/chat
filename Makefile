@@ -24,7 +24,7 @@ LDFLAGS := -s -w \
 	-X main.commit=$(COMMIT) \
 	-X main.date=$(BUILD_DATE)
 
-.PHONY: setup tools models dev up down roles run-with-env generate proto proto-check plugins assets fmt vet lint architecture vuln shadcn-templ-latest test test-integration test-contract build build-server docker-build verify
+.PHONY: setup tools models dev up down roles run-with-env generate proto proto-check plugins assets fmt vet lint architecture vuln shadcn-templ-latest test test-integration test-contract build build-server docker-build verify release
 
 setup: .env
 	$(GO) mod download
@@ -197,6 +197,10 @@ docker-build:
 		--build-arg COMMIT=$(COMMIT) \
 		--build-arg BUILD_DATE=$(BUILD_DATE) \
 		-t chat:local .
+
+release:
+	@test -n "$(RELEASE)" || { echo 'usage: make release RELEASE=patch|minor|major|vX.Y.Z'; exit 1; }
+	./scripts/release.sh "$(RELEASE)"
 
 verify: assets generate proto-check fmt vet lint architecture vuln test test-integration
 	$(MAKE) build-server
