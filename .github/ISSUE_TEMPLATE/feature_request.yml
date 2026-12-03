@@ -1,0 +1,28 @@
+name: Feature request
+description: Propose a new capability or a change of behavior.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Check docs/concepts/vision.md first: prompts, replies and documents stay
+        between the chat and Xolo, and features must respect its invariants and
+        non-goals.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What you are trying to do, and why the chat does not allow it today.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: The behavior you suggest, and who uses it (member, organization admin, tenant owner, platform operator).
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered

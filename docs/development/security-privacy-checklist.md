@@ -90,7 +90,7 @@ Include these files and any control-plane copies in the deployment's existing
 data inventory and deletion procedure. Store them in an access-controlled
 directory, transfer through an authenticated encrypted channel, and remove them
 when reconciliation is complete. The checksum detects incomplete/corrupt output;
-it is not an authenticity signature. See [adoption](provisioning-adoption.md).
+it is not an authenticity signature. See [adoption](../operations/provisioning-adoption.md).
 
 ## Before building
 
@@ -244,9 +244,8 @@ it is not an authenticity signature. See [adoption](provisioning-adoption.md).
 - [ ] Conversations are removed with their organization membership, and when
       the member, organization or tenant is purged, with their cited-passage
       references. They have no retention
-      period and no export of all of a member's data yet: define both before
-      production (see the
-      retention and export slice of the [Roadmap](roadmap.md)).
+      period and no export of all of a member's data: define both before
+      production.
 
 ## Retention and deletion
 
@@ -263,7 +262,7 @@ names. Record separate audit and publication retention periods and schedule
 owner-only `prune_change_history` in standalone mode. Managed webhook maintenance
 defaults to 90 days of audit and 7 days of publication; validate these engineering
 defaults against the deployment before first startup.
-Historical audit has no replayable publication record. Retention deletes audit
+Retention deletes audit
 under tenant RLS and publication only through a settled prefix. Webhook delivery
 rows copy identifier-only CloudEvents and retain terminal attempts for 7 days
 by default. Signing secrets are recoverable HMAC keys, distinct from identity
@@ -315,4 +314,4 @@ Deleted accounts retain contact and declared identity data during the configured
 retention interval. Purged audit actors become `urn:chat:actor:erased`; shared
 principals follow existing orphan retention. Exports, logs and backups remain
 separate copies with separately configured expiry. These are implementation
-behaviors, not a claim of compliance. See [Resource lifecycle](resource-lifecycle.md).
+behaviors, not a claim of compliance. See [Resource lifecycle](../operations/resource-lifecycle.md).

@@ -3,8 +3,7 @@
 // middlewares wrapping it and of its virtual or personal model pipeline, with
 // their configuration (domain.ModelProfile). It never reads a prompt or a
 // reply. It needs a Xolo that serves the llm-models and personal-models
-// families (Xolo #174); an older one answers 404 and every profile is
-// unavailable.
+// families; a Xolo without them answers 404 and every profile is unavailable.
 //
 // The API is served over mutual TLS 1.3 on a listener of its own; the
 // composition root supplies the HTTP client holding the client certificate,

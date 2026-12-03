@@ -1,4 +1,66 @@
-# Tenant, organization, and identity architecture
+# Architecture
+
+## Overview
+
+A tenant is the customer, configuration, and isolation boundary. An
+organization is a workspace inside one tenant. Accounts, organizations, and
+memberships are tenant-scoped. Provider identities belong to a minimal global
+principal, and browser sessions are global records bound to one exact hostname.
+Authorization has two orthogonal axes: a tenant role (`owner`, `member`)
+supervises the tenant without reading any organization's contents, and an
+organization role (`owner`, `admin`, `member`) applies inside one organization.
+Every tenancy change is recorded in an append-only audit trail. No billing,
+tenant-specific identity provider or background-job abstraction is included.
+Scheduled resource deletion requires retention and an explicit export receipt
+before the worker purges data; see [Resource lifecycle](../operations/resource-lifecycle.md).
+
+## Source layout
+
+```text
+cmd/chat/                                     entry point
+internal/core/auth/                           tenant accounts, provider flows, handoffs, sessions
+internal/core/platform/                       standalone tenant lifecycle
+internal/core/accessmail/                     bounded access-email delivery
+internal/core/tenancy/                        tenants, domains, organizations, memberships, teams
+internal/core/chat/                           conversations, replies, service bindings, member budget, model profiles, gateway failure kinds
+internal/adapter/driven/persistence/          pgx stores, tenant transactions, embedded migrations
+internal/adapter/driven/documents/            text of attached text, Markdown, CSV, Word, OpenDocument and PDF documents
+internal/adapter/driven/pseudonymizer/        go-anon preview of Xolo's pseudonymizer, and its models
+internal/adapter/driven/github/               direct GitHub OAuth adapter
+internal/adapter/driven/oidc/                 Google and generic OIDC adapter
+internal/adapter/driven/smtp/                 informational access email
+internal/adapter/driven/xolo/                 Xolo model list, streamed completions and member quota
+internal/adapter/driven/xoloprovisioning/     what Xolo applies to each model, read from its provisioning API
+internal/adapter/driven/rag/                  RAG collections and passages, read with the member's token
+internal/adapter/driven/pluginhost/           plugin processes started by serve
+internal/adapter/driving/http/                public host routing and server-rendered pages
+internal/adapter/driving/http/components/     application shell and page building blocks
+internal/adapter/driving/http/ui/             shadcn-templ primitives copied by its CLI
+internal/adapter/driving/provisioning/        mTLS JSON control plane
+internal/cli/                                 commands, composition, and coordinated lifecycle
+internal/config/                              CHAT_* configuration
+internal/i18n/                                embedded message catalogs and language negotiation
+pkg/pluginsdk/                                plugin SDK, a nested Apache-2.0 module
+plugins/                                      bundled plugins, AGPL package main
+assets/                                       embedded CSS, fonts, scripts, HTMX, and the shadcn-templ bundle
+docs/                                         extension and operational guidance
+```
+
+Core contexts do not import each other. HTTP, CLI, and persistence compose them
+through narrow consumer-owned contracts. `make architecture` enforces that
+core code imports only the standard library and packages from its own bounded
+context.
+
+## Tenant transactions
+
+Every tenant-scoped store operation begins a pgx transaction, calls
+`set_config('app.tenant_id', tenantID, true)`, performs its reads or writes,
+then commits or rolls back. The value is transaction-local and cannot leak to
+a reused pooled connection. PostgreSQL enables and forces RLS on accounts,
+organizations, memberships, teams, team memberships, chat conversations and
+messages, service bindings, and tenant audit events. Missing context denies
+access. Global identity tables are reached through narrow principal-scoped
+functions and never expose organization data.
 
 ## Boundaries
 
@@ -92,7 +154,7 @@ Workers drain access emails in both modes, including previously queued work.
 Provisioning PUTs never enqueue onboarding email. Webhook delivery runs only
 when subscriptions are control-plane owned. Ownership changes require stopping
 all writers and restarting with one policy; SQL grants are not a mode boundary.
-See [adoption and detachment](provisioning-adoption.md).
+See [adoption and detachment](../operations/provisioning-adoption.md).
 
 Application and control-plane user authentication may share an IdP, but they
 must use separate OIDC clients, secrets, and audiences. Browser OIDC sessions
@@ -112,26 +174,11 @@ The email is informational and contains only a link to
 `CHAT_BASE_URL/sign-in`; there is no invitation token. `first_login_at`
 distinguishes invited from accepted accounts.
 
-## Migration boundary
-
-Migration 000006 preserves tenant accounts, consolidates existing identity
-links by normalized email and `(issuer, subject)`, and aborts on contradictory
-email mappings. Old sessions, pending requests, and handoffs are deleted because
-their tenant-scoped format cannot be upgraded to hostname binding safely.
-
-Migration 000007 repairs the global identity UUID default and gives the
-data-plane worker the outbox deletion privilege required by the documented
-retention lifecycle.
-
-Rollback of 000006 is destructive for new sessions, platform audit, and outbox
-history. Schedule a maintenance window and stop old replicas before applying
-it. Old and new binaries must not share the schema.
-
 ## Privacy consequence
 
 The global principal creates intentional cross-tenant correlation and the
 identifier-only outbox remains transient personal data. Purge and transparency
 requirements are specified in
-[the security and GDPR checklist](security-privacy-checklist.md); they must be
+[the security and GDPR checklist](../development/security-privacy-checklist.md); they must be
 validated for the concrete controller, purpose, and jurisdiction before
 production.

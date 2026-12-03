@@ -2,11 +2,8 @@
 
 Resource lifecycle supports scheduled deletion for tenants, organizations and
 members. Domains, organization memberships, team memberships and empty teams
-retain their immediate leaf DELETE.
-Apply migration
-`000016_resource_lifecycle` with all servers, workers and operator writers stopped;
-older binaries do not participate in the lifecycle write barrier. Restart the
-whole fleet together. This release adds no parent deletion form to the browser UI.
+retain their immediate leaf DELETE. The browser UI has no parent deletion
+form.
 
 ## State and ownership
 

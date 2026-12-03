@@ -1,5 +1,5 @@
-// Package rag is the driven adapter for the retrieval REST API of RAG
-// (beewii/rag#52): GET /organizations/{organization_id}/collections and
+// Package rag is the driven adapter for the retrieval REST API of RAG:
+// GET /organizations/{organization_id}/collections and
 // POST /organizations/{organization_id}/retrieve, under the API base of the
 // tenant's RAG binding endpoint, such as https://acme.rag.example/api/v1.
 //

@@ -1,0 +1,49 @@
+name: Bug report
+description: Report a defect in the chat.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not report vulnerabilities here: use the private vulnerability report
+        link instead. Remove personal data, secrets, certificates, prompts,
+        replies and document content from logs before pasting them.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Output of `chat version`, or the image tag or commit.
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Deployment mode
+      options:
+        - standalone
+        - managed
+        - local development (make dev)
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. ...
+        2. ...
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Relevant log lines, without emails, tokens, secrets, prompts, replies or document content.
+      render: text

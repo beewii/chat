@@ -46,11 +46,11 @@ That write touches only `locale` and publishes one `member.updated.v1` with a
 Chat-generated request ID, never one received from the control plane, in the
 transaction of the change and its audit fact; repeating the stored value
 publishes nothing. The control plane reads the member back and adopts the
-value, and its next PUT replaces it like any other field. See [adoption](provisioning-adoption.md)
+value, and its next PUT replaces it like any other field. See [adoption](../operations/provisioning-adoption.md)
 for stable UUIDs, the export format, coordinated restarts and DELETE semantics.
 Domains, organization memberships, team memberships and empty teams support
 immediate DELETE. Tenants,
-organizations and members use [scheduled deletion](resource-lifecycle.md),
+organizations and members use [scheduled deletion](../operations/resource-lifecycle.md),
 advertised in the full manifest's `lifecycle` object. There is no generic delete
 callback in the typed resource registry; product cleanup is a transactional SQL
 hook installed by product migrations.
@@ -133,8 +133,7 @@ tenant purge removes the bindings; `provision export` does not include them.
 
 ## Publish the resource change atomically
 
-Migration `000014_resource_publication` extends the existing tenant audit with
-optional resource key/version metadata. `persistence.RecordResourceEvent`
+Tenant audit carries optional resource key/version metadata. `persistence.RecordResourceEvent`
 accepts an adapter-owned envelope of primitive values and a caller-owned
 `pgx.Tx`. Existing tenancy writes use it too; the product core defines its own
 fact vocabulary without importing tenancy.
@@ -163,9 +162,7 @@ new workers or retention settings. Product facts appear in the tenant audit
 and use its existing retention policy. Each product must declare every action
 it publishes in its resource descriptor and test this consistency.
 
-Apply migration 000014 before deploying product writers that supply explicit
-metadata. The chat's built-in SQL remains compatible with older binaries.
-Before rolling back, stop product writes and deploy a binary that no longer
+Before rolling back migration 000014, stop product writes and deploy a binary that no longer
 publishes those resources. The down migration removes the audit key/version
 columns and restores the built-in publisher. It preserves the audit text,
 publication history, sequence, cursor identity and product data. Reapplying

@@ -8,10 +8,10 @@ owner must verify deployment controls against the real environment.
 - Set `CHAT_ENVIRONMENT=production`, use an HTTPS shared public
   `CHAT_BASE_URL`, and set `sslmode=verify-full` on migration, data-plane,
   provisioning, and webhook PostgreSQL URLs. Startup requires four distinct usernames.
-- Create `chat`, `chat_app`, and `chat_provisioner` before migration
-  `000004`. Runtime roles stay `NOBYPASSRLS`; public traffic never uses the
-  migration owner. Create the non-superuser `chat_webhook` with CONNECT and
-  schema USAGE before migration `000011`.
+- Create `chat`, `chat_app`, `chat_provisioner` and the non-superuser
+  `chat_webhook`, with CONNECT and schema USAGE, before running migrations.
+  Runtime roles stay `NOBYPASSRLS`; public traffic never uses the migration
+  owner.
 - Terminate public TLS at a trusted edge, redirect HTTP to HTTPS, and enable
   `Strict-Transport-Security` there. Verify base-origin and tenant DNS/TLS
   independently; wildcard tenant TLS does not cover arbitrary custom domains.
@@ -29,16 +29,11 @@ owner must verify deployment controls against the real environment.
 - Publish only through `make release`: the release workflow scans the image
   like CI before it pushes it, with provenance and SBOM attestations.
 
-## Breaking migration release
+## Rollback
 
-Migration `000004` is incompatible with the old binary. Stop old replicas,
-apply it once with the owner URL, associate the compatibility hostname when
-upgrading existing accounts, provision required access, then start the new
-binary. Do not allow a mixed-version window.
-
-After any non-compatibility tenant data exists, the down migration refuses to
-collapse the schema. Prepare a forward-fix artifact and decision owner; do not
-write destructive rollback SQL during an incident.
+Down migrations refuse to discard tenant data they cannot restore. Prepare a
+forward-fix artifact and a decision owner; do not write destructive rollback
+SQL during an incident. See [Upgrading](upgrading.md#rollback).
 
 ## Provisioning certificate rotation
 
@@ -87,21 +82,16 @@ an unknown session.
 Tenant/domain suspension hides the public host; organization/membership
 suspension hides workspace access.
 
-Scheduled deletion and export-gated purge now follow the
-[resource lifecycle](resource-lifecycle.md) procedure. Apply migration 000016
-with every writer stopped; verify retention, export acknowledgement, worker
+Scheduled deletion and export-gated purge follow the
+[resource lifecycle](resource-lifecycle.md) procedure. Verify retention, export acknowledgement, worker
 access and product cleanup before enabling DELETE. External logs and backups
 expire through their own storage policies; a database purge does not erase them.
 
 ## Change journal maintenance
 
-Migration `000009_change_journal` requires PostgreSQL 18 and a coordinated
-rollout: stop old writers, apply migrations with the owner role, then start the
-new binary. Old provisioning writers would silently omit audit. Audit triggers
-cover existing local event writers but do not make mixed provisioning versions
-safe. The down migration discards the entire publication history and every
-URI-attributed tenant audit fact; restore the previous binary at the same time.
-Historical facts remain in the audit without replayable sequences on upgrade.
+The change journal requires PostgreSQL 18. The down migration of
+`000009_change_journal` discards the entire publication history and every
+URI-attributed tenant audit fact.
 
 Standalone operators schedule `prune_change_history(audit_before, publication_before)`
 under the migration/maintenance owner. Managed deployments run `chat worker`
@@ -128,11 +118,8 @@ concurrent pruning cannot silently truncate a successful page.
 Do not prune before a consumer's required
 recovery window; backups and externally collected logs have separate schedules.
 
-Migration `000010_change_feed_identity` gives the feed a persistent UUID URN
-shared by database replicas and independent of the public hostname. Apply it
-before starting a binary that serves the change feed. Stop older writers before
-enabling clients that rely on `If-Match`: those binaries ignore the condition. Rolling back
-000010 preserves audit/publication rows, but reapplying it creates a new source
+The feed has a persistent UUID URN shared by database replicas and independent
+of the public hostname. Rolling back `000010_change_feed_identity` preserves audit/publication rows, but reapplying it creates a new source
 and invalidates event cursors. When creating an independent instance from a
 database clone, replace both `change_feed_identity.id` and the
 `provisioning_cursor_key` signing key under the owner role before startup.
@@ -145,10 +132,9 @@ personal names and secrets out of certificate URI SANs. Publication excludes
 actor identity, email, display name and resource representations; identifiers
 and domain names still require restricted access and a retention policy.
 
-
 ## Webhook secrets and operations
 
-Migration 000011 stores recoverable HMAC keys in `webhook_subscriptions`, readable
+The application stores recoverable HMAC keys in `webhook_subscriptions`, readable
 by the control plane, the dedicated worker, and the owner, never `chat_app`.
 They are write-only at the HTTP boundary and excluded from ETags, delivery rows,
 logs and error responses. Protect database volumes, backups and operator access;
@@ -164,6 +150,6 @@ history-loss markers. A history-loss marker requires full console reconstruction
 webhooks cannot restore publication already pruned. The console must poll on
 startup, reconnect and periodically even if no webhook arrives.
 
-Before rollback, stop managed workers. Dropping migration 000011 destroys
+Before rolling back migration 000011, stop managed workers. It destroys
 subscriptions and queued notifications but preserves journal/publication data.
 Re-register subscriptions and reconcile through the feed after restoring them.

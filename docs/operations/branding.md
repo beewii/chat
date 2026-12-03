@@ -5,7 +5,8 @@ and styles the product at runtime: Beewii Chat, a partner brand, or a
 customer's own. No template, stylesheet or core package names a brand; the
 repository ships a neutral one, called `Chat`, with the default palette: the palette of the design system v2
 (neutrals tinted toward hue 265, a blue brand, a honey highlight), Schibsted
-Grotesk and Geist Mono.
+Grotesk and Geist Mono. Branding is per deployment; per-tenant branding is not
+supported.
 
 ## Variables
 
@@ -28,8 +29,10 @@ and a deployment that changes the code must point it at its own source.
 
 `CHAT_CONSOLE_URL` turns the head of the sidebar into an application switcher:
 the menu lists the chat, current, then the console under `CHAT_CONSOLE_NAME`,
-a plain link opened in the same tab. No name is written in the code, so a
-brand names its console here. Empty, the head shows the brand alone.
+a plain link opened in the same tab. The link carries no token or
+conversation and is repeated in the navigation shown without JavaScript. No
+name is written in the code, so a brand names its console here. Empty, the head
+shows the brand alone.
 
 `serve` reads the files once, before it opens anything else, and refuses to
 start when one is missing, empty, too large, of another type than its
@@ -92,13 +95,8 @@ Override the layer 1 variables of `assets/css/theme/palette.css` only:
 and dark (`.dark`). Translucent roles (`*-soft`, `*-border`, hover and
 selection veils) mix a palette color with transparency, so they follow an
 override. Keep the contrast those roles require, at least 4.5:1 for text and
-3:1 for controls.
-
-The design system v2 renamed the palette: `--palette-primary-*` became
-`--palette-brand-*`, `--palette-surface-*` became `--palette-dark-*`, and
-`--palette-white` became `--palette-neutral-0`. A stylesheet written for the
-former names no longer applies and must be renamed. Overriding a semantic role or a component rule is
-not a supported contract and may break with any release.
+3:1 for controls. Overriding a semantic role or a component rule is not a
+supported contract and may break with any release.
 
 ## BeeWii brand pack
 
@@ -114,8 +112,3 @@ not here:
 
 The pack is mounted read-only into the container, for example as a Kubernetes
 ConfigMap or a Compose volume, and the `CHAT_BRAND_*` variables point at it.
-
-## Later
-
-Per-tenant branding, provisioned by the console as an App Covenant resource,
-is not supported yet; see the [Roadmap](roadmap.md).
