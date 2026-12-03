@@ -52,7 +52,7 @@ not create or join a tenant account.
 The same handoff is used when the initiating host already is the base origin.
 Only hashes of random start, state, binding, handoff, and session values are
 stored. Raw ID tokens are never persisted, and access tokens only in the
-[delegated gateway access](#delegated-gateway-access-deviation).
+[delegated gateway access](#delegated-gateway-access).
 
 The start token is single-use. Reloading or returning to `/oidc/continue`
 after its successful consumption returns `400 Bad Request`; the person must
@@ -119,7 +119,7 @@ tenant bootstrap requires all five participating resource families to be local.
 The authentication service's `Standalone` dependency follows this local
 administration decision, allowing a verified platform administrator to sign in
 without a tenant account. It never grants implicit tenant access. See
-[Adoption](provisioning-adoption.md) for the coordinated restart procedure.
+[Adoption](../operations/provisioning-adoption.md) for the coordinated restart procedure.
 
 Managed deployments use separate OIDC clients, secrets, and audiences for the
 application and control plane. User sessions never authorize provisioning;
@@ -197,17 +197,12 @@ Verified-email attachment skips explicitly declared accounts and skips a tenant
 where the principal already has an account. Changing an IdP email therefore
 cannot silently acquire another account in the same tenant.
 
-Migration `000012_provisioned_identities` adds declared identities, permits
-email-less principals, and enforces `(tenant_id, principal_id)` uniqueness.
-It refuses existing duplicate bindings; choose the correct account and detach
-the others through an operator-controlled procedure before retrying migration.
-It grants the provisioner only execution of a narrow identity creation function,
+Principals may have no email, and `(tenant_id, principal_id)` is unique. The
+provisioner may only execute a narrow identity creation function,
 not unrestricted writes to principals or external identities. The public role
 cannot call that function. Identity creation, linking and audit commit together.
 
-Stop provisioning and sign-ins while applying the migration and replacing all
-replicas. Older writers and email-attachment code do not enforce these rules.
-Rollback refuses any principal still lacking a verified email; resolve or remove
+Rolling back migration `000012_provisioned_identities` refuses any principal still lacking a verified email; resolve or remove
 such principals first through an operator-controlled procedure. Never invent
 an email to bypass that check. Once possible, rollback drops declared identity
 metadata and the uniqueness index while retaining existing principal links.
@@ -261,17 +256,13 @@ Both worker modes purge expired guards at startup and hourly. The webhook
 worker can execute only the bounded purge function, not read replay rows.
 An unavailable worker delays deletion without allowing replay.
 
-Apply migration `000013_backchannel_logout`, then deploy all server and worker
-replicas with sign-ins paused before enabling the IdP's back-channel URI.
-Existing sessions survive the upgrade. Older binaries do not serialize session
-creation with logout, so mixed replicas cannot guarantee revocation. For
-rollback, disable provider delivery, stop sign-ins/workers, replace all binaries
-and roll back the migration. Rollback discards replay guards and logout
+To roll back migration `000013_backchannel_logout`, disable provider delivery,
+stop sign-ins and workers, then roll back. Rollback discards replay guards and logout
 watermarks, preserving sessions and accounts; it removes the new guarantees.
 When re-enabling after rollback/reapply, wait for the five-minute token lifetime
 plus one-minute skew window before accepting logout traffic.
 
-## Delegated gateway access (deviation)
+## Delegated gateway access
 
 `CHAT_XOLO_AUTH=delegated` replaces the static gateway token with a token the
 identity provider issued to the signed-in member for the gateway, so that Xolo
@@ -293,8 +284,8 @@ and `CHAT_XOLO_BASE_URL`.
   (columns `gateway_token`, migration `000022_tenant_service_bindings`), and
   the session ends no later than the token; signing in again is silent while
   the provider session lasts. A callback whose access token expires before its
-  handoff could complete is refused. This deviates from the rule that access
-  tokens are never persisted. The token is never rendered or logged
+  handoff could complete is refused. This is the only mode that persists an
+  access token. The token is never rendered or logged
   (`Identity` and `GatewayToken` redact themselves in structured logs), and
   no other mode stores it. The raw ID token is not stored.
 - Refresh tokens are not used: Dex keeps one refresh token per person and
@@ -321,20 +312,13 @@ and `CHAT_XOLO_BASE_URL`.
   tenant; a missing, refused or mismatched token asks the member to sign out
   and in again. Both render as a full document and as an htmx fragment, and
   conversations stay readable.
-- Sessions created before switching to this mode, or before migration
-  `000022`, carry no access token: their members sign in again. A reply
+- Sessions created in another mode carry no access token: their members sign
+  in again. A reply
   generates with the token of the request that started it, which the gateway
   may refuse once it expired.
-- Rolling back the migration discards the stored tokens; it is refused while
+- Rolling back migration `000022_tenant_service_bindings` discards the stored
+  tokens; it is refused while
   any binding is stored.
-
-## Rollout compatibility
-
-Deploy replicas running this flow together, or briefly stop new sign-ins while
-replacing them. The former `POST /oidc/continue` endpoint now returns
-`405 Method Not Allowed`, so its removed intermediate form cannot complete on a
-new replica. Provider callbacks, cookies, stored payloads, and configuration
-are unchanged.
 
 ## Resource deletion
 
@@ -344,4 +328,4 @@ accounts of the same principal survive. Tenant purge removes scoped auth request
 handoffs and tenant-host sessions, and clears base-origin active selections. Member
 purge preserves shared principals; existing orphan retention handles those no
 longer linked anywhere and without a platform role. See
-[Resource lifecycle](resource-lifecycle.md) for cache and in-flight boundaries.
+[Resource lifecycle](../operations/resource-lifecycle.md) for cache and in-flight boundaries.

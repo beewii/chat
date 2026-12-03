@@ -10,8 +10,7 @@ The chat is free software under the AGPL-3.0 and carries no fixed brand: each
 deployment names and styles it, so it can ship as Beewii Chat, under a partner
 brand, or under a customer's own.
 
-This page states the intent that every change must respect. The work planned to
-get there is in [Roadmap](roadmap.md).
+This page states the intent that every change must respect.
 
 ## On the data path, with Xolo and RAG
 
@@ -62,7 +61,7 @@ and reaches one Xolo with a static token.
   would replace, with the rules the gateway applies to the model, side by
   side, and holds the message until the member confirms, edits or withdraws
   it.
-- Usage: with ID-token authentication, a member sees their own budget as Xolo
+- Usage: with delegated gateway access, a member sees their own budget as Xolo
   reports it.
 - Tenant administration: tenant owners manage accounts, organizations and
   members in the tenant console when the chat is standalone; in managed mode
@@ -100,8 +99,7 @@ and reaches one Xolo with a static token.
 - No file storage, no retrieval index, no shared knowledge base: collections
   and their index live in RAG, which the chat only queries.
 - No billing or spend administration; the member's budget is read-only.
-- No identity provider management and no bundled identity provider. Dex and the
-  demo stack live in `../demo`.
+- No identity provider management and no bundled identity provider.
 - No demo data, seed scripts or simulated features. A feature the backend
   cannot serve yet is absent from the UI, not shown as unavailable.
-- No per-tenant branding yet; see Later in the roadmap.
+- No per-tenant branding: the brand is set per deployment.
