@@ -8,6 +8,9 @@ before opening a pull request.
 
 `make test-integration` owns an isolated `postgres-test` Compose service with a
 tmpfs data directory and fixed test-only roles. It always removes the service.
+There `chat` is a superuser, which row security never binds, so a second
+service, `postgres-test-restricted`, runs the same migrations under the
+production owner for the `TestRestrictedOwner` tests.
 `make verify` includes this gate, so Docker is an explicit verification
 dependency. The GitHub Actions jobs call the same repository targets, except
 that the `image` job builds the same Dockerfile through Buildx to use its cache.

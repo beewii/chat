@@ -19,6 +19,8 @@ BEGIN
     ELSE
         ALTER ROLE chat_webhook LOGIN PASSWORD 'chat_webhook' NOBYPASSRLS;
     END IF;
+    -- No effect where chat is the bootstrap superuser, as in `make dev`: row security
+    -- never binds a superuser. postgres-test-restricted runs the real posture.
     ALTER ROLE chat NOBYPASSRLS;
 END $$;
 

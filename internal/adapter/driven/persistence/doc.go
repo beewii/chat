@@ -209,4 +209,10 @@
 // remain. PluginSettingsStore seals secrets with AES-256-GCM, the nonce
 // prefixed, and the additional data tenant|plugin|key; it records no audit
 // fact, since plugin settings are not tenancy facts.
+// Migration 000030 lets the owner read and update users with no tenant in
+// scope, which list_active_principal_tenants, resolve_active_principal_account,
+// attach_principal_accounts and delete_orphan_principals need under an owner
+// that is neither a superuser nor BYPASSRLS. No other function needs it: each
+// filters by tenant and sets its own scope. A superuser hides this class of
+// defect, so the TestRestrictedOwner tests run against postgres-test-restricted.
 package persistence
