@@ -12,6 +12,12 @@ owner must verify deployment controls against the real environment.
   `chat_webhook`, with CONNECT and schema USAGE, before running migrations.
   Runtime roles stay `NOBYPASSRLS`; public traffic never uses the migration
   owner.
+- Run the owner as `NOSUPERUSER NOBYPASSRLS` too, and check every role:
+  `SELECT rolname, rolsuper, rolbypassrls FROM pg_roles WHERE rolname LIKE 'chat%';`
+  Migration `000030` is what makes this owner work; before it, tenant sign-in
+  failed and orphan maintenance detached accounts. Only `make test-integration`
+  covers this owner: `make dev` and `postgres-test` run it as a superuser, which
+  hides such defects.
 - Terminate public TLS at a trusted edge, redirect HTTP to HTTPS, and enable
   `Strict-Transport-Security` there. Verify base-origin and tenant DNS/TLS
   independently; wildcard tenant TLS does not cover arbitrary custom domains.

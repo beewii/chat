@@ -157,10 +157,12 @@ test:
 # -count=1 because the result depends on a database the Go test cache cannot see.
 test-integration:
 	@set -euo pipefail; \
-	trap 'docker compose --profile test stop postgres-test; docker compose --profile test rm -f -v postgres-test' EXIT; \
-	docker compose --profile test up -d --wait postgres-test; \
+	trap 'docker compose --profile test stop postgres-test postgres-test-restricted; docker compose --profile test rm -f -v postgres-test postgres-test-restricted' EXIT; \
+	docker compose --profile test up -d --wait postgres-test postgres-test-restricted; \
 	test_port="$${POSTGRES_TEST_PORT:-55439}"; \
+	restricted_port="$${POSTGRES_TEST_RESTRICTED_PORT:-55440}"; \
 	CHAT_TEST_DATABASE_URL="postgres://chat:chat@localhost:$${test_port}/chat?sslmode=disable" \
+	CHAT_TEST_RESTRICTED_DATABASE_URL="postgres://chat:chat@localhost:$${restricted_port}/chat?sslmode=disable" \
 		$(GO) test -count=1 -tags=integration ./internal/adapter/driven/persistence ./internal/adapter/driven/pluginhost ./internal/cli
 
 COVENANT_DIR ?= ../app-covenant

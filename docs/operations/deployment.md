@@ -36,7 +36,11 @@ the first release. Deploy it with `CHAT_SOURCE_URL` set to the source of the tag
 
 The database role names are fixed:
 
-- `chat` owns and runs migrations;
+- `chat` owns and runs migrations, and should be `NOSUPERUSER NOBYPASSRLS`, so
+  that forced row security also binds what it runs. Migration
+  `000030_principal_accounts` gives it one exception: reading and attaching
+  accounts across tenants, which the functions behind sign-in and orphan
+  maintenance need;
 - `chat_app` runs the public data plane and is `NOBYPASSRLS`;
 - `chat_provisioner` runs the control plane and CLI and is `NOBYPASSRLS`;
 - `chat_webhook` runs managed delivery and is `NOBYPASSRLS`, without access
