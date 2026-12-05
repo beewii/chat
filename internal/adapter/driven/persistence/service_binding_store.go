@@ -47,7 +47,10 @@ func (s *ServiceBindingStore) Ensure(ctx context.Context, actor tenantdomain.Pro
 		if err := RequireLiveResource(ctx, tx, "tenant", item.TenantID, item.TenantID); err != nil {
 			return err
 		}
-		previous, err := scanServiceBinding(tx.QueryRow(ctx, `SELECT `+serviceBindingColumns+` FROM tenant_service_bindings WHERE tenant_id = $1 AND service_id = $2 FOR UPDATE`, item.TenantID, item.ServiceID))
+		lock := func() (domain.ServiceBinding, error) {
+			return scanServiceBinding(tx.QueryRow(ctx, `SELECT `+serviceBindingColumns+` FROM tenant_service_bindings WHERE tenant_id = $1 AND service_id = $2 FOR UPDATE`, item.TenantID, item.ServiceID))
+		}
+		previous, err := lock()
 		exists := err == nil
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
@@ -55,29 +58,47 @@ func (s *ServiceBindingStore) Ensure(ctx context.Context, actor tenantdomain.Pro
 		if condition != nil && (!exists || !(condition.Any || slices.Contains(condition.UpdatedAtMicros, previous.UpdatedAt.UnixMicro()))) {
 			return tenantdomain.ErrPreconditionFailed
 		}
-		if exists && previous.Endpoint == item.Endpoint && previous.Audience == item.Audience && previous.Status == item.Status {
+		unchanged := func() bool {
+			return previous.Endpoint == item.Endpoint && previous.Audience == item.Audience && previous.Status == item.Status
+		}
+		if exists && unchanged() {
 			item = previous
 			return nil
 		}
-		// The read above locks nothing while the binding is missing, so a
-		// concurrent first write may win the insert: the upsert then updates
-		// it only when it changed.
-		var changed bool
-		err = tx.QueryRow(ctx, `INSERT INTO tenant_service_bindings (tenant_id, service_id, endpoint, audience, disabled_at)
-			VALUES ($1, $2, $3, $4, CASE WHEN $5 THEN clock_timestamp() END)
-			ON CONFLICT (tenant_id, service_id) DO UPDATE SET endpoint = EXCLUDED.endpoint, audience = EXCLUDED.audience,
-				disabled_at = CASE WHEN $5 THEN COALESCE(tenant_service_bindings.disabled_at, clock_timestamp()) END,
-				updated_at = CASE WHEN ROW(tenant_service_bindings.endpoint, tenant_service_bindings.audience, tenant_service_bindings.disabled_at IS NOT NULL)
-					IS DISTINCT FROM ROW(EXCLUDED.endpoint, EXCLUDED.audience, $5) THEN clock_timestamp() ELSE tenant_service_bindings.updated_at END
-			RETURNING `+serviceBindingColumns+`, old.tenant_id IS NULL OR ROW(old.endpoint, old.audience, old.disabled_at IS NOT NULL)
-				IS DISTINCT FROM ROW(new.endpoint, new.audience, new.disabled_at IS NOT NULL)`,
-			item.TenantID, item.ServiceID, item.Endpoint, item.Audience, item.Status == domain.ServiceBindingSuspended).
-			Scan(&item.TenantID, &item.ServiceID, &item.Endpoint, &item.Audience, &item.Status, &item.UpdatedAt, &changed)
-		if err != nil || !changed {
+		args := []any{item.TenantID, item.ServiceID, item.Endpoint, item.Audience, item.Status == domain.ServiceBindingSuspended}
+		if !exists {
+			// The read above locks nothing while the binding is missing, so a
+			// concurrent first write may win the insert: this write then
+			// updates that binding only when it differs.
+			inserted, err := scanServiceBinding(tx.QueryRow(ctx, `INSERT INTO tenant_service_bindings (tenant_id, service_id, endpoint, audience, disabled_at)
+				VALUES ($1, $2, $3, $4, CASE WHEN $5 THEN clock_timestamp() END)
+				ON CONFLICT (tenant_id, service_id) DO NOTHING
+				RETURNING `+serviceBindingColumns, args...))
+			if err == nil {
+				item = inserted
+				return recordServiceBinding(ctx, tx, actor, item)
+			}
+			if !errors.Is(err, pgx.ErrNoRows) {
+				return err
+			}
+			if previous, err = lock(); err != nil {
+				return err
+			}
+			if unchanged() {
+				item = previous
+				return nil
+			}
+		}
+		// The binding exists, differs and is locked, so this write changes it.
+		item, err = scanServiceBinding(tx.QueryRow(ctx, `UPDATE tenant_service_bindings SET endpoint = $3, audience = $4,
+				disabled_at = CASE WHEN $5 THEN COALESCE(disabled_at, clock_timestamp()) END,
+				updated_at = clock_timestamp()
+			WHERE tenant_id = $1 AND service_id = $2
+			RETURNING `+serviceBindingColumns, args...))
+		if err != nil {
 			return err
 		}
-		return RecordResourceEvent(ctx, tx, ResourceEvent{TenantID: item.TenantID, ActorURI: actor.URI, RequestID: actor.RequestID, Action: "service_binding.updated", ResourceType: "service_binding",
-			SubjectID: item.ServiceID, Key: map[string]string{"tenant_id": item.TenantID, "service_id": item.ServiceID}, UpdatedAt: item.UpdatedAt})
+		return recordServiceBinding(ctx, tx, actor, item)
 	})
 	if isForeignKey(err) {
 		return domain.ServiceBinding{}, tenantdomain.ErrNotFound
@@ -86,6 +107,13 @@ func (s *ServiceBindingStore) Ensure(ctx context.Context, actor tenantdomain.Pro
 		return domain.ServiceBinding{}, fmt.Errorf("ensure service binding: %w", err)
 	}
 	return item, nil
+}
+
+// recordServiceBinding publishes service_binding.updated for a write that
+// changed the binding.
+func recordServiceBinding(ctx context.Context, tx pgx.Tx, actor tenantdomain.ProvisioningActor, item domain.ServiceBinding) error {
+	return RecordResourceEvent(ctx, tx, ResourceEvent{TenantID: item.TenantID, ActorURI: actor.URI, RequestID: actor.RequestID, Action: "service_binding.updated", ResourceType: "service_binding",
+		SubjectID: item.ServiceID, Key: map[string]string{"tenant_id": item.TenantID, "service_id": item.ServiceID}, UpdatedAt: item.UpdatedAt})
 }
 
 // Read returns domain.ErrGatewayNotConfigured for a missing binding of an

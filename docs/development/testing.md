@@ -11,6 +11,10 @@ tmpfs data directory and fixed test-only roles. It always removes the service.
 There `chat` is a superuser, which row security never binds, so a second
 service, `postgres-test-restricted`, runs the same migrations under the
 production owner for the `TestRestrictedOwner` tests.
+Both services run PostgreSQL 18 unless `POSTGRES_TEST_IMAGE` names another
+image; the `integration` CI job runs the suite on PostgreSQL 17, the minimum
+supported version, and on 18, for example locally with
+`POSTGRES_TEST_IMAGE=postgres:17-alpine make test-integration`.
 `make verify` includes this gate, so Docker is an explicit verification
 dependency. The GitHub Actions jobs call the same repository targets, except
 that the `image` job builds the same Dockerfile through Buildx to use its cache.

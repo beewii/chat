@@ -95,9 +95,8 @@ expire through their own storage policies; a database purge does not erase them.
 
 ## Change journal maintenance
 
-The change journal requires PostgreSQL 18. The down migration of
-`000009_change_journal` discards the entire publication history and every
-URI-attributed tenant audit fact.
+The down migration of `000009_change_journal` discards the entire publication
+history and every URI-attributed tenant audit fact.
 
 Standalone operators schedule `prune_change_history(audit_before, publication_before)`
 under the migration/maintenance owner. Managed deployments run `chat worker`
