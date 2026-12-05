@@ -32,6 +32,11 @@ private, so set its visibility to public once, in the package settings, after
 the first release. Deploy it with `CHAT_SOURCE_URL` set to the source of the tag, such as
 `https://github.com/beewii/chat/tree/v1.4.2`.
 
+## Database
+
+Chat requires PostgreSQL 17 or later. CI runs the integration tests on
+PostgreSQL 17 and 18; local development uses 18.
+
 ## Database roles
 
 The database role names are fixed:

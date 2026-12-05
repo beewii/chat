@@ -62,7 +62,7 @@ The [documentation index](docs/README.md) lists every page.
 
 ## Built with
 
-Go, PostgreSQL 18, Cobra, templ, HTMX, Tailwind CSS,
+Go, PostgreSQL 17 or later, Cobra, templ, HTMX, Tailwind CSS,
 [shadcn-templ](https://github.com/axadrn/shadcn-templ) and
 [go-anon](https://github.com/bornholm/go-anon).
 

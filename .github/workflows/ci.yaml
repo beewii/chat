@@ -80,10 +80,22 @@ jobs:
           make build-server
           make plugins
 
+  # PostgreSQL 17 is the minimum supported version and 18 the one Compose
+  # defaults to, so the suite runs on both. An empty image keeps that default.
   integration:
-    name: Integration
+    name: Integration (PostgreSQL ${{ matrix.postgres }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - postgres: "17"
+            image: postgres:17.12-alpine3.24@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+          - postgres: "18"
+            image: ""
+    env:
+      POSTGRES_TEST_IMAGE: ${{ matrix.image }}
 
     steps:
       - name: Check out repository
