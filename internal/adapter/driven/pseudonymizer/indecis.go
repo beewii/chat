@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -51,20 +52,14 @@ const (
 	// maxReadings bounds the texts the model reads at a time, all previews
 	// together: each reading already spreads over every core.
 	maxReadings = 2
-	// maxReadingWait bounds the wait for a reading slot; past it, the
+	// maxReadingWait bounds the wait for a reading to start; past it, the
 	// preview fails and the message is sent without one.
 	maxReadingWait = 15 * time.Second
-	// maxIndecisModels bounds the instances kept, one per bias; past it, the
-	// least recently used one is evicted.
-	maxIndecisModels = 4
 	// downloadTimeout bounds the download of one file.
 	downloadTimeout = 30 * time.Minute
 )
 
-var (
-	errModelBusy     = errors.New("the indecis model is busy")
-	errTooManyBiases = fmt.Errorf("%d indecis biases are loading", maxIndecisModels)
-)
+var errModelBusy = errors.New("the indecis model is busy")
 
 // indecisDir is where the indecis model is kept under the models directory.
 func indecisDir(dir string) string {
@@ -163,100 +158,114 @@ func download(ctx context.Context, url, dir string, f modelFile) error {
 	return os.Rename(tmp.Name(), filepath.Join(dir, f.name))
 }
 
-// indecisModels loads the model once per bias, which is set on the model
-// and must not change during a reading, and keeps at most maxIndecisModels
-// of them. The readings of every instance share the slots of readings.
-type indecisModels struct {
-	dir      string
-	readings chan struct{}
+// loadIndecis loads the model in dir at the plugin's default bias.
+func loadIndecis(dir string) (*indecis.Model, error) {
+	options := []indecis.Option{indecis.WithInt8()}
+	for _, question := range indecisQuestions {
+		options = append(options, indecis.WithSpanBias(question, defaultBias))
+	}
+	model, err := indecis.Load(dir, options...)
+	if err != nil {
+		return nil, fmt.Errorf("load the indecis model: %w", err)
+	}
+	return model, nil
+}
+
+// indecisModel serves every bias with one instance of the model: the bias
+// only weighs the decoding of passages once the model has read the text, and
+// SetSpanBias changes it between readings, never during one. Readings start
+// in their order of arrival: those at the bias in force run together, up to
+// maxReadings, and a reading at another bias waits until none runs, the
+// readings behind it waiting too, so that it is never starved.
+type indecisModel struct {
+	model   *indecis.Model
+	setBias func(bias float64)
 
 	mu      sync.Mutex
-	loading map[float64]*modelLoad
-	// uses orders the instances by their last use.
-	uses uint64
+	bias    float64
+	reading int
+	queue   []*waiter
+	// changed is closed, then replaced, when a reading ends or a waiter
+	// leaves the queue.
+	changed chan struct{}
 }
 
-type modelLoad struct {
-	done  chan struct{}
-	model *indecis.Model
-	err   error
-	used  uint64
-}
+type waiter struct{ bias float64 }
 
-func newIndecisModels(dir string) *indecisModels {
-	return &indecisModels{dir: dir, readings: make(chan struct{}, maxReadings), loading: map[float64]*modelLoad{}}
-}
-
-// get returns the model at bias, loading it on the first call. The load goes
-// on when ctx ends, so that the next preview finds it done; a failed load is
-// tried again by the next call. A new bias evicts the least recently used
-// loaded instance once maxIndecisModels are kept; a reading in progress keeps
-// its instance until it ends. It fails with errTooManyBiases only while every
-// kept instance is still loading.
-func (m *indecisModels) get(ctx context.Context, bias float64) (*indecis.Model, error) {
-	m.mu.Lock()
-	m.uses++
-	load, ok := m.loading[bias]
-	if !ok {
-		if len(m.loading) >= maxIndecisModels && !m.evict() {
-			m.mu.Unlock()
-			return nil, errTooManyBiases
-		}
-		load = &modelLoad{done: make(chan struct{})}
-		m.loading[bias] = load
-		go func() {
-			defer close(load.done)
-			load.model, load.err = indecis.Load(m.dir, indecis.WithInt8(),
-				indecis.WithSpanBias("mask", bias), indecis.WithSpanBias("sensitive", bias))
-			if load.err != nil {
-				load.err = fmt.Errorf("load the indecis model: %w", load.err)
-				m.mu.Lock()
-				delete(m.loading, bias)
-				m.mu.Unlock()
+func newIndecisModel(model *indecis.Model) *indecisModel {
+	return &indecisModel{
+		model: model,
+		setBias: func(bias float64) {
+			for _, question := range indecisQuestions {
+				model.SetSpanBias(question, bias)
 			}
-		}()
-	}
-	load.used = m.uses
-	m.mu.Unlock()
-	select {
-	case <-load.done:
-		return load.model, load.err
-	case <-ctx.Done():
-		return nil, ctx.Err()
+		},
+		bias:    defaultBias,
+		changed: make(chan struct{}),
 	}
 }
 
-// evict removes the least recently used instance whose load ended, and
-// reports whether there was one. It must be called with m.mu held.
-func (m *indecisModels) evict() bool {
-	var oldest float64
-	var found *modelLoad
-	for bias, load := range m.loading {
+// acquire waits, at most wait, until a reading at bias may start, and
+// returns the function that ends it.
+func (m *indecisModel) acquire(ctx context.Context, bias float64, wait time.Duration) (func(), error) {
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	w := &waiter{bias: bias}
+	m.mu.Lock()
+	m.queue = append(m.queue, w)
+	for m.queue[0] != w || (m.reading > 0 && (bias != m.bias || m.reading >= maxReadings)) {
+		changed := m.changed
+		m.mu.Unlock()
+		var err error
 		select {
-		case <-load.done:
-		default:
-			continue
+		case <-changed:
+		case <-timer.C:
+			err = errModelBusy
+		case <-ctx.Done():
+			err = ctx.Err()
 		}
-		if found == nil || load.used < found.used {
-			oldest, found = bias, load
+		m.mu.Lock()
+		if err != nil {
+			m.leave(w)
+			m.mu.Unlock()
+			return nil, err
 		}
 	}
-	if found == nil {
-		return false
+	m.leave(w)
+	if bias != m.bias {
+		m.setBias(bias)
+		m.bias = bias
 	}
-	delete(m.loading, oldest)
-	return true
+	m.reading++
+	m.mu.Unlock()
+	return m.release, nil
+}
+
+// leave removes w from the queue: the waiter behind it may start. It must be
+// called with m.mu held.
+func (m *indecisModel) leave(w *waiter) {
+	m.queue = slices.DeleteFunc(m.queue, func(q *waiter) bool { return q == w })
+	m.wake()
+}
+
+func (m *indecisModel) release() {
+	m.mu.Lock()
+	m.reading--
+	m.wake()
+	m.mu.Unlock()
+}
+
+// wake wakes every waiter. It must be called with m.mu held.
+func (m *indecisModel) wake() {
+	close(m.changed)
+	m.changed = make(chan struct{})
 }
 
 // recognizer reads with the model at cfg's bias as the plugin's
 // indecisRecognizer does: the identifiers and secrets found by regular
 // expression are added to the passages it masks, then the span size and
 // block list filters apply; the confidence threshold is the recognizer's.
-func (m *indecisModels) recognizer(ctx context.Context, cfg config) (gatedRecognizer, error) {
-	model, err := m.get(ctx, cfg.Bias)
-	if err != nil {
-		return gatedRecognizer{}, err
-	}
+func (m *indecisModel) recognizer(cfg config) gatedRecognizer {
 	var filters []ner.EntityFilter
 	if cfg.BuiltinRegexPatterns {
 		filters = append(filters, ner.RegexEntityFilter(builtinRegexPatterns(cfg)))
@@ -264,28 +273,25 @@ func (m *indecisModels) recognizer(ctx context.Context, cfg config) (gatedRecogn
 	if cfg.BuiltinSecretPatterns {
 		filters = append(filters, ner.RegexEntityFilter(ner.SecretPatterns()))
 	}
-	rec := recognizer.New(model, indecisQuestions, append(filters, postFilters(cfg)...)...)
+	rec := recognizer.New(m.model, indecisQuestions, append(filters, postFilters(cfg)...)...)
 	rec.MinConfidence = cfg.MinConfidence
-	return gatedRecognizer{rec: rec, readings: m.readings, wait: maxReadingWait}, nil
+	return gatedRecognizer{rec: rec, model: m, bias: cfg.Bias, wait: maxReadingWait}
 }
 
-// gatedRecognizer reads a text with the model once a reading slot is free.
+// gatedRecognizer reads a text with the model once a reading at its bias may
+// start.
 type gatedRecognizer struct {
-	rec      *recognizer.Recognizer
-	readings chan struct{}
-	wait     time.Duration
+	rec   *recognizer.Recognizer
+	model *indecisModel
+	bias  float64
+	wait  time.Duration
 }
 
 func (g gatedRecognizer) Recognize(ctx context.Context, text string) ([]ner.Entity, error) {
-	timer := time.NewTimer(g.wait)
-	defer timer.Stop()
-	select {
-	case g.readings <- struct{}{}:
-	case <-timer.C:
-		return nil, errModelBusy
-	case <-ctx.Done():
-		return nil, ctx.Err()
+	release, err := g.model.acquire(ctx, g.bias, g.wait)
+	if err != nil {
+		return nil, err
 	}
-	defer func() { <-g.readings }()
+	defer release()
 	return g.rec.Recognize(ctx, text)
 }

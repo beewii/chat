@@ -84,60 +84,74 @@ func TestFetchIndecisChecksEveryFile(t *testing.T) {
 	}
 }
 
-func TestGatedRecognizerGivesUpWhenEverySlotIsTaken(t *testing.T) {
-	readings := make(chan struct{}, 1)
-	readings <- struct{}{}
-	gated := gatedRecognizer{readings: readings, wait: 10 * time.Millisecond}
-	if _, err := gated.Recognize(context.Background(), "Bonjour"); !errors.Is(err, errModelBusy) {
-		t.Errorf("Recognize() with every slot taken = %v, want errModelBusy", err)
+func testIndecisModel() (*indecisModel, *[]float64) {
+	var set []float64
+	m := newIndecisModel(nil)
+	m.setBias = func(bias float64) { set = append(set, bias) }
+	return m, &set
+}
+
+func TestIndecisReadingsShareTheBiasInForce(t *testing.T) {
+	m, set := testIndecisModel()
+	var releases []func()
+	for range maxReadings {
+		release, err := m.acquire(context.Background(), defaultBias, time.Second)
+		if err != nil {
+			t.Fatalf("acquire() at the bias in force = %v", err)
+		}
+		releases = append(releases, release)
+	}
+	if _, err := m.acquire(context.Background(), defaultBias, 10*time.Millisecond); !errors.Is(err, errModelBusy) {
+		t.Errorf("acquire() past maxReadings = %v, want errModelBusy", err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	gated.wait = time.Minute
-	if _, err := gated.Recognize(ctx, "Bonjour"); !errors.Is(err, context.Canceled) {
-		t.Errorf("Recognize() of a cancelled preview = %v, want context.Canceled", err)
+	if _, err := m.acquire(ctx, defaultBias, time.Minute); !errors.Is(err, context.Canceled) {
+		t.Errorf("acquire() of a cancelled preview = %v, want context.Canceled", err)
+	}
+	for _, release := range releases {
+		release()
+	}
+	if len(*set) != 0 || len(m.queue) != 0 || m.reading != 0 {
+		t.Errorf("bias set %v, queue %d, readings %d, want none", *set, len(m.queue), m.reading)
 	}
 }
 
-func TestIndecisModelsEvictTheLeastRecentlyUsedBias(t *testing.T) {
-	models := newIndecisModels(t.TempDir())
-	loaded := func() *modelLoad {
-		load := &modelLoad{done: make(chan struct{})}
-		close(load.done)
-		return load
+func TestIndecisBiasChangesBetweenReadingsInTheirOrder(t *testing.T) {
+	m, set := testIndecisModel()
+	first, err := m.acquire(context.Background(), defaultBias, time.Second)
+	if err != nil {
+		t.Fatal(err)
 	}
-	for bias := range maxIndecisModels {
-		models.loading[float64(bias)] = loaded()
-	}
-	// Bias 0 is used last: bias 1 becomes the least recently used.
-	for _, bias := range []float64{1, 2, 3, 0} {
-		if _, err := models.get(context.Background(), bias); err != nil {
-			t.Fatalf("get(%g) of a loaded model = %v", bias, err)
+	started := make(chan func())
+	go func() {
+		release, err := m.acquire(context.Background(), 7.5, time.Minute)
+		if err != nil {
+			t.Errorf("acquire() at another bias = %v", err)
 		}
-	}
-	// The directory holds no model: the load of the new bias fails and is
-	// forgotten, but the eviction it made room with stays.
-	if _, err := models.get(context.Background(), 7.5); err == nil || errors.Is(err, errTooManyBiases) {
-		t.Fatalf("get() of a fifth bias = %v, want a load error", err)
-	}
-	if _, ok := models.loading[1]; ok || len(models.loading) != maxIndecisModels-1 {
-		t.Errorf("kept biases = %v, want bias 1 evicted", models.loading)
-	}
-}
-
-func TestIndecisModelsAreBoundedPerBias(t *testing.T) {
-	models := newIndecisModels(t.TempDir())
-	for bias := range maxIndecisModels {
-		// The directory holds no model: each load fails and is forgotten.
-		if _, err := models.get(context.Background(), float64(bias)); err == nil {
-			t.Fatalf("get(%d) loaded a model from an empty directory", bias)
+		started <- release
+	}()
+	// The reading at another bias waits for the one in progress, and the
+	// readings behind it wait too, though a slot is free.
+	for {
+		m.mu.Lock()
+		queued := len(m.queue)
+		m.mu.Unlock()
+		if queued == 1 {
+			break
 		}
+		time.Sleep(time.Millisecond)
 	}
-	models.loading = map[float64]*modelLoad{}
-	for bias := range maxIndecisModels {
-		models.loading[float64(bias)] = &modelLoad{done: make(chan struct{})}
+	if _, err := m.acquire(context.Background(), defaultBias, 10*time.Millisecond); !errors.Is(err, errModelBusy) {
+		t.Errorf("acquire() behind another bias = %v, want errModelBusy", err)
 	}
-	if _, err := models.get(context.Background(), 9); !errors.Is(err, errTooManyBiases) {
-		t.Errorf("get() past the bound = %v, want errTooManyBiases", err)
+	if len(*set) != 0 {
+		t.Fatalf("bias set to %v during a reading", *set)
 	}
+	first()
+	release := <-started
+	if len(*set) != 1 || (*set)[0] != 7.5 || m.bias != 7.5 {
+		t.Errorf("bias set %v, in force %g, want 7.5 once", *set, m.bias)
+	}
+	release()
 }

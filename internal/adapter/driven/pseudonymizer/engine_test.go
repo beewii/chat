@@ -133,7 +133,7 @@ func TestPseudonymizeRefusesAnEngineTheChatDidNotLoad(t *testing.T) {
 	if !errors.Is(err, ErrEngine) || !strings.Contains(err.Error(), "step 2") || !strings.Contains(err.Error(), "indecis") {
 		t.Errorf("indecis step without the indecis model: error = %v, want ErrEngine naming step 2 and its engine", err)
 	}
-	indecisOnly := &Engine{resources: map[string]*resources{}, indecis: newIndecisModels(t.TempDir()), anonymizers: map[string]*anonymizer.Anonymizer{}}
+	indecisOnly := &Engine{resources: map[string]*resources{}, indecis: &indecisModel{}, anonymizers: map[string]*anonymizer.Anonymizer{}}
 	if _, err := indecisOnly.Pseudonymize(context.Background(), []domain.PluginStep{step(`{}`)}, "Bonjour", nil, "Bonjour"); !errors.Is(err, ErrEngine) {
 		t.Errorf("crf step without the CRF models: error = %v, want ErrEngine", err)
 	}
@@ -350,5 +350,26 @@ func TestPseudonymizeWithTheIndecisModel(t *testing.T) {
 	}
 	if !strings.Contains(skipped.Text, "Lucas") {
 		t.Errorf("skipping PER left no person in clear: %q", skipped.Text)
+	}
+
+	// One instance serves every bias: a reading at another bias leaves the
+	// next one at the default bias as it was.
+	if _, err := engine.Pseudonymize(context.Background(), []domain.PluginStep{{Plugin: domain.PluginPseudonymizer, Config: []byte(`{"engine":"indecis","bias":10}`)}}, text, nil, text); err != nil {
+		t.Fatalf("Pseudonymize() at bias 10 error = %v", err)
+	}
+	again, err := engine.Pseudonymize(context.Background(), []domain.PluginStep{step}, text, nil, text)
+	if err != nil {
+		t.Fatalf("Pseudonymize() error = %v", err)
+	}
+	originals := func(p domain.Pseudonymized) []string {
+		var values []string
+		for _, r := range p.Replacements {
+			values = append(values, string(r.Kind)+":"+r.Original)
+		}
+		slices.Sort(values)
+		return values
+	}
+	if !slices.Equal(originals(again), originals(got)) {
+		t.Errorf("default bias after bias 10 replaces %v, want %v", originals(again), originals(got))
 	}
 }

@@ -102,10 +102,11 @@ changes their form at the gateway.
   numbers, personal traits (age, origin, profession), dates and times, and
   quantities and amounts, each counted under its own kind. The chat reads the
   release Xolo downloads by default, about 310 MB on disk and 120 MiB of
-  memory; a gateway set to
+  memory, one instance for every bias; a gateway set to
   another model (`model_dir`) may detect otherwise. Its readings are heavy on
-  the processor: two at most run at a time, and a preview that waits more than
-  fifteen seconds for one is sent without a preview.
+  the processor: two at most run at a time, only at the same bias, and a
+  preview that waits more than fifteen seconds for one is sent without a
+  preview.
 
 `CHAT_PSEUDONYMIZATION_ENGINES` (default `crf,indecis`) names the engines the
 chat loads at startup from `CHAT_PSEUDONYMIZATION_MODELS_DIR` (`make models`

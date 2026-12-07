@@ -115,7 +115,7 @@ type Engine struct {
 	detector   goanon.LanguageDetector
 	candidates []string
 	// indecis serves the indecis engine; nil when it is not loaded.
-	indecis *indecisModels
+	indecis *indecisModel
 
 	mu          sync.Mutex
 	anonymizers map[string]*anonymizer.Anonymizer
@@ -145,12 +145,13 @@ func Open(ctx context.Context, dir string, languages, engines []string) (*Engine
 	if slices.Contains(engines, engineIndecis) {
 		path := indecisDir(dir)
 		if err := checkIndecis(path, indecisFiles); err != nil {
-			return nil, fmt.Errorf("load the indecis pseudonymization model from %s (run chat pseudonymization fetch): %w", path, err)
+			return nil, fmt.Errorf("load the indecis pseudonymization model from %s (run chat pseudonymization fetch with indecis in CHAT_PSEUDONYMIZATION_ENGINES): %w", path, err)
 		}
-		engine.indecis = newIndecisModels(path)
-		if _, err := engine.indecis.get(ctx, defaultBias); err != nil {
+		model, err := loadIndecis(path)
+		if err != nil {
 			return nil, err
 		}
+		engine.indecis = newIndecisModel(model)
 	}
 	if !slices.Contains(engines, engineCRF) {
 		return engine, nil
@@ -272,7 +273,7 @@ func (e *Engine) Pseudonymize(ctx context.Context, steps []domain.PluginStep, sa
 				return domain.Pseudonymized{}, fmt.Errorf("step %d: %w", i+1, err)
 			}
 		}
-		anon, err := e.anonymizer(ctx, cfg, language)
+		anon, err := e.anonymizer(cfg, language)
 		if err != nil {
 			return domain.Pseudonymized{}, fmt.Errorf("step %d (%s): %w", i+1, engineLabel(cfg), err)
 		}
@@ -358,18 +359,8 @@ func engineLabel(cfg config) string {
 }
 
 // anonymizer builds, or reuses, the anonymizer of a configuration in a
-// language, with the recognizer of its engine. An indecis anonymizer is built
-// for each call around the model kept for its bias, which is cheap: keeping
-// it would also keep a model the model cache evicted. The model may take a
-// while to load at a new bias: it is not loaded under the lock.
-func (e *Engine) anonymizer(ctx context.Context, cfg config, language string) (*anonymizer.Anonymizer, error) {
-	if cfg.Engine == engineIndecis {
-		recognizer, err := e.indecis.recognizer(ctx, cfg)
-		if err != nil {
-			return nil, err
-		}
-		return goanon.NewAnonymizer(recognizer, anonymizerConfig(cfg)), nil
-	}
+// language, with the recognizer of its engine.
+func (e *Engine) anonymizer(cfg config, language string) (*anonymizer.Anonymizer, error) {
 	key := cfg.key(language)
 	e.mu.Lock()
 	anon, ok := e.anonymizers[key]
@@ -377,9 +368,14 @@ func (e *Engine) anonymizer(ctx context.Context, cfg config, language string) (*
 	if ok {
 		return anon, nil
 	}
-	recognizer, err := e.crfRecognizer(cfg, language)
-	if err != nil {
-		return nil, err
+	var recognizer anonymizer.Recognizer
+	if cfg.Engine == engineIndecis {
+		recognizer = e.indecis.recognizer(cfg)
+	} else {
+		var err error
+		if recognizer, err = e.crfRecognizer(cfg, language); err != nil {
+			return nil, err
+		}
 	}
 	anon = goanon.NewAnonymizer(recognizer, anonymizerConfig(cfg))
 	e.mu.Lock()

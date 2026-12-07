@@ -41,8 +41,8 @@
 // request (verification_on_leak block), observing otherwise, as the plugin's
 // verificationMode reads it. A step whose engine the chat did not load fails
 // with ErrEngine; errors name the step, its engine and, for indecis, its
-// bias. CRF anonymizers are kept per language and configuration, at most 32;
-// an indecis anonymizer is built for each call around the model of its bias.
+// bias. Anonymizers are kept per engine, language and configuration, at most
+// 32.
 //
 // The steps apply in order, each on the text the previous one produced, the
 // pseudonyms of earlier steps masked from the later ones and put back, as the
@@ -69,12 +69,14 @@
 // default (work-fam-p576 v0.2.0, about 310 MB). Fetch downloads its files
 // into indecis/work-fam-p576-v0.2.0 under the models directory, each checked
 // against the size and SHA-256 the adapter pins before it takes its place.
-// Open checks them again, loads the model at the plugin's default bias and
-// loads another bias on its first use. It keeps four biases at most, the
-// least recently used one evicted for a new one; a reading in progress keeps
-// its instance until it ends. Its readings, every bias together, take at most
-// two slots, each spreading over every core; a preview that waits more than
-// fifteen seconds for one fails, and the message is sent without a preview.
+// Open checks them again and loads the model once, at the plugin's default
+// bias. The bias only weighs the decoding of passages once the model has read
+// the text, so that one instance serves every bias: it changes between
+// readings, never during one. Readings start in their order of arrival, at
+// most two at a time, each spreading over every core, and only together at
+// the same bias; a reading at another bias waits for those in progress, and
+// the ones behind it wait too. A preview that waits more than fifteen seconds
+// fails, and the message is sent without a preview.
 //
 // Open reads every model offline.
 package pseudonymizer
