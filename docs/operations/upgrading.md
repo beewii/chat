@@ -17,6 +17,11 @@ A server reading model profiles (`CHAT_XOLO_PROVISIONING_URL`) loads the
 pseudonymization models at startup and refuses to start without them: the
 image holds them; elsewhere, run `chat pseudonymization fetch` before
 starting the new version, or set `CHAT_PSEUDONYMIZATION_ENABLED=false`.
+`CHAT_PSEUDONYMIZATION_ENGINES` defaults to `crf,indecis`: a deployment
+outside the image that only fetched the go-anon models must also fetch the
+indecis model (about 310 MB on disk, 120 MiB of memory), or set
+`CHAT_PSEUDONYMIZATION_ENGINES=crf` and lose the preview of the steps set to
+the indecis engine.
 
 ## Rollback
 

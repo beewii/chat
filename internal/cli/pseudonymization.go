@@ -10,6 +10,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/beewii/chat/internal/adapter/driven/pseudonymizer"
 	chatdomain "github.com/beewii/chat/internal/core/chat/domain"
 )
 
@@ -24,16 +25,17 @@ func newPseudonymizationCommand(options Options) *cobra.Command {
 	root.AddCommand(&cobra.Command{
 		Use:   "fetch",
 		Short: "Download and verify the pseudonymization models",
-		Long: "Download the go-anon model, gazetteers and Brown clusters of each of CHAT_PSEUDONYMIZATION_LANGUAGES\n" +
-			"into CHAT_PSEUDONYMIZATION_MODELS_DIR. The manifest signature and every file digest are verified;\n" +
-			"files already present are kept.",
+		Long: "Download the models of CHAT_PSEUDONYMIZATION_ENGINES into CHAT_PSEUDONYMIZATION_MODELS_DIR: for crf,\n" +
+			"the go-anon model, gazetteers and Brown clusters of each of CHAT_PSEUDONYMIZATION_LANGUAGES, whose\n" +
+			"manifest signature and file digests are verified; for indecis, the pinned indecis-ner model release,\n" +
+			"whose file sizes and digests are verified. Files already present are kept.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			cfg, err := options.LoadConfig()
 			if err != nil {
 				return err
 			}
-			return options.FetchPseudonymizationModels(cmd.Context(), cfg.PseudonymizationModelsDir, cfg.PseudonymizationLanguages, options.Out)
+			return options.FetchPseudonymizationModels(cmd.Context(), cfg.PseudonymizationModelsDir, cfg.PseudonymizationLanguages, cfg.PseudonymizationEngines, options.Out)
 		},
 	})
 	var configFile string
@@ -42,7 +44,8 @@ func newPseudonymizationCommand(options Options) *cobra.Command {
 		Short: "Pseudonymize standard input and print the replacements",
 		Long: "Pseudonymize standard input (UTF-8, at most 1 MiB) with the downloaded models and a configuration of\n" +
 			"Xolo's pseudonymizer plugin (--config, a JSON file; its defaults otherwise), then print the text and one\n" +
-			"\"kind<TAB>pseudonym<TAB>original value\" line per replacement.\n" +
+			"\"kind<TAB>pseudonym<TAB>original value\" line per replacement. Only the models of the engine the\n" +
+			"configuration names are loaded.\n" +
 			"This local diagnostic tool prints the sensitive values it finds on standard output; it logs nothing.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -66,7 +69,10 @@ func newPseudonymizationCommand(options Options) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			engine, err := options.OpenPseudonymizer(cmd.Context(), cfg.PseudonymizationModelsDir, cfg.PseudonymizationLanguages)
+			// Only the engine the configuration names is opened: a crf
+			// preview does not need the indecis model, nor the reverse.
+			engines := []string{pseudonymizer.StepEngine(step.Config)}
+			engine, err := options.OpenPseudonymizer(cmd.Context(), cfg.PseudonymizationModelsDir, cfg.PseudonymizationLanguages, engines)
 			if err != nil {
 				return err
 			}

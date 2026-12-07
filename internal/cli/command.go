@@ -33,10 +33,11 @@ type Options struct {
 	Worker     func(context.Context, config.Config, *slog.Logger) error
 	// In is the standard input pseudonymization preview reads.
 	In io.Reader
-	// FetchPseudonymizationModels downloads the models of languages into a
-	// directory; OpenPseudonymizer loads them from it, offline.
-	FetchPseudonymizationModels func(ctx context.Context, dir string, languages []string, out io.Writer) error
-	OpenPseudonymizer           func(ctx context.Context, dir string, languages []string) (chatdriven.Pseudonymizer, error)
+	// FetchPseudonymizationModels downloads the models of engines, those of
+	// the CRF in languages, into a directory; OpenPseudonymizer loads them
+	// from it, offline.
+	FetchPseudonymizationModels func(ctx context.Context, dir string, languages, engines []string, out io.Writer) error
+	OpenPseudonymizer           func(ctx context.Context, dir string, languages, engines []string) (chatdriven.Pseudonymizer, error)
 }
 
 func New(options Options) *cobra.Command {
@@ -53,8 +54,8 @@ func New(options Options) *cobra.Command {
 		options.FetchPseudonymizationModels = pseudonymizer.Fetch
 	}
 	if options.OpenPseudonymizer == nil {
-		options.OpenPseudonymizer = func(ctx context.Context, dir string, languages []string) (chatdriven.Pseudonymizer, error) {
-			return pseudonymizer.Open(ctx, dir, languages)
+		options.OpenPseudonymizer = func(ctx context.Context, dir string, languages, engines []string) (chatdriven.Pseudonymizer, error) {
+			return pseudonymizer.Open(ctx, dir, languages, engines)
 		}
 	}
 	if options.LoadConfig == nil {

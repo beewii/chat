@@ -25,7 +25,7 @@ internal/core/tenancy/                        tenants, domains, organizations, m
 internal/core/chat/                           conversations, replies, service bindings, member budget, model profiles, gateway failure kinds
 internal/adapter/driven/persistence/          pgx stores, tenant transactions, embedded migrations
 internal/adapter/driven/documents/            text of attached text, Markdown, CSV, Word, OpenDocument and PDF documents
-internal/adapter/driven/pseudonymizer/        go-anon preview of Xolo's pseudonymizer, and its models
+internal/adapter/driven/pseudonymizer/        go-anon and indecis preview of Xolo's pseudonymizer, and its models
 internal/adapter/driven/github/               direct GitHub OAuth adapter
 internal/adapter/driven/oidc/                 Google and generic OIDC adapter
 internal/adapter/driven/smtp/                 informational access email

@@ -8,16 +8,35 @@ import (
 // languageAuto asks for the language of the conversation to be detected.
 const languageAuto = "auto"
 
+// The detection engines of the plugin.
+const (
+	engineCRF     = "crf"
+	engineIndecis = "indecis"
+)
+
+const (
+	// defaultBias is the plugin's decoding bias of the indecis model.
+	defaultBias = 3
+	maxBias     = 10
+)
+
 // config is the configuration of Xolo's pseudonymizer plugin, as its node
 // holds it, decoded over the plugin's defaults and refused where the plugin
 // refuses it (xolo/plugins/pseudonymizer/config.go). Every field of the
 // plugin is decoded, so a value of the wrong type is refused as the plugin
-// refuses it; those that only concern the gateway's model store, its
-// attachments, the instruction it adds or its hash key are not used.
+// refuses it; those that only concern the gateway's model stores, its
+// attachments, the instruction it adds or its hash key are not used. ModelDir
+// and ModelURL name where the gateway finds the indecis model: the chat reads
+// the release it pins, whatever they say.
 type config struct {
-	CacheDir    string `json:"cache_dir"`
-	ManifestURL string `json:"manifest_url"`
-	Offline     bool   `json:"offline"`
+	Engine string `json:"engine"`
+
+	CacheDir    string  `json:"cache_dir"`
+	ManifestURL string  `json:"manifest_url"`
+	Offline     bool    `json:"offline"`
+	ModelDir    string  `json:"model_dir"`
+	ModelURL    string  `json:"model_url"`
+	Bias        float64 `json:"bias"`
 
 	Language              string              `json:"language"`
 	FallbackLanguage      string              `json:"fallback_language"`
@@ -50,6 +69,8 @@ type config struct {
 // defaultConfig mirrors the plugin's defaultConfig.
 func defaultConfig() config {
 	return config{
+		Engine:                 engineCRF,
+		Bias:                   defaultBias,
 		Language:               languageAuto,
 		FallbackLanguage:       "fr",
 		Strategy:               "tag",
@@ -85,6 +106,15 @@ func parseConfig(data []byte) (config, error) {
 	if cfg.Strategy == "" {
 		cfg.Strategy = "tag"
 	}
+	if cfg.Engine == "" {
+		cfg.Engine = engineCRF
+	}
+	if cfg.Engine != engineCRF && cfg.Engine != engineIndecis {
+		return config{}, fmt.Errorf("pseudonymizer engine: %w", errInvalidConfig)
+	}
+	if cfg.Bias < 0 || cfg.Bias > maxBias {
+		return config{}, fmt.Errorf("pseudonymizer bias: %w", errInvalidConfig)
+	}
 	if cfg.VerificationOnLeak == "" {
 		cfg.VerificationOnLeak = "allow"
 	}
@@ -98,6 +128,20 @@ func parseConfig(data []byte) (config, error) {
 		return config{}, fmt.Errorf("pseudonymizer unsupported_attachments: %w", errInvalidConfig)
 	}
 	return cfg, nil
+}
+
+// StepEngine names the engine a step's configuration asks for, crf when it
+// names none or does not decode, so that a caller can open that engine
+// alone. An unknown engine is returned as is: Open loads nothing for it, and
+// Check refuses the configuration.
+func StepEngine(config []byte) string {
+	var step struct {
+		Engine string `json:"engine"`
+	}
+	if json.Unmarshal(config, &step) != nil || step.Engine == "" {
+		return engineCRF
+	}
+	return step.Engine
 }
 
 // key identifies the anonymizer a configuration builds for a language, as

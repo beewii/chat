@@ -81,21 +81,39 @@ time with a segmented choice below 768 px when JavaScript runs), each document
 folded with its count, the values grouped by kind, each beside the short
 name of its pseudonym, and the two actions in a footer that stays in view.
 
-The preview runs go-anon (GPL-3.0) in the chat with the configuration of each
-pseudonymizer step of the model's profile, decoded and refused as Xolo's
-plugin does, the same recognizer options in the same order, and the same
-language choice: the configured language, or the one detected on the member's
-messages, oldest first, up to 4,000 bytes. The steps apply in order, as the
-gateway's nodes do. It shows pseudonyms whatever the step's strategy, which
-only changes their form at the gateway. Its models are those of
-`CHAT_PSEUDONYMIZATION_LANGUAGES` (default `fr`; the French ones take about
-72 MB on disk and 160 MiB of memory), loaded at startup from `CHAT_PSEUDONYMIZATION_MODELS_DIR`
-(`make models` fills `.models`, one directory per language; the image holds
-them under `/usr/share/chat/models`, for its `PSEUDONYMIZATION_LANGUAGES`
-build argument, with go-anon's license under `/usr/share/doc/chat`). A message Xolo would read
-in a language the chat did not load is sent without a preview. The models come
-from the latest go-anon-resources release, which may differ from the gateway's
-models, so the preview may differ from the gateway, as its notice says.
+The preview runs, in the chat, the detection engine each pseudonymizer step
+of the model's profile names, with its configuration, decoded and refused as
+Xolo's plugin does (an unknown engine or a bias out of 0 to 10 makes Xolo pass
+the message through as typed). The steps apply in order, as the gateway's
+nodes do. It shows pseudonyms whatever the step's strategy, which only
+changes their form at the gateway.
+
+- `crf`, the default engine, runs go-anon (GPL-3.0) with the same recognizer
+  options in the same order and the same language choice: the configured
+  language, or the one detected on the member's messages, oldest first, up to
+  4,000 bytes. Its models are those of `CHAT_PSEUDONYMIZATION_LANGUAGES`
+  (default `fr`; the French ones take about 72 MB on disk and 160 MiB of
+  memory). A message Xolo would read in a language the chat did not load is
+  sent without a preview. The models come from the latest go-anon-resources
+  release, which may differ from the gateway's models, so the preview may
+  differ from the gateway, as its notice says.
+- `indecis` runs the masking model of indecis-ner (MIT) at the step's
+  decoding bias, whatever the language: it also finds identifiers and
+  numbers, personal traits (age, origin, profession), dates and times, and
+  quantities and amounts, each counted under its own kind. The chat reads the
+  release Xolo downloads by default, about 310 MB on disk and 120 MiB of
+  memory, one instance for every bias; a gateway set to
+  another model (`model_dir`) may detect otherwise. Its readings are heavy on
+  the processor: two at most run at a time, only at the same bias, and a
+  preview that waits more than fifteen seconds for one is sent without a
+  preview.
+
+`CHAT_PSEUDONYMIZATION_ENGINES` (default `crf,indecis`) names the engines the
+chat loads at startup from `CHAT_PSEUDONYMIZATION_MODELS_DIR` (`make models`
+fills `.models`; the image holds both engines under `/usr/share/chat/models`,
+the CRF models for its `PSEUDONYMIZATION_LANGUAGES` build argument, with the
+licenses under `/usr/share/doc/chat`). A message whose step names an engine
+the chat did not load is sent without a preview.
 `CHAT_PSEUDONYMIZATION_ENABLED=false` turns the preview off; without
 `CHAT_XOLO_PROVISIONING_URL` there is no preview, since the profiles carry the
 configuration.

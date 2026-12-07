@@ -41,11 +41,13 @@
 // ambient proxies and keeps at most four requests in flight; delegated mode
 // reads the gateway tenant of the chat tenant's ID, api_token mode the
 // configured tenant slug. With the model profiles and
-// CHAT_PSEUDONYMIZATION_ENABLED, serve loads the go-anon models of
-// CHAT_PSEUDONYMIZATION_LANGUAGES once, failing at startup when they are
-// missing, and hands the chat the pseudonymizer. pseudonymization fetch
-// downloads those models and pseudonymization preview pseudonymizes standard
-// input with a node configuration, both through Options.
+// CHAT_PSEUDONYMIZATION_ENABLED, serve loads the models of
+// CHAT_PSEUDONYMIZATION_ENGINES once (the go-anon models of
+// CHAT_PSEUDONYMIZATION_LANGUAGES, the indecis model), failing at startup
+// when they are missing, and hands the chat the pseudonymizer.
+// pseudonymization fetch downloads those models and pseudonymization preview
+// pseudonymizes standard input with a node configuration, both through
+// Options.
 // A third concrete worker loop purges acknowledged, expired resources in both
 // modes through the dedicated maintenance connection, never owner credentials.
 // One scope per transaction bounds failure; cancellation stops all loops.

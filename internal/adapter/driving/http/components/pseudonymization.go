@@ -22,6 +22,10 @@ var kindNames = []struct {
 	{chatdomain.ReplacementIBAN, "pseudonymization.kind.iban", "pseudonymization.kinds.iban", "pseudonymization.kind_count.iban"},
 	{chatdomain.ReplacementCompanyID, "pseudonymization.kind.company_id", "pseudonymization.kinds.company_id", "pseudonymization.kind_count.company_id"},
 	{chatdomain.ReplacementIPAddress, "pseudonymization.kind.ip_address", "pseudonymization.kinds.ip_address", "pseudonymization.kind_count.ip_address"},
+	{chatdomain.ReplacementCode, "pseudonymization.kind.code", "pseudonymization.kinds.code", "pseudonymization.kind_count.code"},
+	{chatdomain.ReplacementDemographic, "pseudonymization.kind.demographic", "pseudonymization.kinds.demographic", "pseudonymization.kind_count.demographic"},
+	{chatdomain.ReplacementDatetime, "pseudonymization.kind.datetime", "pseudonymization.kinds.datetime", "pseudonymization.kind_count.datetime"},
+	{chatdomain.ReplacementQuantity, "pseudonymization.kind.quantity", "pseudonymization.kinds.quantity", "pseudonymization.kind_count.quantity"},
 	{chatdomain.ReplacementSecret, "pseudonymization.kind.secret", "pseudonymization.kinds.secret", "pseudonymization.kind_count.secret"},
 }
 

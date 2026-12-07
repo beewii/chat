@@ -35,6 +35,9 @@ var (
 	// ErrLanguage means the gateway reads a message in a language whose
 	// models the chat did not load.
 	ErrLanguage = errors.New("no pseudonymization model for the language")
+	// ErrEngine means the gateway detects with an engine whose model the
+	// chat did not load.
+	ErrEngine = errors.New("no pseudonymization model for the engine")
 )
 
 // kinds maps the entity types go-anon detects to the domain's kinds.
@@ -53,12 +56,28 @@ var kinds = map[ner.EntityType]domain.ReplacementKind{
 	ner.TypeAPIKey: domain.ReplacementSecret,
 	ner.TypeJWT:    domain.ReplacementSecret,
 	ner.TypeSecret: domain.ReplacementSecret,
+	typePerson:     domain.ReplacementPerson,
+	typeCode:       domain.ReplacementCode,
+	typeDem:        domain.ReplacementDemographic,
+	typeDatetime:   domain.ReplacementDatetime,
+	typeQuantity:   domain.ReplacementQuantity,
 }
+
+// The types of the indecis model's "entities" question that go-anon does not
+// name; LOC, ORG and MISC are go-anon's.
+const (
+	typePerson   ner.EntityType = "PERSON"
+	typeCode     ner.EntityType = "CODE"
+	typeDem      ner.EntityType = "DEM"
+	typeDatetime ner.EntityType = "DATETIME"
+	typeQuantity ner.EntityType = "QUANTITY"
+)
 
 // allEntityTypes is every type the plugin may replace, from which skip_types
 // removes some (xolo/plugins/pseudonymizer/config.go).
 var allEntityTypes = []ner.EntityType{
 	ner.TypePER, ner.TypeLOC, ner.TypeORG, ner.TypeMISC,
+	typePerson, typeCode, typeDem, typeDatetime, typeQuantity,
 	ner.TypeEMAIL, ner.TypeIPV4, ner.TypeIPV6, ner.TypeIBAN,
 	ner.TypeSIRET, ner.TypeSIREN, ner.TypePHONE,
 	ner.TypeAPIKey, ner.TypeJWT, ner.TypeSecret,
@@ -90,9 +109,13 @@ type resources struct {
 // call restores its own sessions, and anonymizers keep no state between
 // calls.
 type Engine struct {
+	// resources, detector and candidates serve the CRF engine; resources is
+	// empty when it is not loaded.
 	resources  map[string]*resources
 	detector   goanon.LanguageDetector
 	candidates []string
+	// indecis serves the indecis engine; nil when it is not loaded.
+	indecis *indecisModel
 
 	mu          sync.Mutex
 	anonymizers map[string]*anonymizer.Anonymizer
@@ -112,11 +135,27 @@ func openStore(dir, language string, offline bool) (*modelstore.Store, error) {
 	return modelstore.New(modelstore.WithCacheDir(languageDir(dir, language)), modelstore.WithOfflineMode(offline))
 }
 
-// Open loads the models, gazetteers and Brown clusters of languages from dir,
-// one directory per language, without network access, checking each file
-// against the cached manifest.
-func Open(ctx context.Context, dir string, languages []string) (*Engine, error) {
-	engine := &Engine{resources: make(map[string]*resources, len(languages)), anonymizers: map[string]*anonymizer.Anonymizer{}}
+// Open loads the models of engines from dir without network access: for the
+// CRF engine, the models, gazetteers and Brown clusters of languages, one
+// directory per language, each file checked against the cached manifest; for
+// the indecis engine, its model, each file checked against the digest the
+// chat pins, loaded at the plugin's default bias.
+func Open(ctx context.Context, dir string, languages, engines []string) (*Engine, error) {
+	engine := &Engine{resources: map[string]*resources{}, anonymizers: map[string]*anonymizer.Anonymizer{}}
+	if slices.Contains(engines, engineIndecis) {
+		path := indecisDir(dir)
+		if err := checkIndecis(path, indecisFiles); err != nil {
+			return nil, fmt.Errorf("load the indecis pseudonymization model from %s (run chat pseudonymization fetch with indecis in CHAT_PSEUDONYMIZATION_ENGINES): %w", path, err)
+		}
+		model, err := loadIndecis(path)
+		if err != nil {
+			return nil, err
+		}
+		engine.indecis = newIndecisModel(model)
+	}
+	if !slices.Contains(engines, engineCRF) {
+		return engine, nil
+	}
 	var published []string
 	for _, language := range languages {
 		store, err := openStore(dir, language, true)
@@ -225,13 +264,18 @@ func (e *Engine) Pseudonymize(ctx context.Context, steps []domain.PluginStep, sa
 		if err != nil {
 			continue
 		}
-		language, err := e.language(cfg, sample)
-		if err != nil {
-			return domain.Pseudonymized{}, err
+		var language string
+		switch {
+		case cfg.Engine == engineIndecis && e.indecis == nil, cfg.Engine == engineCRF && len(e.resources) == 0:
+			return domain.Pseudonymized{}, fmt.Errorf("step %d: %w %s", i+1, ErrEngine, cfg.Engine)
+		case cfg.Engine == engineCRF:
+			if language, err = e.language(cfg, sample); err != nil {
+				return domain.Pseudonymized{}, fmt.Errorf("step %d: %w", i+1, err)
+			}
 		}
 		anon, err := e.anonymizer(cfg, language)
 		if err != nil {
-			return domain.Pseudonymized{}, err
+			return domain.Pseudonymized{}, fmt.Errorf("step %d (%s): %w", i+1, engineLabel(cfg), err)
 		}
 		s, err := restore(states[i])
 		if err != nil {
@@ -239,15 +283,15 @@ func (e *Engine) Pseudonymize(ctx context.Context, steps []domain.PluginStep, sa
 		}
 		masked, earlier := mask(text)
 		options := []anonymizer.AnonymizeOption{anonymizer.WithSession(s)}
-		switch {
-		case cfg.VerificationStrict:
+		switch verificationMode(cfg) {
+		case verifyBlock:
 			options = append(options, anonymizer.WithStrictVerification())
-		case cfg.Verification:
+		case verifyObserve:
 			options = append(options, anonymizer.WithVerification())
 		}
-		result, err := anon.Anonymize(masked, options...)
+		result, err := anon.Anonymize(ctx, masked, options...)
 		if err != nil {
-			return domain.Pseudonymized{}, fmt.Errorf("pseudonymize with step %d: %w", i+1, err)
+			return domain.Pseudonymized{}, fmt.Errorf("pseudonymize with step %d (%s): %w", i+1, engineLabel(cfg), err)
 		}
 		text = unmask(result.Text, earlier)
 		for placeholder, original := range s.Mapping {
@@ -260,6 +304,29 @@ func (e *Engine) Pseudonymize(ctx context.Context, steps []domain.PluginStep, sa
 		return domain.Pseudonymized{}, fmt.Errorf("encode pseudonymization session: %w", err)
 	}
 	return domain.Pseudonymized{Text: text, Replacements: replacements(text, mappings), Session: state}, nil
+}
+
+// verificationLevel is what a step does with a value left after
+// pseudonymization.
+type verificationLevel int
+
+const (
+	verifyNone verificationLevel = iota
+	verifyObserve
+	verifyBlock
+)
+
+// verificationMode reads the verification of cfg as the plugin's does: strict
+// verification fails on a leak, so it only applies when the leak refuses the
+// request, and observes otherwise.
+func verificationMode(cfg config) verificationLevel {
+	switch {
+	case cfg.VerificationStrict && cfg.VerificationOnLeak == "block":
+		return verifyBlock
+	case cfg.VerificationStrict || cfg.Verification:
+		return verifyObserve
+	}
+	return verifyNone
 }
 
 // language resolves the language a step reads a message in, as the plugin's
@@ -283,16 +350,49 @@ func (e *Engine) language(cfg config, sample string) (string, error) {
 	return language, nil
 }
 
+// engineLabel names the engine of cfg, with its bias for indecis, in errors.
+func engineLabel(cfg config) string {
+	if cfg.Engine == engineIndecis {
+		return fmt.Sprintf("indecis engine, bias %g", cfg.Bias)
+	}
+	return cfg.Engine + " engine"
+}
+
 // anonymizer builds, or reuses, the anonymizer of a configuration in a
-// language, with the recognizer options of the plugin's buildAnonymizer in
-// the same order.
+// language, with the recognizer of its engine.
 func (e *Engine) anonymizer(cfg config, language string) (*anonymizer.Anonymizer, error) {
 	key := cfg.key(language)
 	e.mu.Lock()
-	defer e.mu.Unlock()
-	if anon, ok := e.anonymizers[key]; ok {
+	anon, ok := e.anonymizers[key]
+	e.mu.Unlock()
+	if ok {
 		return anon, nil
 	}
+	var recognizer anonymizer.Recognizer
+	if cfg.Engine == engineIndecis {
+		recognizer = e.indecis.recognizer(cfg)
+	} else {
+		var err error
+		if recognizer, err = e.crfRecognizer(cfg, language); err != nil {
+			return nil, err
+		}
+	}
+	anon = goanon.NewAnonymizer(recognizer, anonymizerConfig(cfg))
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if known, ok := e.anonymizers[key]; ok {
+		return known, nil
+	}
+	if len(e.anonymizers) >= maxAnonymizers {
+		clear(e.anonymizers)
+	}
+	e.anonymizers[key] = anon
+	return anon, nil
+}
+
+// crfRecognizer builds go-anon's recognizer on the model of language, with
+// the options of the plugin's crfRecognizer in the same order.
+func (e *Engine) crfRecognizer(cfg config, language string) (anonymizer.Recognizer, error) {
 	loaded := e.resources[language]
 	options := []ner.RecognizerOption{goanon.WithLanguage(language)}
 	if cfg.BuiltinRegexPatterns {
@@ -307,7 +407,11 @@ func (e *Engine) anonymizer(cfg config, language string) (*anonymizer.Anonymizer
 	if loaded.clusters != nil {
 		options = append(options, goanon.WithBrownClusters(loaded.clusters))
 	}
-	if filters := postFilters(cfg); len(filters) > 0 {
+	var filters []ner.EntityFilter
+	if cfg.MinConfidence > 0 {
+		filters = append(filters, goanon.MinConfidenceFilter(cfg.MinConfidence))
+	}
+	if filters = append(filters, postFilters(cfg)...); len(filters) > 0 {
 		options = append(options, goanon.WithPostFilters(filters...))
 	}
 	if cfg.FirstNameReclassify && loaded.firstNames != nil {
@@ -326,28 +430,53 @@ func (e *Engine) anonymizer(cfg config, language string) (*anonymizer.Anonymizer
 	if err != nil {
 		return nil, fmt.Errorf("build the %s recognizer: %w", language, err)
 	}
+	return recognizer, nil
+}
+
+// anonymizerConfig mirrors the plugin's, except for the strategy: every step
+// writes tags, whose form only the gateway changes. Once a type is skipped,
+// the types are never nil, which go-anon reads as every type.
+func anonymizerConfig(cfg config) anonymizer.Config {
 	settings := anonymizer.Config{Strategy: anonymizer.TagReplace, ConsistentMap: true}
 	if len(cfg.SkipTypes) > 0 {
+		settings.EntityTypes = []ner.EntityType{}
 		for _, entityType := range allEntityTypes {
-			if !slices.Contains(cfg.SkipTypes, string(entityType)) {
+			if !typeSkipped(cfg.SkipTypes, entityType) {
 				settings.EntityTypes = append(settings.EntityTypes, entityType)
 			}
 		}
 	}
-	if len(e.anonymizers) >= maxAnonymizers {
-		clear(e.anonymizers)
-	}
-	anon := goanon.NewAnonymizer(recognizer, settings)
-	e.anonymizers[key] = anon
-	return anon, nil
+	return settings
 }
 
-// postFilters mirrors the plugin's: confidence, span size, then block lists.
+// typeSkipped reports whether t, or the type naming the same thing for the
+// other engine, is among skip.
+func typeSkipped(skip []string, t ner.EntityType) bool {
+	for _, alias := range typeAliases(string(t)) {
+		if slices.Contains(skip, alias) {
+			return true
+		}
+	}
+	return false
+}
+
+// typeAliases returns t and the type naming the same thing for the other
+// engine: a person is PER for the CRF, PERSON for the indecis model.
+func typeAliases(t string) []string {
+	switch ner.EntityType(t) {
+	case ner.TypePER:
+		return []string{t, string(typePerson)}
+	case typePerson:
+		return []string{t, string(ner.TypePER)}
+	}
+	return []string{t}
+}
+
+// postFilters mirrors the plugin's: span size, then block lists, each list
+// applied to the type and its alias. The confidence threshold is the
+// engine's own.
 func postFilters(cfg config) []ner.EntityFilter {
 	var filters []ner.EntityFilter
-	if cfg.MinConfidence > 0 {
-		filters = append(filters, goanon.MinConfidenceFilter(cfg.MinConfidence))
-	}
 	if cfg.MinRunes > 0 {
 		filters = append(filters, ner.MinRunesFilter(cfg.MinRunes))
 	}
@@ -356,7 +485,9 @@ func postFilters(cfg config) []ner.EntityFilter {
 	}
 	for entityType, words := range cfg.Blocklist {
 		if len(words) > 0 {
-			filters = append(filters, goanon.BlocklistFilter(ner.EntityType(entityType), words...))
+			for _, alias := range typeAliases(entityType) {
+				filters = append(filters, goanon.BlocklistFilter(ner.EntityType(alias), words...))
+			}
 		}
 	}
 	return filters

@@ -169,6 +169,7 @@ func TestMessagesTheGatewayDoesNotPseudonymizeAreSentAtOnce(t *testing.T) {
 		"no pseudonymizer step": {"acme/small", previewProfiles{}, &fakePseudonymizer{}, "Je suis Jean", ""},
 		"unreadable profile":    {"acme/large", previewProfiles{err: fmt.Errorf("%w: status 503", domain.ErrProfileUnavailable)}, &fakePseudonymizer{}, "Je suis Jean", "chat model profile unavailable; sending without preview"},
 		"engine error":          {"acme/large", previewProfiles{}, &fakePseudonymizer{err: errors.New("no model for language es")}, "Je suis Jean", "chat message pseudonymization preview failed; sending without preview"},
+		"engine not loaded":     {"acme/large", previewProfiles{}, &fakePseudonymizer{err: errors.New("no pseudonymization model for the engine indecis")}, "Je suis Jean", "chat message pseudonymization preview failed; sending without preview"},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {

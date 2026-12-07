@@ -10,8 +10,9 @@ as `nonroot` on a read-only distroless base, exposes `8080` (public HTTP) and
 `8443` (provisioning listener), and starts `serve` by default. Run `worker` as a
 second process from the same image, and `migrate up` with the owner URL before
 starting a new version. The image holds the bundled plugins under `/plugins`,
-the pseudonymization models of its `PSEUDONYMIZATION_LANGUAGES` build argument
-(default `fr`) under `/usr/share/chat/models`, and go-anon's license under
+the pseudonymization models under `/usr/share/chat/models`, the go-anon models
+of its `PSEUDONYMIZATION_LANGUAGES` build argument (default `fr`) and the
+indecis model, and the licenses of go-anon, indecis and indecis-ner under
 `/usr/share/doc/chat`. Set `CHAT_SOURCE_URL` to the source of the deployed
 build; see [Upgrading](upgrading.md#source-url).
 
@@ -78,7 +79,9 @@ credentials by another means.
 - A server reading model profiles loads the pseudonymization models at startup
   and refuses to start without them. The image holds them; elsewhere, run
   `chat pseudonymization fetch`, or set `CHAT_PSEUDONYMIZATION_ENABLED=false`.
-  The French models take about 72 MB on disk and 160 MiB of memory.
+  The French models take about 72 MB on disk and 160 MiB of memory; the
+  indecis model about 310 MB on disk and 120 MiB of memory, and its readings
+  use every core. `CHAT_PSEUDONYMIZATION_ENGINES=crf` leaves it out.
 - Office documents are read through a temporary file: give the server a
   writable `TMPDIR` (`/tmp` by default), such as a `tmpfs`, with a read-only
   root file system.
