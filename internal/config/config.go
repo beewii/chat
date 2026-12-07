@@ -164,12 +164,15 @@ type Config struct {
 	MaxAttachmentBytes   int64 `env:"MAX_ATTACHMENT_BYTES" envDefault:"10485760"`
 	MaxDocumentTextBytes int   `env:"MAX_DOCUMENT_TEXT_BYTES" envDefault:"131072"`
 	// PseudonymizationEnabled previews what the gateway's pseudonymizer
-	// replaces in a message before it is sent, with the go-anon models of
-	// PseudonymizationLanguages kept in PseudonymizationModelsDir. It needs
-	// the model profiles, which carry the pseudonymizer's configuration.
+	// replaces in a message before it is sent, with the models of
+	// PseudonymizationEngines kept in PseudonymizationModelsDir: the go-anon
+	// CRF models of PseudonymizationLanguages, and the indecis model. It
+	// needs the model profiles, which carry the pseudonymizer's
+	// configuration.
 	PseudonymizationEnabled   bool     `env:"PSEUDONYMIZATION_ENABLED" envDefault:"true"`
 	PseudonymizationModelsDir string   `env:"PSEUDONYMIZATION_MODELS_DIR" envDefault:".models"`
 	PseudonymizationLanguages []string `env:"PSEUDONYMIZATION_LANGUAGES" envDefault:"fr"`
+	PseudonymizationEngines   []string `env:"PSEUDONYMIZATION_ENGINES" envDefault:"crf,indecis"`
 }
 
 const (
@@ -656,8 +659,12 @@ var xoloTenantPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
 // pseudonymizationLanguages are the languages go-anon publishes models for.
 var pseudonymizationLanguages = []string{"fr", "en", "es"}
 
-// validatePseudonymization checks the models directory, a path, and the
-// languages, one to three distinct ones among those go-anon publishes.
+// pseudonymizationEngines are the detection engines of Xolo's pseudonymizer.
+var pseudonymizationEngines = []string{"crf", "indecis"}
+
+// validatePseudonymization checks the models directory, a path, the
+// languages, one to three distinct ones among those go-anon publishes, and
+// the engines, one or two distinct ones among the pseudonymizer's.
 func (c Config) validatePseudonymization() []error {
 	var errs []error
 	dir := c.PseudonymizationModelsDir
@@ -674,6 +681,17 @@ func (c Config) validatePseudonymization() []error {
 	}
 	if len(c.PseudonymizationLanguages) == 0 {
 		errs = append(errs, errors.New("pseudonymization languages must name at least one of fr, en and es"))
+	}
+	seen = map[string]bool{}
+	for _, engine := range c.PseudonymizationEngines {
+		if !slices.Contains(pseudonymizationEngines, engine) || seen[engine] {
+			errs = append(errs, errors.New("pseudonymization engines must be distinct among crf and indecis"))
+			break
+		}
+		seen[engine] = true
+	}
+	if len(c.PseudonymizationEngines) == 0 {
+		errs = append(errs, errors.New("pseudonymization engines must name at least one of crf and indecis"))
 	}
 	return errs
 }

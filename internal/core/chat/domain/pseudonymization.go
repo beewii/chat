@@ -23,6 +23,14 @@ const (
 	// ReplacementCompanyID covers French SIREN and SIRET numbers.
 	ReplacementCompanyID ReplacementKind = "company_id"
 	ReplacementIPAddress ReplacementKind = "ip_address"
+	// ReplacementCode covers file, case or account numbers; ReplacementDemographic
+	// traits such as an age, an origin or a profession; ReplacementDatetime
+	// dates and times; ReplacementQuantity quantities and amounts. Only the
+	// gateway's indecis engine finds them.
+	ReplacementCode        ReplacementKind = "code"
+	ReplacementDemographic ReplacementKind = "demographic"
+	ReplacementDatetime    ReplacementKind = "datetime"
+	ReplacementQuantity    ReplacementKind = "quantity"
 	// ReplacementSecret covers API keys, tokens and passwords. Their value is
 	// never kept.
 	ReplacementSecret ReplacementKind = "secret"

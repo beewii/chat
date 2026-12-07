@@ -775,7 +775,7 @@ func TestPseudonymizationSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !cfg.PseudonymizationEnabled || cfg.PseudonymizationModelsDir != ".models" || !slices.Equal(cfg.PseudonymizationLanguages, []string{"fr"}) || cfg.PseudonymizationPreview() {
+	if !cfg.PseudonymizationEnabled || cfg.PseudonymizationModelsDir != ".models" || !slices.Equal(cfg.PseudonymizationLanguages, []string{"fr"}) || !slices.Equal(cfg.PseudonymizationEngines, []string{"crf", "indecis"}) || cfg.PseudonymizationPreview() {
 		t.Fatalf("pseudonymization defaults = %+v, want enabled, without a preview while model profiles are off", cfg)
 	}
 	t.Setenv(Prefix+"XOLO_API_TOKEN", "token")
@@ -786,7 +786,8 @@ func TestPseudonymizationSettings(t *testing.T) {
 	t.Setenv(Prefix+"XOLO_PROVISIONING_CA_FILE", "/secrets/xolo-ca.crt")
 	t.Setenv(Prefix+"PSEUDONYMIZATION_LANGUAGES", "fr,en,es")
 	t.Setenv(Prefix+"PSEUDONYMIZATION_MODELS_DIR", "/usr/share/chat/models")
-	if cfg, err := Load(); err != nil || !cfg.PseudonymizationPreview() || len(cfg.PseudonymizationLanguages) != 3 {
+	t.Setenv(Prefix+"PSEUDONYMIZATION_ENGINES", "indecis")
+	if cfg, err := Load(); err != nil || !cfg.PseudonymizationPreview() || len(cfg.PseudonymizationLanguages) != 3 || !slices.Equal(cfg.PseudonymizationEngines, []string{"indecis"}) {
 		t.Fatalf("pseudonymization settings = %+v, %v", cfg, err)
 	}
 	t.Setenv(Prefix+"PSEUDONYMIZATION_ENABLED", "false")
@@ -800,6 +801,9 @@ func TestPseudonymizationSettings(t *testing.T) {
 		"unknown language":      {"PSEUDONYMIZATION_LANGUAGES": "fr,de"},
 		"repeated language":     {"PSEUDONYMIZATION_LANGUAGES": "fr,fr"},
 		"empty language":        {"PSEUDONYMIZATION_LANGUAGES": "fr,"},
+		"unknown engine":        {"PSEUDONYMIZATION_ENGINES": "crf,spacy"},
+		"repeated engine":       {"PSEUDONYMIZATION_ENGINES": "indecis,indecis"},
+		"empty engine":          {"PSEUDONYMIZATION_ENGINES": "crf,"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			for key, value := range values {

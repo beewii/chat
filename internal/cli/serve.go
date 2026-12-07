@@ -135,7 +135,7 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger, build Bu
 			chatOptions.Profiles = xoloprovisioning.New(cfg.XoloProvisioningURL, client, cfg.XoloProfileTTL, tenantSlug)
 		}
 		if cfg.PseudonymizationPreview() {
-			engine, err := pseudonymizer.Open(ctx, cfg.PseudonymizationModelsDir, cfg.PseudonymizationLanguages)
+			engine, err := pseudonymizer.Open(ctx, cfg.PseudonymizationModelsDir, cfg.PseudonymizationLanguages, cfg.PseudonymizationEngines)
 			if err != nil {
 				return err
 			}

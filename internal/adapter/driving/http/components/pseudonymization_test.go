@@ -23,6 +23,16 @@ func TestReviewSummaryNamesTheModelAndTheKinds(t *testing.T) {
 	if got, want := fmt.Sprint(kindCounts(context.Background(), replacements)), "[2 personnes 1 lieu 1 autre entité 1 adresse e-mail 1 IBAN]"; got != want {
 		t.Errorf("kindCounts = %s, want %s", got, want)
 	}
+	indecis := []chatdomain.Replacement{
+		{Kind: chatdomain.ReplacementQuantity}, {Kind: chatdomain.ReplacementDemographic}, {Kind: chatdomain.ReplacementDemographic},
+		{Kind: chatdomain.ReplacementCode}, {Kind: chatdomain.ReplacementDatetime},
+	}
+	if got, want := fmt.Sprint(kindCounts(context.Background(), indecis)), "[1 identifiant ou numéro 2 caractéristiques personnelles 1 date ou heure 1 quantité ou montant]"; got != want {
+		t.Errorf("kindCounts of the indecis kinds = %s, want %s", got, want)
+	}
+	if got := ReplacementKindLabel(context.Background(), chatdomain.ReplacementDemographic); got != "Caractéristique personnelle" {
+		t.Errorf("ReplacementKindLabel(demographic) = %q", got)
+	}
 }
 
 func TestPseudonymPartsDimTheSessionSuffix(t *testing.T) {

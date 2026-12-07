@@ -64,10 +64,12 @@
 // gateway tenant read in api_token mode, 1 to 63 lowercase letters, digits or
 // hyphens. XoloProfileTTL, five seconds to one hour, default one minute, is
 // how long an organization's configuration is used before it is read again.
-// PseudonymizationEnabled, default true, previews messages with the go-anon
-// models of PseudonymizationLanguages, one to three distinct among fr, en and
-// es (default fr), kept in PseudonymizationModelsDir, a path (default
-// .models); PseudonymizationPreview requires the model profiles too.
+// PseudonymizationEnabled, default true, previews messages with the models of
+// PseudonymizationEngines, one or two distinct among crf and indecis (default
+// both): the go-anon CRF models of PseudonymizationLanguages, one to three
+// distinct among fr, en and es (default fr), and the indecis model, kept in
+// PseudonymizationModelsDir, a path (default .models);
+// PseudonymizationPreview requires the model profiles too.
 // DeletionRetention defaults to 30 days (one second through ten years); it is
 // persisted when deletion is scheduled. PurgePollInterval defaults to one minute
 // (one second through one hour). Expiry alone never authorizes a purge.

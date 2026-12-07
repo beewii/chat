@@ -29,9 +29,11 @@ go run ./cmd/chat version
 
 ## Pseudonymization commands
 
-`pseudonymization fetch` downloads the go-anon models of
-`CHAT_PSEUDONYMIZATION_LANGUAGES` into `CHAT_PSEUDONYMIZATION_MODELS_DIR`
-(`make models`, which `make setup` runs); `pseudonymization preview` reads a
+`pseudonymization fetch` downloads the models of
+`CHAT_PSEUDONYMIZATION_ENGINES` into `CHAT_PSEUDONYMIZATION_MODELS_DIR`: the
+go-anon models of `CHAT_PSEUDONYMIZATION_LANGUAGES` for `crf`, and the indecis
+model for `indecis` (`make models`, which `make setup` runs);
+`pseudonymization preview` reads a
 text on standard input and prints its pseudonymized version and the values it
 replaces, with the configuration of a pseudonymizer node of Xolo (`--config`,
 a JSON file) or its defaults. It is a local diagnostic: it prints the values it

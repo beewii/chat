@@ -16,14 +16,27 @@ import (
 // manifestFile is where modelstore keeps the verified manifest in its cache.
 const manifestFile = ".manifest.json"
 
-// Fetch downloads the model, gazetteers and Brown clusters of each language
-// into its own directory under dir. modelstore checks the manifest's
-// minisign signature against the key embedded in go-anon and every file
-// against the manifest's SHA-256; files already cached with the right digest
-// are not downloaded again. Fetch then loads the models once and writes the
-// manifest version and each file's size and digest to out.
-func Fetch(ctx context.Context, dir string, languages []string, out io.Writer) error {
+// Fetch downloads the models of engines into dir. For the CRF engine, the
+// model, gazetteers and Brown clusters of each language go into its own
+// directory; modelstore checks the manifest's minisign signature against the
+// key embedded in go-anon and every file against the manifest's SHA-256. For
+// the indecis engine, the files of the release the chat pins are checked
+// against the size and SHA-256 it pins. Files already present with the right
+// digest are not downloaded again. Fetch then loads the models once and
+// writes the manifest version, the indecis release and each file's size and
+// digest to out.
+func Fetch(ctx context.Context, dir string, languages, engines []string, out io.Writer) error {
 	var paths []string
+	if !slices.Contains(engines, engineCRF) {
+		languages = nil
+	}
+	if slices.Contains(engines, engineIndecis) {
+		indecisPaths, err := fetchIndecis(ctx, indecisDir(dir), indecisModelURL, indecisFiles)
+		if err != nil {
+			return err
+		}
+		paths = append(paths, indecisPaths...)
+	}
 	for _, language := range languages {
 		store, err := openStore(dir, language, false)
 		if err != nil {
@@ -52,8 +65,13 @@ func Fetch(ctx context.Context, dir string, languages []string, out io.Writer) e
 			paths = append(paths, clustersPath)
 		}
 	}
-	if _, err := Open(ctx, dir, languages); err != nil {
+	if _, err := Open(ctx, dir, languages, engines); err != nil {
 		return err
+	}
+	if slices.Contains(engines, engineIndecis) {
+		if _, err := fmt.Fprintf(out, "indecis model %s %s in %s\n", indecisModelName, indecisModelRelease, indecisDir(dir)); err != nil {
+			return err
+		}
 	}
 
 	for _, language := range languages {

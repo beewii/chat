@@ -66,8 +66,12 @@ github.com/bmatcuk/doublestar v1.3.4 h1:gPypJ5xD31uhX6Tf54sDPUOBXTqKH4c9aPY66CyQ
 github.com/bmatcuk/doublestar v1.3.4/go.mod h1:wiQtGV+rzVYxB7WIlirSN++5HPtPlXEo9MEoZQC/PmE=
 github.com/bmatcuk/doublestar/v4 v4.10.0 h1:zU9WiOla1YA122oLM6i4EXvGW62DvKZVxIe6TYWexEs=
 github.com/bmatcuk/doublestar/v4 v4.10.0/go.mod h1:xBQ8jztBU6kakFMg+8WGxn0c6z1fTSPVIjEY1Wr7jzc=
-github.com/bornholm/go-anon v0.3.0 h1:VjPZFF2T+eRiy5z7RYtDoRIJ/g88nh52BymEtrr5InE=
-github.com/bornholm/go-anon v0.3.0/go.mod h1:q9EiQH9IdPYxfcj3+Htua+WgR0Us4GIJ5uV5j3LZRRA=
+github.com/bornholm/go-anon v0.5.0 h1:s8FHOzmv5hOypCU6XGJKccV4k2rdpOrq5TX/ol9NayA=
+github.com/bornholm/go-anon v0.5.0/go.mod h1:2qUA7qls8CcO/j0pBJEw8rsdtgE1w1GAhHcNGAMP/+Q=
+github.com/bornholm/indecis v0.11.0 h1:L6HJf3xjztVVerskLNv22YRqNA7CUNx/d2ItjcXhTAo=
+github.com/bornholm/indecis v0.11.0/go.mod h1:nNkoX8XEWjrabPBAQQBdwkaZBPcaFSjYQWMD4FMTf/I=
+github.com/bornholm/indecis-ner v0.4.0 h1:LtoSJxMRGnvWAx5syKk1uox8OYBjB/McBNqODfjxcVo=
+github.com/bornholm/indecis-ner v0.4.0/go.mod h1:NIDm0+nlLWKP0TrAQpMTu7VsNeTIrPQHE1P9lQlfZw4=
 github.com/brianvoe/gofakeit/v6 v6.28.0 h1:Xib46XXuQfmlLS2EXRuJpqcw8St6qSZz75OUo0tgAW4=
 github.com/brianvoe/gofakeit/v6 v6.28.0/go.mod h1:Xj58BMSnFqcn/fAQeSK+/PLtC5kSb7FJIq4JyGa8vEs=
 github.com/bufbuild/buf v1.74.0 h1:zk0IvEFZpUBWKUh9Hyt6vKtIu7uoSjgU8le9sysJYhI=

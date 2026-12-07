@@ -42,18 +42,18 @@ func pseudonymizationCommand(t *testing.T, input string, engine *cliPseudonymize
 		Err: io.Discard,
 		In:  strings.NewReader(input),
 		LoadConfig: func() (config.Config, error) {
-			return config.Config{PseudonymizationModelsDir: "/models", PseudonymizationLanguages: []string{"fr", "en"}}, nil
+			return config.Config{PseudonymizationModelsDir: "/models", PseudonymizationLanguages: []string{"fr", "en"}, PseudonymizationEngines: []string{"crf", "indecis"}}, nil
 		},
-		FetchPseudonymizationModels: func(_ context.Context, dir string, languages []string, out io.Writer) error {
-			if dir != "/models" || !slices.Equal(languages, []string{"fr", "en"}) {
-				t.Errorf("fetch into %s for %v", dir, languages)
+		FetchPseudonymizationModels: func(_ context.Context, dir string, languages, engines []string, out io.Writer) error {
+			if dir != "/models" || !slices.Equal(languages, []string{"fr", "en"}) || !slices.Equal(engines, []string{"crf", "indecis"}) {
+				t.Errorf("fetch into %s for %v and %v", dir, languages, engines)
 			}
 			_, err := io.WriteString(out, "fetched\n")
 			return err
 		},
-		OpenPseudonymizer: func(_ context.Context, dir string, languages []string) (chatdriven.Pseudonymizer, error) {
-			if dir != "/models" || !slices.Equal(languages, []string{"fr", "en"}) {
-				t.Errorf("open %s for %v", dir, languages)
+		OpenPseudonymizer: func(_ context.Context, dir string, languages, engines []string) (chatdriven.Pseudonymizer, error) {
+			if dir != "/models" || !slices.Equal(languages, []string{"fr", "en"}) || !slices.Equal(engines, []string{"crf", "indecis"}) {
+				t.Errorf("open %s for %v and %v", dir, languages, engines)
 			}
 			return engine, nil
 		},

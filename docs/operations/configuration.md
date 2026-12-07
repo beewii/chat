@@ -95,8 +95,9 @@ See [Pseudonymization](../concepts/pseudonymization.md).
 | `CHAT_XOLO_PROVISIONING_TENANT` | `default`; slug of the Xolo tenant read in `api_token` mode |
 | `CHAT_XOLO_PROFILE_TTL` | `1m`; five seconds to one hour |
 | `CHAT_PSEUDONYMIZATION_ENABLED` | `true`; previews messages once model profiles are read |
-| `CHAT_PSEUDONYMIZATION_MODELS_DIR` | `.models`; directory of the go-anon models, read at startup |
-| `CHAT_PSEUDONYMIZATION_LANGUAGES` | `fr`; distinct languages among `fr`, `en` and `es` |
+| `CHAT_PSEUDONYMIZATION_MODELS_DIR` | `.models`; directory of the go-anon and indecis models, read at startup |
+| `CHAT_PSEUDONYMIZATION_LANGUAGES` | `fr`; distinct languages among `fr`, `en` and `es`, for the `crf` engine |
+| `CHAT_PSEUDONYMIZATION_ENGINES` | `crf,indecis`; distinct detection engines among `crf` and `indecis` |
 
 ## Messages
 

@@ -40,19 +40,24 @@ RUN CGO_ENABLED=0 GOOS=linux go build \
     -o /out/chat \
     ./cmd/chat
 
-# The pseudonymization preview models of PSEUDONYMIZATION_LANGUAGES are
-# fetched into a BuildKit cache (signed manifest, SHA-256 per file), so a
-# rebuild downloads only what changed. The copy is made readable by the
-# nonroot runtime user. go-anon is GPL-3.0: its license ships with the image.
+# The pseudonymization preview models, the go-anon CRF models of
+# PSEUDONYMIZATION_LANGUAGES (signed manifest, SHA-256 per file) and the
+# indecis model (about 310 MB, pinned size and SHA-256 per file), are fetched
+# into a BuildKit cache, so a rebuild downloads only what changed. The copy is
+# made readable by the nonroot runtime user. go-anon is GPL-3.0, indecis and
+# indecis-ner are MIT: their licenses ship with the image.
 ARG PSEUDONYMIZATION_LANGUAGES=fr
 RUN --mount=type=cache,target=/var/cache/chat-models \
     CHAT_PSEUDONYMIZATION_MODELS_DIR=/var/cache/chat-models CHAT_PSEUDONYMIZATION_LANGUAGES=${PSEUDONYMIZATION_LANGUAGES} \
+    CHAT_PSEUDONYMIZATION_ENGINES=crf,indecis \
     /out/chat pseudonymization fetch \
     && mkdir -p /out/models /out/licenses \
     && cp -a /var/cache/chat-models/. /out/models/ \
-    && find /out/models -name '.lock-*' -delete \
+    && find /out/models \( -name '.lock-*' -o -name '*.part' \) -delete \
     && chmod -R a+rX /out/models \
-    && cp "$(go list -m -f '{{.Dir}}' github.com/bornholm/go-anon)/LICENSE.md" /out/licenses/go-anon-LICENSE.md
+    && cp "$(go list -m -f '{{.Dir}}' github.com/bornholm/go-anon)/LICENSE.md" /out/licenses/go-anon-LICENSE.md \
+    && cp "$(go list -m -f '{{.Dir}}' github.com/bornholm/indecis)/LICENSE" /out/licenses/indecis-LICENSE \
+    && cp "$(go list -m -f '{{.Dir}}' github.com/bornholm/indecis-ner)/LICENSE" /out/licenses/indecis-ner-LICENSE
 
 # After the server and the models, so a plugin change keeps the layers above.
 # Same flags as make plugin-%.
@@ -77,6 +82,7 @@ COPY --from=build --chown=0:0 --chmod=0555 /out/plugins/ /plugins/
 ARG PSEUDONYMIZATION_LANGUAGES=fr
 ENV CHAT_PSEUDONYMIZATION_MODELS_DIR=/usr/share/chat/models \
     CHAT_PSEUDONYMIZATION_LANGUAGES=${PSEUDONYMIZATION_LANGUAGES} \
+    CHAT_PSEUDONYMIZATION_ENGINES=crf,indecis \
     CHAT_PLUGINS_DIR=/plugins
 EXPOSE 8080 8443
 USER nonroot:nonroot

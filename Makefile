@@ -69,9 +69,10 @@ $(PROTOC_GEN_GO_GRPC): go.mod go.sum Makefile
 .env:
 	cp .env.dist .env
 
-# Downloads and verifies the go-anon pseudonymization models of
-# CHAT_PSEUDONYMIZATION_LANGUAGES into CHAT_PSEUDONYMIZATION_MODELS_DIR; files
-# already present are kept.
+# Downloads and verifies the pseudonymization models of
+# CHAT_PSEUDONYMIZATION_ENGINES (the go-anon models of
+# CHAT_PSEUDONYMIZATION_LANGUAGES, the indecis model) into
+# CHAT_PSEUDONYMIZATION_MODELS_DIR; files already present are kept.
 models: .env
 	$(MAKE) run-with-env CMD="go run ./cmd/chat pseudonymization fetch"
 
