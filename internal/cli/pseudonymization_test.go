@@ -16,8 +16,12 @@ import (
 	chatdriven "github.com/beewii/chat/internal/core/chat/port/driven"
 )
 
-// cliPseudonymizer replaces "Jean" and records the configuration it got.
-type cliPseudonymizer struct{ config string }
+// cliPseudonymizer replaces "Jean" and records the configuration it got and
+// the engines it was opened with.
+type cliPseudonymizer struct {
+	config  string
+	engines []string
+}
 
 func (p *cliPseudonymizer) Pseudonymize(_ context.Context, steps []chatdomain.PluginStep, _ string, _ []byte, text string) (chatdomain.Pseudonymized, error) {
 	p.config = string(steps[0].Config)
@@ -52,9 +56,10 @@ func pseudonymizationCommand(t *testing.T, input string, engine *cliPseudonymize
 			return err
 		},
 		OpenPseudonymizer: func(_ context.Context, dir string, languages, engines []string) (chatdriven.Pseudonymizer, error) {
-			if dir != "/models" || !slices.Equal(languages, []string{"fr", "en"}) || !slices.Equal(engines, []string{"crf", "indecis"}) {
-				t.Errorf("open %s for %v and %v", dir, languages, engines)
+			if dir != "/models" || !slices.Equal(languages, []string{"fr", "en"}) {
+				t.Errorf("open %s for %v", dir, languages)
 			}
+			engine.engines = engines
 			return engine, nil
 		},
 	})
@@ -75,8 +80,18 @@ func TestPseudonymizationPreviewPrintsTheReplacements(t *testing.T) {
 	if err != nil {
 		t.Fatalf("preview error = %v", err)
 	}
-	if output != "Je suis ⟦PERSON_1_x⟧\n\nperson\t⟦PERSON_1_x⟧\tJean\n" || engine.config != "{}" {
-		t.Errorf("preview = %q with configuration %q", output, engine.config)
+	if output != "Je suis ⟦PERSON_1_x⟧\n\nperson\t⟦PERSON_1_x⟧\tJean\n" || engine.config != "{}" || !slices.Equal(engine.engines, []string{"crf"}) {
+		t.Errorf("preview = %q with configuration %q and engines %v", output, engine.config, engine.engines)
+	}
+
+	// Only the engine the configuration names is opened, not every
+	// configured one.
+	indecis := filepath.Join(t.TempDir(), "indecis.json")
+	if err := os.WriteFile(indecis, []byte(`{"engine":"indecis"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pseudonymizationCommand(t, "Jean", engine, "preview", "--config", indecis); err != nil || !slices.Equal(engine.engines, []string{"indecis"}) {
+		t.Errorf("preview with an indecis configuration: %v, engines %v", err, engine.engines)
 	}
 
 	file := filepath.Join(t.TempDir(), "node.json")

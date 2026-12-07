@@ -266,15 +266,15 @@ func (e *Engine) Pseudonymize(ctx context.Context, steps []domain.PluginStep, sa
 		var language string
 		switch {
 		case cfg.Engine == engineIndecis && e.indecis == nil, cfg.Engine == engineCRF && len(e.resources) == 0:
-			return domain.Pseudonymized{}, fmt.Errorf("%w %s", ErrEngine, cfg.Engine)
+			return domain.Pseudonymized{}, fmt.Errorf("step %d: %w %s", i+1, ErrEngine, cfg.Engine)
 		case cfg.Engine == engineCRF:
 			if language, err = e.language(cfg, sample); err != nil {
-				return domain.Pseudonymized{}, err
+				return domain.Pseudonymized{}, fmt.Errorf("step %d: %w", i+1, err)
 			}
 		}
 		anon, err := e.anonymizer(ctx, cfg, language)
 		if err != nil {
-			return domain.Pseudonymized{}, err
+			return domain.Pseudonymized{}, fmt.Errorf("step %d (%s): %w", i+1, engineLabel(cfg), err)
 		}
 		s, err := restore(states[i])
 		if err != nil {
@@ -290,7 +290,7 @@ func (e *Engine) Pseudonymize(ctx context.Context, steps []domain.PluginStep, sa
 		}
 		result, err := anon.Anonymize(ctx, masked, options...)
 		if err != nil {
-			return domain.Pseudonymized{}, fmt.Errorf("pseudonymize with step %d: %w", i+1, err)
+			return domain.Pseudonymized{}, fmt.Errorf("pseudonymize with step %d (%s): %w", i+1, engineLabel(cfg), err)
 		}
 		text = unmask(result.Text, earlier)
 		for placeholder, original := range s.Mapping {
@@ -349,10 +349,27 @@ func (e *Engine) language(cfg config, sample string) (string, error) {
 	return language, nil
 }
 
+// engineLabel names the engine of cfg, with its bias for indecis, in errors.
+func engineLabel(cfg config) string {
+	if cfg.Engine == engineIndecis {
+		return fmt.Sprintf("indecis engine, bias %g", cfg.Bias)
+	}
+	return cfg.Engine + " engine"
+}
+
 // anonymizer builds, or reuses, the anonymizer of a configuration in a
-// language, with the recognizer of its engine. The indecis model may take a
+// language, with the recognizer of its engine. An indecis anonymizer is built
+// for each call around the model kept for its bias, which is cheap: keeping
+// it would also keep a model the model cache evicted. The model may take a
 // while to load at a new bias: it is not loaded under the lock.
 func (e *Engine) anonymizer(ctx context.Context, cfg config, language string) (*anonymizer.Anonymizer, error) {
+	if cfg.Engine == engineIndecis {
+		recognizer, err := e.indecis.recognizer(ctx, cfg)
+		if err != nil {
+			return nil, err
+		}
+		return goanon.NewAnonymizer(recognizer, anonymizerConfig(cfg)), nil
+	}
 	key := cfg.key(language)
 	e.mu.Lock()
 	anon, ok := e.anonymizers[key]
@@ -360,13 +377,7 @@ func (e *Engine) anonymizer(ctx context.Context, cfg config, language string) (*
 	if ok {
 		return anon, nil
 	}
-	var recognizer anonymizer.Recognizer
-	var err error
-	if cfg.Engine == engineIndecis {
-		recognizer, err = e.indecis.recognizer(ctx, cfg)
-	} else {
-		recognizer, err = e.crfRecognizer(cfg, language)
-	}
+	recognizer, err := e.crfRecognizer(cfg, language)
 	if err != nil {
 		return nil, err
 	}

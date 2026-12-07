@@ -130,9 +130,22 @@ func parseConfig(data []byte) (config, error) {
 	return cfg, nil
 }
 
+// StepEngine names the engine a step's configuration asks for, crf when it
+// names none or does not decode, so that a caller can open that engine
+// alone. An unknown engine is returned as is: Open loads nothing for it, and
+// Check refuses the configuration.
+func StepEngine(config []byte) string {
+	var step struct {
+		Engine string `json:"engine"`
+	}
+	if json.Unmarshal(config, &step) != nil || step.Engine == "" {
+		return engineCRF
+	}
+	return step.Engine
+}
+
 // key identifies the anonymizer a configuration builds for a language, as
-// the plugin's buildCfgKey does. The language is empty for the indecis
-// engine, which reads every language with one model.
+// the plugin's buildCfgKey does.
 func (c config) key(language string) string {
 	data, _ := json.Marshal(c)
 	return language + "\x00" + string(data)

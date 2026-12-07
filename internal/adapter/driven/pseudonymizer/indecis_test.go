@@ -99,6 +99,32 @@ func TestGatedRecognizerGivesUpWhenEverySlotIsTaken(t *testing.T) {
 	}
 }
 
+func TestIndecisModelsEvictTheLeastRecentlyUsedBias(t *testing.T) {
+	models := newIndecisModels(t.TempDir())
+	loaded := func() *modelLoad {
+		load := &modelLoad{done: make(chan struct{})}
+		close(load.done)
+		return load
+	}
+	for bias := range maxIndecisModels {
+		models.loading[float64(bias)] = loaded()
+	}
+	// Bias 0 is used last: bias 1 becomes the least recently used.
+	for _, bias := range []float64{1, 2, 3, 0} {
+		if _, err := models.get(context.Background(), bias); err != nil {
+			t.Fatalf("get(%g) of a loaded model = %v", bias, err)
+		}
+	}
+	// The directory holds no model: the load of the new bias fails and is
+	// forgotten, but the eviction it made room with stays.
+	if _, err := models.get(context.Background(), 7.5); err == nil || errors.Is(err, errTooManyBiases) {
+		t.Fatalf("get() of a fifth bias = %v, want a load error", err)
+	}
+	if _, ok := models.loading[1]; ok || len(models.loading) != maxIndecisModels-1 {
+		t.Errorf("kept biases = %v, want bias 1 evicted", models.loading)
+	}
+}
+
 func TestIndecisModelsAreBoundedPerBias(t *testing.T) {
 	models := newIndecisModels(t.TempDir())
 	for bias := range maxIndecisModels {

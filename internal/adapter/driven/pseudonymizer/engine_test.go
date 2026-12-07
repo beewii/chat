@@ -50,6 +50,33 @@ func TestConfigIsDecodedAndRefusedAsThePluginDoes(t *testing.T) {
 	}
 }
 
+func TestStepEngineNamesTheEngineToOpen(t *testing.T) {
+	for config, want := range map[string]string{
+		``:                     engineCRF,
+		`{}`:                   engineCRF,
+		`{"engine":""}`:        engineCRF,
+		`{"language":`:         engineCRF,
+		`{"engine":"crf"}`:     engineCRF,
+		`{"engine":"indecis"}`: engineIndecis,
+		`{"engine":"spacy"}`:   "spacy",
+	} {
+		if got := StepEngine([]byte(config)); got != want {
+			t.Errorf("StepEngine(%s) = %q, want %q", config, got, want)
+		}
+	}
+}
+
+func TestErrorsNameTheEngineAndTheBias(t *testing.T) {
+	indecis, _ := parseConfig([]byte(`{"engine":"indecis","bias":4.5}`))
+	crf, _ := parseConfig(nil)
+	if got := engineLabel(indecis); got != "indecis engine, bias 4.5" {
+		t.Errorf("engineLabel(indecis) = %q", got)
+	}
+	if got := engineLabel(crf); got != "crf engine" {
+		t.Errorf("engineLabel(crf) = %q", got)
+	}
+}
+
 func TestVerificationIsStrictOnlyWhenALeakBlocks(t *testing.T) {
 	for config, want := range map[string]verificationLevel{
 		`{}`:                     verifyObserve,
@@ -102,8 +129,9 @@ func TestPseudonymizeRefusesAnEngineTheChatDidNotLoad(t *testing.T) {
 		return domain.PluginStep{Plugin: domain.PluginPseudonymizer, Config: []byte(config)}
 	}
 	crfOnly := &Engine{resources: map[string]*resources{"fr": {}}, anonymizers: map[string]*anonymizer.Anonymizer{}}
-	if _, err := crfOnly.Pseudonymize(context.Background(), []domain.PluginStep{step(`{"engine":"indecis"}`)}, "Bonjour", nil, "Bonjour"); !errors.Is(err, ErrEngine) {
-		t.Errorf("indecis step without the indecis model: error = %v, want ErrEngine", err)
+	_, err := crfOnly.Pseudonymize(context.Background(), []domain.PluginStep{step(`{"engine":"spacy"}`), step(`{"engine":"indecis"}`)}, "Bonjour", nil, "Bonjour")
+	if !errors.Is(err, ErrEngine) || !strings.Contains(err.Error(), "step 2") || !strings.Contains(err.Error(), "indecis") {
+		t.Errorf("indecis step without the indecis model: error = %v, want ErrEngine naming step 2 and its engine", err)
 	}
 	indecisOnly := &Engine{resources: map[string]*resources{}, indecis: newIndecisModels(t.TempDir()), anonymizers: map[string]*anonymizer.Anonymizer{}}
 	if _, err := indecisOnly.Pseudonymize(context.Background(), []domain.PluginStep{step(`{}`)}, "Bonjour", nil, "Bonjour"); !errors.Is(err, ErrEngine) {

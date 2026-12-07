@@ -40,8 +40,9 @@
 // every type. The verification is strict only when a leak refuses the
 // request (verification_on_leak block), observing otherwise, as the plugin's
 // verificationMode reads it. A step whose engine the chat did not load fails
-// with ErrEngine. Anonymizers are kept per engine, language and
-// configuration, at most 32.
+// with ErrEngine; errors name the step, its engine and, for indecis, its
+// bias. CRF anonymizers are kept per language and configuration, at most 32;
+// an indecis anonymizer is built for each call around the model of its bias.
 //
 // The steps apply in order, each on the text the previous one produced, the
 // pseudonyms of earlier steps masked from the later ones and put back, as the
@@ -69,10 +70,11 @@
 // into indecis/work-fam-p576-v0.2.0 under the models directory, each checked
 // against the size and SHA-256 the adapter pins before it takes its place.
 // Open checks them again, loads the model at the plugin's default bias and
-// loads another bias on its first use, at most four. Its readings, every bias
-// together, take at most two slots, each spreading over every core; a preview
-// that waits more than fifteen seconds for one fails, and the message is sent
-// without a preview.
+// loads another bias on its first use. It keeps four biases at most, the
+// least recently used one evicted for a new one; a reading in progress keeps
+// its instance until it ends. Its readings, every bias together, take at most
+// two slots, each spreading over every core; a preview that waits more than
+// fifteen seconds for one fails, and the message is sent without a preview.
 //
 // Open reads every model offline.
 package pseudonymizer

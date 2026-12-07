@@ -54,7 +54,8 @@ const (
 	// maxReadingWait bounds the wait for a reading slot; past it, the
 	// preview fails and the message is sent without one.
 	maxReadingWait = 15 * time.Second
-	// maxIndecisModels bounds the instances kept, one per bias.
+	// maxIndecisModels bounds the instances kept, one per bias; past it, the
+	// least recently used one is evicted.
 	maxIndecisModels = 4
 	// downloadTimeout bounds the download of one file.
 	downloadTimeout = 30 * time.Minute
@@ -62,7 +63,7 @@ const (
 
 var (
 	errModelBusy     = errors.New("the indecis model is busy")
-	errTooManyBiases = fmt.Errorf("more than %d indecis biases", maxIndecisModels)
+	errTooManyBiases = fmt.Errorf("%d indecis biases are loading", maxIndecisModels)
 )
 
 // indecisDir is where the indecis model is kept under the models directory.
@@ -163,20 +164,23 @@ func download(ctx context.Context, url, dir string, f modelFile) error {
 }
 
 // indecisModels loads the model once per bias, which is set on the model
-// and must not change during a reading. The readings of every instance share
-// the slots of readings.
+// and must not change during a reading, and keeps at most maxIndecisModels
+// of them. The readings of every instance share the slots of readings.
 type indecisModels struct {
 	dir      string
 	readings chan struct{}
 
 	mu      sync.Mutex
 	loading map[float64]*modelLoad
+	// uses orders the instances by their last use.
+	uses uint64
 }
 
 type modelLoad struct {
 	done  chan struct{}
 	model *indecis.Model
 	err   error
+	used  uint64
 }
 
 func newIndecisModels(dir string) *indecisModels {
@@ -185,12 +189,16 @@ func newIndecisModels(dir string) *indecisModels {
 
 // get returns the model at bias, loading it on the first call. The load goes
 // on when ctx ends, so that the next preview finds it done; a failed load is
-// tried again by the next call.
+// tried again by the next call. A new bias evicts the least recently used
+// loaded instance once maxIndecisModels are kept; a reading in progress keeps
+// its instance until it ends. It fails with errTooManyBiases only while every
+// kept instance is still loading.
 func (m *indecisModels) get(ctx context.Context, bias float64) (*indecis.Model, error) {
 	m.mu.Lock()
+	m.uses++
 	load, ok := m.loading[bias]
 	if !ok {
-		if len(m.loading) >= maxIndecisModels {
+		if len(m.loading) >= maxIndecisModels && !m.evict() {
 			m.mu.Unlock()
 			return nil, errTooManyBiases
 		}
@@ -208,6 +216,7 @@ func (m *indecisModels) get(ctx context.Context, bias float64) (*indecis.Model, 
 			}
 		}()
 	}
+	load.used = m.uses
 	m.mu.Unlock()
 	select {
 	case <-load.done:
@@ -215,6 +224,28 @@ func (m *indecisModels) get(ctx context.Context, bias float64) (*indecis.Model, 
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
+}
+
+// evict removes the least recently used instance whose load ended, and
+// reports whether there was one. It must be called with m.mu held.
+func (m *indecisModels) evict() bool {
+	var oldest float64
+	var found *modelLoad
+	for bias, load := range m.loading {
+		select {
+		case <-load.done:
+		default:
+			continue
+		}
+		if found == nil || load.used < found.used {
+			oldest, found = bias, load
+		}
+	}
+	if found == nil {
+		return false
+	}
+	delete(m.loading, oldest)
+	return true
 }
 
 // recognizer reads with the model at cfg's bias as the plugin's
