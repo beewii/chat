@@ -156,3 +156,35 @@ func TestACitedReplyNamesItsModelAndListsItsSourceCards(t *testing.T) {
 		t.Fatalf("reply = %s", got)
 	}
 }
+
+func TestRenderMarkdownShowsImagesOfAllowedOriginsOnly(t *testing.T) {
+	ctx := WithImageOrigins(context.Background(), []string{"https://media.example.com"})
+	got := RenderMarkdown(ctx, "![A knight](https://Media.example.com/knight.gif?size=2)\n\n"+
+		"![Plain](http://media.example.com/plain.gif) ![Other](https://evil.example/pixel.png) "+
+		"![Port](https://media.example.com:8443/x.gif) ![Credentials](https://user@media.example.com/x.gif) "+
+		"![Data](data:image/gif;base64,R0lGODlhAQABAAAAACw=) ![Sub](https://sub.media.example.com/x.gif)\n\n"+
+		`<img src="https://media.example.com/raw.gif" onerror="alert(1)">`)
+	want := `<img src="https://Media.example.com/knight.gif?size=2" alt="A knight" referrerpolicy="no-referrer" loading="lazy" decoding="async"/>`
+	if !strings.Contains(got, want) {
+		t.Errorf("rendered Markdown misses %q in:\n%s", want, got)
+	}
+	if strings.Count(got, "<img") != 1 {
+		t.Errorf("rendered Markdown shows an image outside the allowed origin:\n%s", got)
+	}
+	for _, alt := range []string{"Plain", "Other", "Port", "Credentials", "Data", "Sub"} {
+		if !strings.Contains(got, alt) {
+			t.Errorf("a refused image lost its alternative text %q:\n%s", alt, got)
+		}
+	}
+	if regexp.MustCompile(`<[a-z][^>]*\s(on[a-z]+|style)=`).MatchString(got) {
+		t.Errorf("rendered Markdown carries an active attribute:\n%s", got)
+	}
+}
+
+func TestRenderMarkdownShowsNoImageWithoutOrigins(t *testing.T) {
+	for _, ctx := range []context.Context{context.Background(), WithImageOrigins(context.Background(), nil)} {
+		if got := RenderMarkdown(ctx, "![A knight](https://media.example.com/knight.gif)"); strings.Contains(got, "<img") {
+			t.Errorf("rendered Markdown shows an image without any allowed origin: %s", got)
+		}
+	}
+}

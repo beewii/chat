@@ -25,6 +25,13 @@ history, the replies or the documents, and passages reach the model only
 through Xolo. The chat calls Xolo's OpenAI-compatible API and RAG directly and
 stores the conversation in its own database, under row-level security.
 
+One more recipient is opt-in: a tenant owner may list HTTPS origins whose
+images replies show. The member's browser then loads each image a reply
+points to on those origins, with no referrer. Its URL is written by the
+model, so the origin may learn from it part of the conversation, besides the
+member's address; the console says so where the owner lists them. No origin
+is allowed by default, and images from any other origin are never shown.
+
 Out of that path, the chat may read from Xolo's provisioning API what the
 gateway applies to each model, such as its pseudonymization rules, so that it
 shows them and previews them faithfully, and from RAG the collections the
@@ -43,7 +50,8 @@ and reaches one Xolo with a static token.
   capabilities, context and price, and converses, and may pick another before
   any message; the chat says that the model picked receives the whole
   conversation. Replies stream in, can be stopped and regenerated, and render
-  as sanitized Markdown, each named after its model.
+  as sanitized Markdown, each named after its model, with the images of the
+  origins the tenant owner allows.
 - History: conversations are grouped by recency, searched by title, renamed,
   deleted with a short undo, and exported as Markdown.
 - Collections: a member may address each message to one RAG collection they
@@ -65,7 +73,8 @@ and reaches one Xolo with a static token.
   reports it.
 - Tenant administration: tenant owners manage accounts, organizations and
   members in the tenant console when the chat is standalone; in managed mode
-  the families the console owns are read-only here.
+  the families the console owns are read-only here. In every mode they list
+  the origins replies may show images from.
 
 ## Invariants
 
@@ -78,6 +87,9 @@ and reaches one Xolo with a static token.
   Xolo, which pseudonymizes them with the rest of the request. Xolo applies
   the rules of the model a request goes to, so a member who picks another
   model is told that the whole conversation goes to it.
+- A page loads images only from its own origin and from the origins its
+  tenant owner lists, each a bare HTTPS origin on a public DNS name; its
+  Content Security Policy allows exactly those.
 - RAG receives only the retrieval query of a message addressed to a
   collection. Passages serve one request to Xolo and are never stored, logged
   or exported; the chat keeps only the references of the passages a reply

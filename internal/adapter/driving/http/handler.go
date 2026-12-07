@@ -38,6 +38,9 @@ type Options struct {
 	// Plugins serves /plugins/{plugin}/ when set.
 	Plugins  PluginHost
 	Platform platformManager
+	// ImageOrigins lists the origins replies may load images from; nil
+	// keeps every image out.
+	ImageOrigins imageOriginManager
 
 	BaseURL                string
 	FormActionOrigins      []string
@@ -92,6 +95,7 @@ type handler struct {
 	plugins               PluginHost
 	pluginTransport       http.RoundTripper
 	platform              platformManager
+	imageOrigins          imageOriginManager
 	authOrigin            *url.URL
 	baseHostname          string
 	sessionTTL            time.Duration
@@ -156,7 +160,7 @@ func NewHandler(options Options) http.Handler {
 		tenancy = newCachedTenancyResolver(tenancy, options.TenantCacheTTL)
 	}
 	h := &handler{
-		ownership: maps.Clone(options.Ownership), logger: logger, readiness: options.Readiness, auth: options.Auth, tenancy: tenancy, teamConsole: options.Teams, platform: options.Platform, plugins: options.Plugins, pluginTransport: newPluginTransport(),
+		ownership: maps.Clone(options.Ownership), logger: logger, readiness: options.Readiness, auth: options.Auth, tenancy: tenancy, teamConsole: options.Teams, platform: options.Platform, imageOrigins: options.ImageOrigins, plugins: options.Plugins, pluginTransport: newPluginTransport(),
 		authOrigin: authOrigin, baseHostname: baseHostname,
 		sessionTTL: options.SessionTTL, authRequestTTL: options.AuthRequestTTL, authHandoffTTL: options.AuthHandoffTTL,
 		secureCookies:              !options.Development,
@@ -276,6 +280,11 @@ func (h *handler) registerApplicationRoutes(mux *http.ServeMux, authLimiter *aut
 	mux.HandleFunc("POST /admin/accounts/{userID}/role", h.requireConsoleWrites("member", h.requirePermission(tenantdomain.PermissionManageAccounts, h.adminSetAccountRole)))
 	// Registered without plugins too, so the console link never leads to a 404.
 	mux.HandleFunc("GET /admin/plugins", h.requirePermission(tenantdomain.PermissionManagePlugins, h.adminPlugins))
+	// Image origins are chat settings, never provisioned, so they stay
+	// writable in every console mode.
+	mux.HandleFunc("GET /admin/images", h.requirePermission(tenantdomain.PermissionManageImageOrigins, h.adminImageOrigins))
+	mux.HandleFunc("POST /admin/images", h.requirePermission(tenantdomain.PermissionManageImageOrigins, h.adminAddImageOrigin))
+	mux.HandleFunc("POST /admin/images/remove", h.requirePermission(tenantdomain.PermissionManageImageOrigins, h.adminRemoveImageOrigin))
 	if h.plugins != nil {
 		mux.HandleFunc("/plugins/{plugin}/{path...}", h.requirePermission(tenantdomain.PermissionManagePlugins, h.pluginProxy))
 	}
@@ -394,10 +403,11 @@ func writeHealth(w http.ResponseWriter, status int, state string) {
 // and the sidebar's conversation titles, so no browser or proxy keeps them:
 // after sign-out, Back reloads from the server.
 func (h *handler) render(w http.ResponseWriter, r *http.Request, status int, component templ.Component) {
+	ctx := h.withImageOrigins(w, r)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
-	if err := component.Render(appcomponents.WithBrand(r.Context(), h.brand), w); err != nil {
+	if err := component.Render(appcomponents.WithBrand(ctx, h.brand), w); err != nil {
 		h.logger.ErrorContext(r.Context(), "render response", "error", err)
 	}
 }

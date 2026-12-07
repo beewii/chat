@@ -346,6 +346,57 @@ templ pluginActions(plugin PluginInfo) {
 	}
 }
 
+templ adminImageOriginsPage(state adminImageOriginsState) {
+	@layout(t(ctx, "admin.images.title")) {
+		@adminImageOriginsMain(state)
+	}
+}
+
+templ adminImageOriginsMain(state adminImageOriginsState) {
+	<title>{ appcomponents.PageTitle(ctx, t(ctx, "admin.images.title")) }</title>
+	@appcomponents.AppShell(state.Shell) {
+		@pageFrame() {
+			@consoleHeader(t(ctx, "admin.images.heading"), t(ctx, "admin.images.description"), "/admin/images")
+			@appcomponents.WarningNotice(t(ctx, "admin.images.warning_title"), t(ctx, "admin.images.warning"))
+			if len(state.Origins) == 0 {
+				@appcomponents.InfoNotice(t(ctx, "admin.images.empty"))
+			} else {
+				@appcomponents.ResourceList(t(ctx, "admin.images.list_label")) {
+					for _, origin := range state.Origins {
+						@appcomponents.ResourceRow(appcomponents.Mono(origin.Origin), appcomponents.Text(t(ctx, "admin.images.added", origin.CreatedAt.UTC().Format("2006-01-02"))), imageOriginActions(origin))
+					}
+				}
+			}
+			@appcomponents.FormCard(t(ctx, "admin.images.add.title"), t(ctx, "admin.images.add.description")) {
+				<form method="post" action="/admin/images" hx-boost="false">
+					@appcomponents.FormFields() {
+						@appcomponents.FormField("image-origin", t(ctx, "admin.images.origin")) {
+							if state.FieldError != "" {
+								@input.Input(input.Props{ID: "image-origin", Name: "origin", Type: "url", Required: true, Value: state.Draft, Placeholder: t(ctx, "admin.images.placeholder"), Class: "font-mono", Attributes: templ.Attributes{"maxlength": "261", "aria-invalid": "true", "aria-describedby": "image-origin-error"}})
+								@appcomponents.FieldError("image-origin-error", state.FieldError)
+							} else {
+								@input.Input(input.Props{ID: "image-origin", Name: "origin", Type: "url", Required: true, Placeholder: t(ctx, "admin.images.placeholder"), Class: "font-mono", Attributes: templ.Attributes{"maxlength": "261"}})
+							}
+						}
+						@button.Button(button.Props{Type: button.TypeSubmit}) {
+							{ t(ctx, "admin.images.add.submit") }
+						}
+					}
+				</form>
+			}
+		}
+	}
+}
+
+templ imageOriginActions(origin tenantdomain.ImageOrigin) {
+	<form method="post" action="/admin/images/remove" hx-boost="false">
+		<input type="hidden" name="origin" value={ origin.Origin }/>
+		@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm, Attributes: templ.Attributes{"aria-label": t(ctx, "admin.images.remove_label", origin.Origin)}}) {
+			{ t(ctx, "admin.images.remove") }
+		}
+	</form>
+}
+
 templ adminAuditPage(state adminAuditState) {
 	@layout(t(ctx, "admin.audit.title")) {
 		@adminAuditMain(state)

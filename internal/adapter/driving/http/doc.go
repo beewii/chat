@@ -46,6 +46,11 @@
 // bootstrap requires all five resource families to be local. Views hide forms
 // using the same policy as the corresponding route, including HTMX fragments.
 //
+// /admin/images lists, adds and removes the image origins of the tenant for
+// manage_image_origins in every console mode, since the control plane never
+// provisions them; a refused origin is shown back in the form with its
+// reason, and each change is logged with the origin and the actor ID.
+//
 // GET /admin/plugins lists the loaded plugins for manage_plugins, also when
 // Options.Plugins is nil, so the console link never fails. Each title is the
 // translated plugin.<name>.title when the catalog has it, otherwise the
@@ -257,7 +262,12 @@
 //
 // Replies render as Markdown converted by goldmark, which shows raw HTML as
 // text, then sanitized by an allowlist (components.RenderMarkdown): no
-// images, no styles, links nofollow and noreferrer. Gateway trouble degrades the pages without failing
+// styles, links nofollow and noreferrer, and no images but those of the
+// origins the tenant allows. render and the reply stream read them for an
+// authenticated request (withImageOrigins), add them to the img-src directive
+// of the response's Content Security Policy, whatever the page, since an htmx
+// navigation keeps the policy of its first document, and pass them to the
+// Markdown through the context; a failed read keeps every image out. Gateway trouble degrades the pages without failing
 // them: a member keeps reading conversations and drafts are given back.
 // Member messages are rendered as escaped text; no message is logged. Every rendered
 // page and fragment is sent with Cache-Control: no-store, since conversations

@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -77,8 +79,15 @@ func renderEscapedHTMLBlock(w util.BufWriter, source []byte, node ast.Node, ente
 
 // markdownPolicy is the allowlist applied after rendering, in case a renderer
 // change ever lets model output through. Images are left out: they would load
-// third-party content chosen by the model.
-var markdownPolicy = func() *bluemonday.Policy {
+// third-party content chosen by the model. markdownImagePolicy adds them for a
+// tenant that allows image origins, and keepAllowedImages then drops every
+// image outside those origins.
+var (
+	markdownPolicy      = newMarkdownPolicy(false)
+	markdownImagePolicy = newMarkdownPolicy(true)
+)
+
+func newMarkdownPolicy(images bool) *bluemonday.Policy {
 	policy := bluemonday.NewPolicy()
 	policy.AllowElements("p", "br", "strong", "em", "del", "code", "pre", "blockquote", "ul", "ol", "li",
 		"h1", "h2", "h3", "h4", "h5", "h6", "hr", "table", "thead", "tbody", "tr", "th", "td", "a")
@@ -91,8 +100,26 @@ var markdownPolicy = func() *bluemonday.Policy {
 	policy.AllowAttrs("class").Matching(regexp.MustCompile(`^language-[A-Za-z0-9+#_.-]{1,32}$`)).OnElements("code")
 	policy.AllowAttrs("align").Matching(regexp.MustCompile(`^(left|center|right)$`)).OnElements("th", "td")
 	policy.AllowAttrs("start").Matching(bluemonday.Integer).OnElements("ol")
+	if images {
+		policy.AllowAttrs("src", "alt").OnElements("img")
+	}
 	return policy
-}()
+}
+
+type imageOriginsKey struct{}
+
+// WithImageOrigins returns ctx carrying the HTTPS origins, each
+// https://hostname, that the replies rendered with it may load images from.
+// The page that renders them must allow the same origins in its Content
+// Security Policy.
+func WithImageOrigins(ctx context.Context, origins []string) context.Context {
+	return context.WithValue(ctx, imageOriginsKey{}, origins)
+}
+
+func imageOriginsFrom(ctx context.Context) []string {
+	origins, _ := ctx.Value(imageOriginsKey{}).([]string)
+	return origins
+}
 
 // RenderMarkdown turns assistant Markdown into sanitized HTML, then frames
 // its code blocks and tables, captioned in the language of ctx.
@@ -101,7 +128,74 @@ func RenderMarkdown(ctx context.Context, source string) string {
 	if err := markdown.Convert([]byte(source), &rendered); err != nil {
 		return markdownPolicy.Sanitize(templ.EscapeString(source))
 	}
-	return frameBlocks(ctx, markdownPolicy.Sanitize(rendered.String()))
+	origins := imageOriginsFrom(ctx)
+	if len(origins) == 0 {
+		return frameBlocks(ctx, markdownPolicy.Sanitize(rendered.String()))
+	}
+	return frameBlocks(ctx, keepAllowedImages(markdownImagePolicy.Sanitize(rendered.String()), origins))
+}
+
+// keepAllowedImages runs on sanitized HTML. It keeps an image whose source is
+// on one of origins, which it asks to load without a referrer, and replaces
+// any other by its alternative text. It drops every image when it cannot
+// parse the HTML.
+func keepAllowedImages(sanitized string, origins []string) string {
+	container := &html.Node{Type: html.ElementNode, Data: "div", DataAtom: atom.Div}
+	nodes, err := html.ParseFragment(strings.NewReader(sanitized), container)
+	if err != nil {
+		return markdownPolicy.Sanitize(sanitized)
+	}
+	for _, node := range nodes {
+		container.AppendChild(node)
+	}
+	var images []*html.Node
+	var walk func(*html.Node)
+	walk = func(node *html.Node) {
+		if node.Type == html.ElementNode && node.DataAtom == atom.Img {
+			images = append(images, node)
+		}
+		for child := node.FirstChild; child != nil; child = child.NextSibling {
+			walk(child)
+		}
+	}
+	walk(container)
+	for _, image := range images {
+		var source, alt string
+		for _, attribute := range image.Attr {
+			switch attribute.Key {
+			case "src":
+				source = attribute.Val
+			case "alt":
+				alt = attribute.Val
+			}
+		}
+		if !slices.Contains(origins, imageOrigin(source)) {
+			image.Parent.InsertBefore(&html.Node{Type: html.TextNode, Data: alt}, image)
+			image.Parent.RemoveChild(image)
+			continue
+		}
+		image.Attr = []html.Attribute{
+			{Key: "src", Val: source}, {Key: "alt", Val: alt},
+			{Key: "referrerpolicy", Val: "no-referrer"}, {Key: "loading", Val: "lazy"}, {Key: "decoding", Val: "async"},
+		}
+	}
+	var result strings.Builder
+	for child := container.FirstChild; child != nil; child = child.NextSibling {
+		if err := html.Render(&result, child); err != nil {
+			return markdownPolicy.Sanitize(sanitized)
+		}
+	}
+	return result.String()
+}
+
+// imageOrigin is https://hostname for an HTTPS URL without credentials or
+// port, the only form an allowed origin takes, and empty otherwise.
+func imageOrigin(source string) string {
+	parsed, err := url.Parse(source)
+	if err != nil || parsed.Scheme != "https" || parsed.User != nil || parsed.Port() != "" || parsed.Hostname() == "" {
+		return ""
+	}
+	return "https://" + strings.ToLower(parsed.Hostname())
 }
 
 var languageClass = regexp.MustCompile(`(?:^|\s)language-(\S+)`)

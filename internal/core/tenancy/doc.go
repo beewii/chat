@@ -17,7 +17,13 @@
 // a role is not a cross-cutting change, and an unrecognized role grants
 // nothing. The tenant role is stored on the account, which the auth context
 // owns and carries verbatim; this context owns what the value means. The
-// tenant owner alone holds manage_plugins, which opens the plugin pages.
+// tenant owner alone holds manage_plugins, which opens the plugin pages, and
+// manage_image_origins, which lists the HTTPS origins replies may show images
+// from. ImageOrigins serves that list through its own ImageOriginStore port:
+// NormalizeImageOrigin accepts only https://hostname on a public DNS name,
+// a tenant holds at most MaxImageOrigins, and Allowed reads them without a
+// permission for the pages every member renders. They are chat settings, not
+// provisioned resources, so they record no audit fact.
 //
 // Every mutation records an audit event in the same transaction as the change,
 // so a tenant owner that grants itself a membership to reach an organization's

@@ -101,6 +101,10 @@ const (
 	// PermissionManagePlugins opens the pages plugins serve through the host.
 	// Plugins act on the whole tenant, so only the tenant owner holds it.
 	PermissionManagePlugins Permission = "manage_plugins"
+	// PermissionManageImageOrigins edits the origins replies may load images
+	// from. They apply to every member of the tenant, so only the tenant owner
+	// holds it.
+	PermissionManageImageOrigins Permission = "manage_image_origins"
 )
 
 // Permits reports whether a tenant role grants a permission. A tenant role
@@ -134,7 +138,7 @@ type RoleDefinition[R ~string] struct {
 
 func TenantRoles() []RoleDefinition[TenantRole] {
 	return []RoleDefinition[TenantRole]{
-		{TenantRoleOwner, []Permission{PermissionManageOrganizations, PermissionManageAccounts, PermissionViewAuditLog, PermissionManagePlugins}},
+		{TenantRoleOwner, []Permission{PermissionManageOrganizations, PermissionManageAccounts, PermissionViewAuditLog, PermissionManagePlugins, PermissionManageImageOrigins}},
 		{TenantRoleMember, []Permission{}},
 	}
 }

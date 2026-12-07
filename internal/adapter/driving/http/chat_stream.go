@@ -128,7 +128,7 @@ func (h *handler) streamReply(w http.ResponseWriter, r *http.Request) {
 			state.Conversation, state.Messages, err = h.chat.Conversation(r.Context(), owner, conversationID)
 		}
 	}
-	ctxWithBrand := appcomponents.WithBrand(r.Context(), h.brand)
+	ctxWithBrand := appcomponents.WithBrand(h.withImageOrigins(w, r), h.brand)
 	var done bytes.Buffer
 	if err != nil {
 		if ctx.Err() != nil {

@@ -1,0 +1,192 @@
+package httpadapter
+
+import (
+	"context"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	tenantdomain "github.com/beewii/chat/internal/core/tenancy/domain"
+	tenantservice "github.com/beewii/chat/internal/core/tenancy/service"
+)
+
+// memoryImageOrigins is the store behind the real image origin service, so
+// the tests exercise its permission check and normalization.
+type memoryImageOrigins struct {
+	origins []tenantdomain.ImageOrigin
+	actor   tenantdomain.Actor
+}
+
+func (s *memoryImageOrigins) ListImageOrigins(_ context.Context, tenantID string) ([]tenantdomain.ImageOrigin, error) {
+	var result []tenantdomain.ImageOrigin
+	for _, item := range s.origins {
+		if item.TenantID == tenantID {
+			result = append(result, item)
+		}
+	}
+	return result, nil
+}
+
+func (s *memoryImageOrigins) AddImageOrigin(_ context.Context, actor tenantdomain.Actor, origin string) (tenantdomain.ImageOrigin, error) {
+	s.actor = actor
+	if len(s.origins) >= tenantdomain.MaxImageOrigins {
+		return tenantdomain.ImageOrigin{}, tenantdomain.ErrConflict
+	}
+	item := tenantdomain.ImageOrigin{TenantID: actor.TenantID, Origin: origin, CreatedBy: actor.UserID, CreatedAt: time.Date(2026, 12, 8, 9, 0, 0, 0, time.UTC)}
+	s.origins = append(s.origins, item)
+	return item, nil
+}
+
+func (s *memoryImageOrigins) RemoveImageOrigin(_ context.Context, actor tenantdomain.Actor, origin string) error {
+	s.actor = actor
+	kept := s.origins[:0]
+	for _, item := range s.origins {
+		if item.Origin != origin {
+			kept = append(kept, item)
+		}
+	}
+	s.origins = kept
+	return nil
+}
+
+func newImageOriginsTestHandler(auth *fakeAuth, tenancy *fakeTenancy, store *memoryImageOrigins) http.Handler {
+	return NewHandler(Options{DefaultLocale: "fr", Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Readiness: fakeReadiness{}, Auth: auth, Tenancy: tenancy,
+		BaseURL: "http://app.localhost:8080", SessionTTL: time.Hour, AuthRequestTTL: 10 * time.Minute, AuthHandoffTTL: time.Minute,
+		AuthRateLimitPerClient: 30, AuthRateLimitGlobal: 100, Development: true, ImageOrigins: tenantservice.NewImageOrigins(store)})
+}
+
+func postImageOrigin(handler http.Handler, path, body string, htmx bool) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodPost, "http://demo.localhost"+path, strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	req.AddCookie(session())
+	if htmx {
+		req.Header.Set("HX-Request", "true")
+	}
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	return rec
+}
+
+func TestAdminImageOriginsPage(t *testing.T) {
+	auth, tenancy := ownerFakes()
+	store := &memoryImageOrigins{origins: []tenantdomain.ImageOrigin{{TenantID: httpTenantID, Origin: "https://media.example.com", CreatedAt: time.Date(2026, 12, 7, 20, 0, 0, 0, time.UTC)}}}
+	full, fragment := pageBodies(t, newImageOriginsTestHandler(auth, tenancy, store), "/admin/images")
+	for _, body := range []string{full, fragment} {
+		assertContains(t, body,
+			"Images dans les réponses", `href="/admin/images" aria-current="page"`,
+			"Chaque origine reçoit des données des conversations",
+			"https://media.example.com", "Ajoutée le 2026-12-07",
+			`action="/admin/images/remove"`, `name="origin" value="https://media.example.com"`, `aria-label="Retirer https://media.example.com"`,
+			`action="/admin/images"`, `id="image-origin"`, `for="image-origin"`)
+	}
+	empty := &memoryImageOrigins{}
+	full, _ = pageBodies(t, newImageOriginsTestHandler(auth, tenancy, empty), "/admin/images")
+	assertContains(t, full, "Aucune origine n&#39;est autorisée")
+}
+
+func TestAdminImageOriginsAreTheTenantOwnersAlone(t *testing.T) {
+	auth, tenancy := defaultFakes()
+	store := &memoryImageOrigins{}
+	handler := newImageOriginsTestHandler(auth, tenancy, store)
+	if rec := pageRequest(t, handler, "/admin/images", false); rec.Code != http.StatusForbidden {
+		t.Fatalf("member read status=%d", rec.Code)
+	}
+	for _, path := range []string{"/admin/images", "/admin/images/remove"} {
+		if rec := postImageOrigin(handler, path, "origin=https%3A%2F%2Fmedia.example.com", false); rec.Code != http.StatusForbidden {
+			t.Fatalf("member POST %s status=%d", path, rec.Code)
+		}
+	}
+	if len(store.origins) != 0 || store.actor.UserID != "" {
+		t.Fatalf("a member reached the store: %+v", store)
+	}
+}
+
+func TestAdminImageOriginsAddAndRemove(t *testing.T) {
+	auth, tenancy := ownerFakes()
+	store := &memoryImageOrigins{}
+	handler := newImageOriginsTestHandler(auth, tenancy, store)
+	rec := postImageOrigin(handler, "/admin/images", "origin=HTTPS%3A%2F%2FMedia.Example.com%2F", false)
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/admin/images" {
+		t.Fatalf("add status=%d location=%q", rec.Code, rec.Header().Get("Location"))
+	}
+	if len(store.origins) != 1 || store.origins[0].Origin != "https://media.example.com" || store.actor.UserID != httpUserID || store.actor.TenantID != httpTenantID {
+		t.Fatalf("stored %+v by %+v", store.origins, store.actor)
+	}
+	rec = postImageOrigin(handler, "/admin/images/remove", "origin=https%3A%2F%2Fmedia.example.com", false)
+	if rec.Code != http.StatusSeeOther || len(store.origins) != 0 {
+		t.Fatalf("remove status=%d origins=%+v", rec.Code, store.origins)
+	}
+}
+
+func TestAdminImageOriginsExplainARefusedOrigin(t *testing.T) {
+	auth, tenancy := ownerFakes()
+	store := &memoryImageOrigins{}
+	handler := newImageOriginsTestHandler(auth, tenancy, store)
+	for _, htmx := range []bool{false, true} {
+		rec := postImageOrigin(handler, "/admin/images", "origin=http%3A%2F%2Fmedia.example.com%2Fgifs", htmx)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("htmx=%v status=%d", htmx, rec.Code)
+		}
+		assertContains(t, rec.Body.String(), `value="http://media.example.com/gifs"`, `aria-invalid="true"`, `aria-describedby="image-origin-error"`,
+			`id="image-origin-error" role="alert"`, "Saisissez une origine HTTPS")
+		if htmx == strings.HasPrefix(rec.Body.String(), "<!doctype html>") {
+			t.Fatalf("htmx=%v answered the wrong shape", htmx)
+		}
+	}
+	for range tenantdomain.MaxImageOrigins {
+		store.origins = append(store.origins, tenantdomain.ImageOrigin{TenantID: httpTenantID, Origin: "https://x.example.com"})
+	}
+	rec := postImageOrigin(handler, "/admin/images", "origin=https%3A%2F%2Fmedia.example.com", false)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("bounded add status=%d", rec.Code)
+	}
+	assertContains(t, rec.Body.String(), "Le tenant autorise déjà 20 origines.")
+}
+
+func TestPagesAllowTheTenantImageOriginsInTheirPolicy(t *testing.T) {
+	auth, tenancy := ownerFakes()
+	store := &memoryImageOrigins{origins: []tenantdomain.ImageOrigin{
+		{TenantID: httpTenantID, Origin: "https://media.example.com"},
+		{TenantID: httpTenantID, Origin: "https://bad.example.com; script-src *"},
+	}}
+	handler := newImageOriginsTestHandler(auth, tenancy, store)
+	for _, path := range []string{"/admin", "/admin/images"} {
+		policy := pageRequest(t, handler, path, false).Header().Get("Content-Security-Policy")
+		if !strings.Contains(policy, "img-src 'self' data: https://media.example.com;") || strings.Contains(policy, "bad.example.com") {
+			t.Fatalf("%s policy = %q", path, policy)
+		}
+	}
+	// A visitor who is not signed in gets the policy without them.
+	signIn := request(t, handler, http.MethodGet, "http://demo.localhost/sign-in", nil)
+	if policy := signIn.Header().Get("Content-Security-Policy"); !strings.Contains(policy, "img-src 'self' data:;") {
+		t.Fatalf("sign-in policy = %q", policy)
+	}
+}
+
+func TestRepliesShowImagesOfTheTenantOriginsOnly(t *testing.T) {
+	store := &memoryImageOrigins{origins: []tenantdomain.ImageOrigin{{TenantID: httpTenantID, Origin: "https://media.example.com"}}}
+	fixture := newChatFixtureWithImages(t, nil, nil, tenantservice.NewImageOrigins(store))
+	fixture.xolo.update(func(x *fakeXolo) {
+		x.reply = "Voici :\n\n![Arthur](https://media.example.com/arthur.gif) ![Pistage](https://evil.example/pixel.gif)"
+	})
+	path := fixture.start(t, "Un GIF ?")
+	rec := pageRequest(t, fixture.handler, path, false)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("conversation status=%d", rec.Code)
+	}
+	assertContains(t, rec.Body.String(), `<img src="https://media.example.com/arthur.gif" alt="Arthur" referrerpolicy="no-referrer" loading="lazy" decoding="async"/>`, "Pistage")
+	refuteContains(t, rec.Body.String(), "evil.example")
+	if policy := rec.Header().Get("Content-Security-Policy"); !strings.Contains(policy, "img-src 'self' data: https://media.example.com;") {
+		t.Fatalf("conversation policy = %q", policy)
+	}
+
+	without := newChatFixture(t)
+	without.xolo.update(func(x *fakeXolo) { x.reply = "![Arthur](https://media.example.com/arthur.gif)" })
+	body := pageRequest(t, without.handler, without.start(t, "Un GIF ?"), false).Body.String()
+	refuteContains(t, body, "<img")
+}
