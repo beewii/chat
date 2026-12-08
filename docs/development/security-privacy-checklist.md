@@ -92,7 +92,9 @@ deployment's data inventory, list only origins that host no user-published
 content and no open redirect, and keep the list empty unless the purpose
 requires it. Each row holds the adding account's identifier, cleared when
 that member is purged; the origins themselves are configuration, not
-personal data, and are not part of the provisioning export.
+personal data, and are not part of the provisioning export. A refused image
+leaves a notice naming its host as text: nothing is fetched, and the host
+shows only when it is a plain DNS name.
 
 ## Provisioning export data
 

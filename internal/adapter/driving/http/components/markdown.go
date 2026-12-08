@@ -79,9 +79,9 @@ func renderEscapedHTMLBlock(w util.BufWriter, source []byte, node ast.Node, ente
 
 // markdownPolicy is the allowlist applied after rendering, in case a renderer
 // change ever lets model output through. Images are left out: they would load
-// third-party content chosen by the model. markdownImagePolicy adds them for a
-// tenant that allows image origins, and keepAllowedImages then drops every
-// image outside those origins.
+// third-party content chosen by the model. markdownImagePolicy adds them, and
+// filterImages then keeps only those of the tenant's image origins and puts a
+// notice in place of every other.
 var (
 	markdownPolicy      = newMarkdownPolicy(false)
 	markdownImagePolicy = newMarkdownPolicy(true)
@@ -128,18 +128,15 @@ func RenderMarkdown(ctx context.Context, source string) string {
 	if err := markdown.Convert([]byte(source), &rendered); err != nil {
 		return markdownPolicy.Sanitize(templ.EscapeString(source))
 	}
-	origins := imageOriginsFrom(ctx)
-	if len(origins) == 0 {
-		return frameBlocks(ctx, markdownPolicy.Sanitize(rendered.String()))
-	}
-	return frameBlocks(ctx, keepAllowedImages(markdownImagePolicy.Sanitize(rendered.String()), origins))
+	return frameBlocks(ctx, filterImages(ctx, markdownImagePolicy.Sanitize(rendered.String()), imageOriginsFrom(ctx)))
 }
 
-// keepAllowedImages runs on sanitized HTML. It keeps an image whose source is
-// on one of origins, which it asks to load without a referrer, and replaces
-// any other by its alternative text. It drops every image when it cannot
-// parse the HTML.
-func keepAllowedImages(sanitized string, origins []string) string {
+// filterImages runs on sanitized HTML. It keeps an image whose source is on
+// one of origins, which it asks to load without a referrer, and replaces any
+// other by its alternative text and a notice naming the host it would have
+// loaded from, so a member can tell the tenant owner what replies miss. It
+// drops every image when it cannot parse the HTML.
+func filterImages(ctx context.Context, sanitized string, origins []string) string {
 	container := &html.Node{Type: html.ElementNode, Data: "div", DataAtom: atom.Div}
 	nodes, err := html.ParseFragment(strings.NewReader(sanitized), container)
 	if err != nil {
@@ -170,7 +167,10 @@ func keepAllowedImages(sanitized string, origins []string) string {
 			}
 		}
 		if !slices.Contains(origins, imageOrigin(source)) {
-			image.Parent.InsertBefore(&html.Node{Type: html.TextNode, Data: alt}, image)
+			if alt != "" {
+				image.Parent.InsertBefore(&html.Node{Type: html.TextNode, Data: alt + " "}, image)
+			}
+			image.Parent.InsertBefore(blockedImageNotice(ctx, source), image)
 			image.Parent.RemoveChild(image)
 			continue
 		}
@@ -186,6 +186,24 @@ func keepAllowedImages(sanitized string, origins []string) string {
 		}
 	}
 	return result.String()
+}
+
+// blockedImageHost accepts the host of a refused image only as a plain DNS
+// name: the notice shows it, and the model chose it.
+var blockedImageHost = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,62}\.)+[a-z0-9-]{1,63}$`)
+
+// blockedImageNotice is the trusted notice put in place of a refused image.
+// It names the host of source when that host is a plain DNS name.
+func blockedImageNotice(ctx context.Context, source string) *html.Node {
+	text := t(ctx, "markdown.image_blocked_unknown")
+	if parsed, err := url.Parse(source); err == nil {
+		if host := strings.ToLower(parsed.Hostname()); len(host) <= 253 && blockedImageHost.MatchString(host) {
+			text = t(ctx, "markdown.image_blocked", host)
+		}
+	}
+	notice := &html.Node{Type: html.ElementNode, Data: "span", DataAtom: atom.Span, Attr: []html.Attribute{{Key: "class", Val: "image-blocked"}}}
+	notice.AppendChild(&html.Node{Type: html.TextNode, Data: text})
+	return notice
 }
 
 // imageOrigin is https://hostname for an HTTPS URL without credentials or

@@ -185,9 +185,17 @@ func TestRenderMarkdownShowsImagesOfAllowedOriginsOnly(t *testing.T) {
 		t.Errorf("rendered Markdown shows an image outside the allowed origin:\n%s", got)
 	}
 	for _, alt := range []string{"Plain", "Other", "Port", "Credentials", "Data", "Sub"} {
-		if !strings.Contains(got, alt) {
-			t.Errorf("a refused image lost its alternative text %q:\n%s", alt, got)
+		if !strings.Contains(got, alt+` <span class="image-blocked">`) {
+			t.Errorf("a refused image lost its alternative text %q or its notice:\n%s", alt, got)
 		}
+	}
+	for _, host := range []string{"evil.example", "sub.media.example.com"} {
+		if !strings.Contains(got, "Contenu tiers provenant de "+host+" retiré conformément à la politique de sécurité.") {
+			t.Errorf("no notice names %s:\n%s", host, got)
+		}
+	}
+	if !strings.Contains(got, `<span class="image-blocked">Contenu tiers retiré conformément à la politique de sécurité.</span>`) {
+		t.Errorf("the data image has no notice without a host:\n%s", got)
 	}
 	if regexp.MustCompile(`<[a-z][^>]*\s(on[a-z]+|style)=`).MatchString(got) {
 		t.Errorf("rendered Markdown carries an active attribute:\n%s", got)
@@ -198,6 +206,24 @@ func TestRenderMarkdownShowsNoImageWithoutOrigins(t *testing.T) {
 	for _, ctx := range []context.Context{context.Background(), WithImageOrigins(context.Background(), nil)} {
 		if got := RenderMarkdown(ctx, "![A knight](https://media.example.com/knight.gif)"); strings.Contains(got, "<img") {
 			t.Errorf("rendered Markdown shows an image without any allowed origin: %s", got)
+		}
+	}
+}
+
+func TestRenderMarkdownNamesOnlyAPlainHostInTheNotice(t *testing.T) {
+	for source, want := range map[string]string{
+		"![](https://cdn.example.org/a.gif)":       "Contenu tiers provenant de cdn.example.org retiré",
+		"![](https://CDN.Example.org:8443/a.gif)":  "Contenu tiers provenant de cdn.example.org retiré",
+		"![](https://localhost/a.gif)":             "Contenu tiers retiré",
+		"![](https://127.0.0.1/a.gif)":             "Contenu tiers provenant de 127.0.0.1 retiré",
+		"![](https://[::1]/a.gif)":                 "Contenu tiers retiré",
+		"![](https://xn--bcher-kva.example/a.gif)": "Contenu tiers provenant de xn--bcher-kva.example retiré",
+		"![](https://b%C3%BCcher.example/a.gif)":   "Contenu tiers retiré",
+		"![](/relative.gif)":                       "Contenu tiers retiré",
+	} {
+		got := RenderMarkdown(context.Background(), source)
+		if !strings.Contains(got, `<span class="image-blocked">`+want) || strings.Contains(got, "<img") {
+			t.Errorf("Markdown %q rendered %q, want the notice %q", source, got, want)
 		}
 	}
 }

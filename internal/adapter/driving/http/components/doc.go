@@ -34,7 +34,8 @@
 // control of the composer row is 40 px tall (composerPill, composerSelect,
 // roundButton). markdown.go renders a reply's sanitized Markdown, keeps
 // only the images of the origins WithImageOrigins put in the context, each
-// loaded lazily with no referrer, frames its code blocks and tables, and,
+// loaded lazily with no referrer, puts a notice naming the host in place of
+// every other image, frames its code blocks and tables, and,
 // through ReplyMarkdown, turns its
 // stored [n] citations into chips linking to the source cards citedSources
 // draws under the reply (SourceID); both passes run after sanitizing and add

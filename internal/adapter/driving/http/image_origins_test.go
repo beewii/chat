@@ -218,8 +218,9 @@ func TestRepliesShowImagesOfTheTenantOriginsOnly(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("conversation status=%d", rec.Code)
 	}
-	assertContains(t, rec.Body.String(), `<img src="https://media.example.com/arthur.gif" alt="Arthur" referrerpolicy="no-referrer" loading="lazy" decoding="async"/>`, "Pistage")
-	refuteContains(t, rec.Body.String(), "evil.example")
+	assertContains(t, rec.Body.String(), `<img src="https://media.example.com/arthur.gif" alt="Arthur" referrerpolicy="no-referrer" loading="lazy" decoding="async"/>`,
+		`Pistage <span class="image-blocked">Contenu tiers provenant de evil.example retiré conformément à la politique de sécurité.</span>`)
+	refuteContains(t, rec.Body.String(), "evil.example/pixel.gif")
 	if policy := rec.Header().Get("Content-Security-Policy"); !strings.Contains(policy, "img-src 'self' data: https://media.example.com;") {
 		t.Fatalf("conversation policy = %q", policy)
 	}
@@ -227,6 +228,7 @@ func TestRepliesShowImagesOfTheTenantOriginsOnly(t *testing.T) {
 	without := newChatFixture(t)
 	without.xolo.update(func(x *fakeXolo) { x.reply = "![Arthur](https://media.example.com/arthur.gif)" })
 	body := pageRequest(t, without.handler, without.start(t, "Un GIF ?"), false).Body.String()
+	assertContains(t, body, `Arthur <span class="image-blocked">Contenu tiers provenant de media.example.com retiré`)
 	refuteContains(t, body, "<img")
 }
 
@@ -241,8 +243,8 @@ func TestRepliesShowNoImageWhenTheOriginsCannotBeRead(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("conversation status=%d", rec.Code)
 	}
-	assertContains(t, rec.Body.String(), "Voici le GIF :")
-	refuteContains(t, rec.Body.String(), "<img", "media.example.com")
+	assertContains(t, rec.Body.String(), "Voici le GIF :", `Arthur <span class="image-blocked">Contenu tiers provenant de media.example.com retiré`)
+	refuteContains(t, rec.Body.String(), "<img", "media.example.com/arthur.gif")
 	if policy := rec.Header().Get("Content-Security-Policy"); !strings.Contains(policy, "img-src 'self' data:;") {
 		t.Fatalf("conversation policy = %q", policy)
 	}

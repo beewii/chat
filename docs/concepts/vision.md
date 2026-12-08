@@ -30,7 +30,8 @@ images replies show. The member's browser then loads each image a reply
 points to on those origins, with no referrer. Its URL is written by the
 model, so the origin may learn from it part of the conversation, besides the
 member's address; the console says so where the owner lists them. No origin
-is allowed by default, and images from any other origin are never shown.
+is allowed by default, and images from any other origin are never shown: a
+notice naming their host takes their place, so a member can report it.
 
 Out of that path, the chat may read from Xolo's provisioning API what the
 gateway applies to each model, such as its pseudonymization rules, so that it

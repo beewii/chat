@@ -211,6 +211,8 @@
   "markdown.code": "Code %s",
   "markdown.copy_code": "Copier le code %s",
   "markdown.copy": "Copier",
+  "markdown.image_blocked": "Contenu tiers provenant de %s retiré conformément à la politique de sécurité.",
+  "markdown.image_blocked_unknown": "Contenu tiers retiré conformément à la politique de sécurité.",
   "markdown.table": "Tableau, défilable horizontalement",
 
   "chat.new_title": "Nouvelle conversation - %s",

@@ -211,6 +211,8 @@
   "markdown.code": "Code %s",
   "markdown.copy_code": "Copy code %s",
   "markdown.copy": "Copy",
+  "markdown.image_blocked": "Third-party content from %s removed in accordance with the security policy.",
+  "markdown.image_blocked_unknown": "Third-party content removed in accordance with the security policy.",
   "markdown.table": "Table, scrolls horizontally",
 
   "chat.new_title": "New conversation - %s",
