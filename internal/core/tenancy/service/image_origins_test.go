@@ -20,10 +20,10 @@ func (s *fakeImageOriginStore) ListImageOrigins(_ context.Context, tenantID stri
 	return s.origins, nil
 }
 
-func (s *fakeImageOriginStore) AddImageOrigin(_ context.Context, actor domain.Actor, origin string) (domain.ImageOrigin, error) {
+func (s *fakeImageOriginStore) AddImageOrigin(_ context.Context, actor domain.Actor, origin string) (domain.ImageOrigin, bool, error) {
 	s.calls++
 	s.added = origin
-	return domain.ImageOrigin{TenantID: actor.TenantID, Origin: origin, CreatedBy: actor.UserID}, nil
+	return domain.ImageOrigin{TenantID: actor.TenantID, Origin: origin, CreatedBy: actor.UserID}, true, nil
 }
 
 func (s *fakeImageOriginStore) RemoveImageOrigin(_ context.Context, _ domain.Actor, origin string) error {
@@ -39,7 +39,7 @@ func TestImageOriginsRefuseAMemberWithoutTouchingTheStore(t *testing.T) {
 	if _, err := origins.List(ctx, tenantMember()); !errors.Is(err, domain.ErrForbidden) {
 		t.Fatalf("List error = %v", err)
 	}
-	if _, err := origins.Add(ctx, tenantMember(), "https://media.example.com"); !errors.Is(err, domain.ErrForbidden) {
+	if _, _, err := origins.Add(ctx, tenantMember(), "https://media.example.com"); !errors.Is(err, domain.ErrForbidden) {
 		t.Fatalf("Add error = %v", err)
 	}
 	if err := origins.Remove(ctx, tenantMember(), "https://media.example.com"); !errors.Is(err, domain.ErrForbidden) {
@@ -54,11 +54,11 @@ func TestImageOriginsNormalizeBeforeTheStore(t *testing.T) {
 	ctx := context.Background()
 	store := &fakeImageOriginStore{}
 	origins := NewImageOrigins(store)
-	if _, err := origins.Add(ctx, tenantOwner(), " HTTPS://Media.Example.com/ "); err != nil || store.added != "https://media.example.com" {
+	if _, _, err := origins.Add(ctx, tenantOwner(), " HTTPS://Media.Example.com/ "); err != nil || store.added != "https://media.example.com" {
 		t.Fatalf("Add = %q, %v", store.added, err)
 	}
 	var validation *domain.ValidationError
-	if _, err := origins.Add(ctx, tenantOwner(), "http://media.example.com"); !errors.As(err, &validation) {
+	if _, _, err := origins.Add(ctx, tenantOwner(), "http://media.example.com"); !errors.As(err, &validation) {
 		t.Fatalf("Add of an HTTP origin error = %v", err)
 	}
 	if err := origins.Remove(ctx, tenantOwner(), "not an origin"); !errors.Is(err, domain.ErrNotFound) {

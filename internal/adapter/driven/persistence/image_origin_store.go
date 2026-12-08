@@ -43,8 +43,9 @@ func (s *ImageOriginStore) ListImageOrigins(ctx context.Context, tenantID string
 	return result, nil
 }
 
-func (s *ImageOriginStore) AddImageOrigin(ctx context.Context, actor domain.Actor, origin string) (domain.ImageOrigin, error) {
+func (s *ImageOriginStore) AddImageOrigin(ctx context.Context, actor domain.Actor, origin string) (domain.ImageOrigin, bool, error) {
 	item := domain.ImageOrigin{TenantID: actor.TenantID, Origin: origin}
+	added := false
 	err := withTenant(ctx, s.pool, actor.TenantID, func(tx pgx.Tx) error {
 		if err := checkTenant(ctx, tx, actor.TenantID, true); err != nil {
 			return err
@@ -69,13 +70,14 @@ func (s *ImageOriginStore) AddImageOrigin(ctx context.Context, actor domain.Acto
 		if count >= domain.MaxImageOrigins {
 			return domain.ErrConflict
 		}
+		added = true
 		return tx.QueryRow(ctx, `INSERT INTO image_origins (tenant_id, origin, created_by) VALUES ($1, $2, $3)
 			RETURNING COALESCE(created_by::text, ''), created_at`, actor.TenantID, origin, actor.UserID).Scan(&item.CreatedBy, &item.CreatedAt)
 	})
 	if err != nil {
-		return domain.ImageOrigin{}, imageOriginError("add image origin", err)
+		return domain.ImageOrigin{}, false, imageOriginError("add image origin", err)
 	}
-	return item, nil
+	return item, added, nil
 }
 
 func (s *ImageOriginStore) RemoveImageOrigin(ctx context.Context, actor domain.Actor, origin string) error {

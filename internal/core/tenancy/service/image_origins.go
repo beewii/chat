@@ -10,10 +10,11 @@ import (
 // ImageOriginStore persists the image origins of a tenant. AddImageOrigin
 // takes the lifecycle guard, refuses a tenant that already holds
 // domain.MaxImageOrigins origins with ErrConflict and treats an origin already
-// listed as a no-op; RemoveImageOrigin treats a missing origin as one too.
+// listed as a no-op, reporting whether it inserted one; RemoveImageOrigin
+// treats a missing origin as a no-op too.
 type ImageOriginStore interface {
 	ListImageOrigins(context.Context, string) ([]domain.ImageOrigin, error)
-	AddImageOrigin(context.Context, domain.Actor, string) (domain.ImageOrigin, error)
+	AddImageOrigin(context.Context, domain.Actor, string) (domain.ImageOrigin, bool, error)
 	RemoveImageOrigin(context.Context, domain.Actor, string) error
 }
 
@@ -54,19 +55,20 @@ func (s *ImageOrigins) Allowed(ctx context.Context, tenantID string) ([]string, 
 	return result, nil
 }
 
-func (s *ImageOrigins) Add(ctx context.Context, actor domain.Actor, origin string) (domain.ImageOrigin, error) {
+// Add lists an origin and reports whether it was not listed yet.
+func (s *ImageOrigins) Add(ctx context.Context, actor domain.Actor, origin string) (domain.ImageOrigin, bool, error) {
 	actor, err := authorizeTenant(actor, domain.PermissionManageImageOrigins)
 	if err != nil {
-		return domain.ImageOrigin{}, err
+		return domain.ImageOrigin{}, false, err
 	}
 	if origin, err = domain.NormalizeImageOrigin(origin); err != nil {
-		return domain.ImageOrigin{}, err
+		return domain.ImageOrigin{}, false, err
 	}
-	result, err := s.store.AddImageOrigin(ctx, actor, origin)
+	result, added, err := s.store.AddImageOrigin(ctx, actor, origin)
 	if err != nil {
-		return domain.ImageOrigin{}, fmt.Errorf("add image origin: %w", err)
+		return domain.ImageOrigin{}, false, fmt.Errorf("add image origin: %w", err)
 	}
-	return result, nil
+	return result, added, nil
 }
 
 func (s *ImageOrigins) Remove(ctx context.Context, actor domain.Actor, origin string) error {

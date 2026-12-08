@@ -1,7 +1,9 @@
 package httpadapter
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -19,9 +21,13 @@ import (
 type memoryImageOrigins struct {
 	origins []tenantdomain.ImageOrigin
 	actor   tenantdomain.Actor
+	listErr error
 }
 
 func (s *memoryImageOrigins) ListImageOrigins(_ context.Context, tenantID string) ([]tenantdomain.ImageOrigin, error) {
+	if s.listErr != nil {
+		return nil, s.listErr
+	}
 	var result []tenantdomain.ImageOrigin
 	for _, item := range s.origins {
 		if item.TenantID == tenantID {
@@ -31,14 +37,19 @@ func (s *memoryImageOrigins) ListImageOrigins(_ context.Context, tenantID string
 	return result, nil
 }
 
-func (s *memoryImageOrigins) AddImageOrigin(_ context.Context, actor tenantdomain.Actor, origin string) (tenantdomain.ImageOrigin, error) {
+func (s *memoryImageOrigins) AddImageOrigin(_ context.Context, actor tenantdomain.Actor, origin string) (tenantdomain.ImageOrigin, bool, error) {
 	s.actor = actor
+	for _, item := range s.origins {
+		if item.TenantID == actor.TenantID && item.Origin == origin {
+			return item, false, nil
+		}
+	}
 	if len(s.origins) >= tenantdomain.MaxImageOrigins {
-		return tenantdomain.ImageOrigin{}, tenantdomain.ErrConflict
+		return tenantdomain.ImageOrigin{}, false, tenantdomain.ErrConflict
 	}
 	item := tenantdomain.ImageOrigin{TenantID: actor.TenantID, Origin: origin, CreatedBy: actor.UserID, CreatedAt: time.Date(2026, 12, 8, 9, 0, 0, 0, time.UTC)}
 	s.origins = append(s.origins, item)
-	return item, nil
+	return item, true, nil
 }
 
 func (s *memoryImageOrigins) RemoveImageOrigin(_ context.Context, actor tenantdomain.Actor, origin string) error {
@@ -54,7 +65,11 @@ func (s *memoryImageOrigins) RemoveImageOrigin(_ context.Context, actor tenantdo
 }
 
 func newImageOriginsTestHandler(auth *fakeAuth, tenancy *fakeTenancy, store *memoryImageOrigins) http.Handler {
-	return NewHandler(Options{DefaultLocale: "fr", Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Readiness: fakeReadiness{}, Auth: auth, Tenancy: tenancy,
+	return newImageOriginsLoggingHandler(auth, tenancy, store, io.Discard)
+}
+
+func newImageOriginsLoggingHandler(auth *fakeAuth, tenancy *fakeTenancy, store *memoryImageOrigins, logs io.Writer) http.Handler {
+	return NewHandler(Options{DefaultLocale: "fr", Logger: slog.New(slog.NewTextHandler(logs, nil)), Readiness: fakeReadiness{}, Auth: auth, Tenancy: tenancy,
 		BaseURL: "http://app.localhost:8080", SessionTTL: time.Hour, AuthRequestTTL: 10 * time.Minute, AuthHandoffTTL: time.Minute,
 		AuthRateLimitPerClient: 30, AuthRateLimitGlobal: 100, Development: true, ImageOrigins: tenantservice.NewImageOrigins(store)})
 }
@@ -120,6 +135,21 @@ func TestAdminImageOriginsAddAndRemove(t *testing.T) {
 	rec = postImageOrigin(handler, "/admin/images/remove", "origin=https%3A%2F%2Fmedia.example.com", false)
 	if rec.Code != http.StatusSeeOther || len(store.origins) != 0 {
 		t.Fatalf("remove status=%d origins=%+v", rec.Code, store.origins)
+	}
+}
+
+func TestAdminImageOriginsLogOnlyAnOriginActuallyAdded(t *testing.T) {
+	auth, tenancy := ownerFakes()
+	store := &memoryImageOrigins{}
+	var logs bytes.Buffer
+	handler := newImageOriginsLoggingHandler(auth, tenancy, store, &logs)
+	for range 2 {
+		if rec := postImageOrigin(handler, "/admin/images", "origin=https%3A%2F%2Fmedia.example.com", false); rec.Code != http.StatusSeeOther {
+			t.Fatalf("add status=%d", rec.Code)
+		}
+	}
+	if got := strings.Count(logs.String(), `msg="image origin added"`); got != 1 || len(store.origins) != 1 {
+		t.Fatalf("logged %d additions for %d origins:\n%s", got, len(store.origins), logs.String())
 	}
 }
 
@@ -189,4 +219,22 @@ func TestRepliesShowImagesOfTheTenantOriginsOnly(t *testing.T) {
 	without.xolo.update(func(x *fakeXolo) { x.reply = "![Arthur](https://media.example.com/arthur.gif)" })
 	body := pageRequest(t, without.handler, without.start(t, "Un GIF ?"), false).Body.String()
 	refuteContains(t, body, "<img")
+}
+
+func TestRepliesShowNoImageWhenTheOriginsCannotBeRead(t *testing.T) {
+	store := &memoryImageOrigins{
+		origins: []tenantdomain.ImageOrigin{{TenantID: httpTenantID, Origin: "https://media.example.com"}},
+		listErr: errors.New("database unavailable"),
+	}
+	fixture := newChatFixtureWithImages(t, nil, nil, tenantservice.NewImageOrigins(store))
+	fixture.xolo.update(func(x *fakeXolo) { x.reply = "Voici le GIF : ![Arthur](https://media.example.com/arthur.gif)" })
+	rec := pageRequest(t, fixture.handler, fixture.start(t, "Un GIF ?"), false)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("conversation status=%d", rec.Code)
+	}
+	assertContains(t, rec.Body.String(), "Voici le GIF :")
+	refuteContains(t, rec.Body.String(), "<img", "media.example.com")
+	if policy := rec.Header().Get("Content-Security-Policy"); !strings.Contains(policy, "img-src 'self' data:;") {
+		t.Fatalf("conversation policy = %q", policy)
+	}
 }

@@ -13,7 +13,7 @@ import (
 type imageOriginManager interface {
 	List(context.Context, tenantdomain.Actor) ([]tenantdomain.ImageOrigin, error)
 	Allowed(context.Context, string) ([]string, error)
-	Add(context.Context, tenantdomain.Actor, string) (tenantdomain.ImageOrigin, error)
+	Add(context.Context, tenantdomain.Actor, string) (tenantdomain.ImageOrigin, bool, error)
 	Remove(context.Context, tenantdomain.Actor, string) error
 }
 
@@ -93,7 +93,7 @@ func (h *handler) adminAddImageOrigin(w http.ResponseWriter, r *http.Request) {
 	}
 	draft := r.PostFormValue("origin")
 	actor := actorFromRequest(r)
-	item, err := h.imageOrigins.Add(r.Context(), actor, draft)
+	item, added, err := h.imageOrigins.Add(r.Context(), actor, draft)
 	var validation *tenantdomain.ValidationError
 	switch {
 	case errors.As(err, &validation):
@@ -106,8 +106,11 @@ func (h *handler) adminAddImageOrigin(w http.ResponseWriter, r *http.Request) {
 		h.tenancyFailure(w, r, "add image origin", err)
 		return
 	}
-	// The origin is configuration, not content: it may be logged.
-	h.logger.InfoContext(r.Context(), "image origin added", "tenant_id", actor.TenantID, "actor_user_id", actor.UserID, "origin", item.Origin)
+	// The origin is configuration, not content: it may be logged. A
+	// repeated one changed nothing and leaves no line.
+	if added {
+		h.logger.InfoContext(r.Context(), "image origin added", "tenant_id", actor.TenantID, "actor_user_id", actor.UserID, "origin", item.Origin)
+	}
 	http.Redirect(w, r, "/admin/images", http.StatusSeeOther)
 }
 

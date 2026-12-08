@@ -50,15 +50,15 @@ func TestImageOriginStoreIsolationBoundAndLifecycle(t *testing.T) {
 	actorB := domain.Actor{TenantID: tenantB, UserID: ownerB, RequestID: strings.Repeat("b", 32)}
 
 	// An addition records its author, and a repeated one is a no-op.
-	first, err := store.AddImageOrigin(ctx, actorA, "https://media.example.com")
-	if err != nil || first.CreatedBy != leaver || first.CreatedAt.IsZero() {
-		t.Fatalf("add = %+v, %v", first, err)
+	first, added, err := store.AddImageOrigin(ctx, actorA, "https://media.example.com")
+	if err != nil || !added || first.CreatedBy != leaver || first.CreatedAt.IsZero() {
+		t.Fatalf("add = %+v, %v, %v", first, added, err)
 	}
-	again, err := store.AddImageOrigin(ctx, domain.Actor{TenantID: tenantA, UserID: keeper}, "https://media.example.com")
-	if err != nil || again.CreatedBy != leaver || !again.CreatedAt.Equal(first.CreatedAt) {
-		t.Fatalf("repeated add = %+v, %v", again, err)
+	again, added, err := store.AddImageOrigin(ctx, domain.Actor{TenantID: tenantA, UserID: keeper}, "https://media.example.com")
+	if err != nil || added || again.CreatedBy != leaver || !again.CreatedAt.Equal(first.CreatedAt) {
+		t.Fatalf("repeated add = %+v, %v, %v", again, added, err)
 	}
-	if _, err := store.AddImageOrigin(ctx, actorB, "https://other.example.com"); err != nil {
+	if _, _, err := store.AddImageOrigin(ctx, actorB, "https://other.example.com"); err != nil {
 		t.Fatal(err)
 	}
 	listed, err := store.ListImageOrigins(ctx, tenantA)
@@ -90,14 +90,14 @@ func TestImageOriginStoreIsolationBoundAndLifecycle(t *testing.T) {
 
 	// The bound counts the stored origins of the tenant.
 	for index := 1; index < domain.MaxImageOrigins; index++ {
-		if _, err := store.AddImageOrigin(ctx, actorA, fmt.Sprintf("https://m%d.example.com", index)); err != nil {
+		if _, _, err := store.AddImageOrigin(ctx, actorA, fmt.Sprintf("https://m%d.example.com", index)); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := store.AddImageOrigin(ctx, actorA, "https://one-more.example.com"); !errors.Is(err, domain.ErrConflict) {
+	if _, _, err := store.AddImageOrigin(ctx, actorA, "https://one-more.example.com"); !errors.Is(err, domain.ErrConflict) {
 		t.Fatalf("add past the bound: %v", err)
 	}
-	if _, err := store.AddImageOrigin(ctx, actorA, "https://media.example.com"); err != nil {
+	if _, _, err := store.AddImageOrigin(ctx, actorA, "https://media.example.com"); err != nil {
 		t.Fatalf("repeated add at the bound: %v", err)
 	}
 	if err := store.RemoveImageOrigin(ctx, actorA, "https://m1.example.com"); err != nil {
@@ -111,7 +111,7 @@ func TestImageOriginStoreIsolationBoundAndLifecycle(t *testing.T) {
 	}
 
 	// An unknown tenant is not found.
-	if _, err := store.AddImageOrigin(ctx, domain.Actor{TenantID: unknown, UserID: leaver}, "https://media.example.com"); !errors.Is(err, domain.ErrNotFound) {
+	if _, _, err := store.AddImageOrigin(ctx, domain.Actor{TenantID: unknown, UserID: leaver}, "https://media.example.com"); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("unknown tenant add: %v", err)
 	}
 
@@ -140,7 +140,7 @@ func TestImageOriginStoreIsolationBoundAndLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.AddImageOrigin(ctx, actorB, "https://late.example.com"); !errors.Is(err, domain.ErrDeleted) {
+	if _, _, err := store.AddImageOrigin(ctx, actorB, "https://late.example.com"); !errors.Is(err, domain.ErrDeleted) {
 		t.Fatalf("add to a tenant pending deletion: %v", err)
 	}
 	if err := store.RemoveImageOrigin(ctx, actorB, "https://other.example.com"); !errors.Is(err, domain.ErrDeleted) {

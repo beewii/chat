@@ -64,12 +64,18 @@ func TestRenderMarkdownNeutralizesActiveContent(t *testing.T) {
 // fuzzActiveMarkup is activeMarkup without div, which the trusted table
 // frame uses; copyIcon is the icon of the trusted copy button.
 var (
-	copyIcon         = regexp.MustCompile(`(?s)<svg[^>]*class="lucide lucide-copy"[^>]*>.*?</svg>`)
+	copyIcon = regexp.MustCompile(`(?s)<svg[^>]*class="lucide lucide-copy"[^>]*>.*?</svg>`)
+	// fuzzAllowedImage is the only image a reply may carry: the rebuilt
+	// element of an origin the context allows, here fuzzImageOrigin.
+	fuzzAllowedImage = regexp.MustCompile(`<img src="https://media\.example\.com/[^"\s]*" alt="[^"]*" referrerpolicy="no-referrer" loading="lazy" decoding="async"/>`)
 	fuzzActiveMarkup = regexp.MustCompile(`<(script|img|iframe|style|input|object|embed|form|svg|math|link|meta|base)\b|<[a-z][^>]*\s(on[a-z]+|style|src|srcdoc|formaction)=|href="\s*(javascript|data|vbscript):`)
 )
 
+const fuzzImageOrigin = "https://media.example.com"
+
 // FuzzRenderMarkdown checks that no model reply renders active markup,
-// whatever goldmark, the sanitizer policy or the frames become.
+// whatever goldmark, the sanitizer policies or the frames become: without
+// image origins, and with one, where only its rebuilt images may remain.
 func FuzzRenderMarkdown(f *testing.F) {
 	for _, seed := range []string{
 		"# Title\n\n**bold** [docs](https://example.com)",
@@ -83,12 +89,19 @@ func FuzzRenderMarkdown(f *testing.F) {
 		"```\n</code></pre><script>alert(1)</script>\n```",
 		"<svg onload=alert(1)>",
 		"<iframe srcdoc=\"<script>alert(1)</script>\"></iframe>",
+		"![gif](https://media.example.com/a.gif) ![pixel](https://evil.example/p.gif)",
+		"<img src=\"https://media.example.com/a.gif\" onerror=\"alert(1)\" style=\"x\">",
+		"![x](https://media.example.com:8443/a.gif) ![y](http://media.example.com/a.gif) ![z](https://u@media.example.com/a.gif)",
 	} {
 		f.Add(seed)
 	}
 	f.Fuzz(func(t *testing.T, source string) {
 		if got := copyIcon.ReplaceAllString(strings.ToLower(RenderMarkdown(context.Background(), source)), ""); fuzzActiveMarkup.MatchString(got) {
 			t.Errorf("Markdown %q rendered active markup: %q", source, got)
+		}
+		withImages := RenderMarkdown(WithImageOrigins(context.Background(), []string{fuzzImageOrigin}), source)
+		if got := fuzzAllowedImage.ReplaceAllString(copyIcon.ReplaceAllString(strings.ToLower(withImages), ""), ""); fuzzActiveMarkup.MatchString(got) {
+			t.Errorf("Markdown %q rendered active markup with an image origin: %q", source, got)
 		}
 	})
 }
