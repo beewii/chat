@@ -100,11 +100,11 @@ func TestImageOriginStoreIsolationBoundAndLifecycle(t *testing.T) {
 	if _, _, err := store.AddImageOrigin(ctx, actorA, "https://media.example.com"); err != nil {
 		t.Fatalf("repeated add at the bound: %v", err)
 	}
-	if err := store.RemoveImageOrigin(ctx, actorA, "https://m1.example.com"); err != nil {
-		t.Fatal(err)
+	if removed, err := store.RemoveImageOrigin(ctx, actorA, "https://m1.example.com"); err != nil || !removed {
+		t.Fatalf("remove = %v, %v", removed, err)
 	}
-	if err := store.RemoveImageOrigin(ctx, actorA, "https://missing.example.com"); err != nil {
-		t.Fatalf("removing a missing origin: %v", err)
+	if removed, err := store.RemoveImageOrigin(ctx, actorA, "https://missing.example.com"); err != nil || removed {
+		t.Fatalf("removing a missing origin = %v, %v", removed, err)
 	}
 	if listed, err = store.ListImageOrigins(ctx, tenantA); err != nil || len(listed) != domain.MaxImageOrigins-1 {
 		t.Fatalf("tenant A lists %d origins, %v", len(listed), err)
@@ -143,7 +143,7 @@ func TestImageOriginStoreIsolationBoundAndLifecycle(t *testing.T) {
 	if _, _, err := store.AddImageOrigin(ctx, actorB, "https://late.example.com"); !errors.Is(err, domain.ErrDeleted) {
 		t.Fatalf("add to a tenant pending deletion: %v", err)
 	}
-	if err := store.RemoveImageOrigin(ctx, actorB, "https://other.example.com"); !errors.Is(err, domain.ErrDeleted) {
+	if _, err := store.RemoveImageOrigin(ctx, actorB, "https://other.example.com"); !errors.Is(err, domain.ErrDeleted) {
 		t.Fatalf("remove from a tenant pending deletion: %v", err)
 	}
 	if listed, err := store.ListImageOrigins(ctx, tenantB); err != nil || len(listed) != 1 {

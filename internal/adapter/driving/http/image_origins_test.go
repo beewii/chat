@@ -52,7 +52,7 @@ func (s *memoryImageOrigins) AddImageOrigin(_ context.Context, actor tenantdomai
 	return item, true, nil
 }
 
-func (s *memoryImageOrigins) RemoveImageOrigin(_ context.Context, actor tenantdomain.Actor, origin string) error {
+func (s *memoryImageOrigins) RemoveImageOrigin(_ context.Context, actor tenantdomain.Actor, origin string) (bool, error) {
 	s.actor = actor
 	kept := s.origins[:0]
 	for _, item := range s.origins {
@@ -60,8 +60,9 @@ func (s *memoryImageOrigins) RemoveImageOrigin(_ context.Context, actor tenantdo
 			kept = append(kept, item)
 		}
 	}
+	removed := len(kept) < len(s.origins)
 	s.origins = kept
-	return nil
+	return removed, nil
 }
 
 func newImageOriginsTestHandler(auth *fakeAuth, tenancy *fakeTenancy, store *memoryImageOrigins) http.Handler {
@@ -138,7 +139,7 @@ func TestAdminImageOriginsAddAndRemove(t *testing.T) {
 	}
 }
 
-func TestAdminImageOriginsLogOnlyAnOriginActuallyAdded(t *testing.T) {
+func TestAdminImageOriginsLogOnlyActualChanges(t *testing.T) {
 	auth, tenancy := ownerFakes()
 	store := &memoryImageOrigins{}
 	var logs bytes.Buffer
@@ -150,6 +151,14 @@ func TestAdminImageOriginsLogOnlyAnOriginActuallyAdded(t *testing.T) {
 	}
 	if got := strings.Count(logs.String(), `msg="image origin added"`); got != 1 || len(store.origins) != 1 {
 		t.Fatalf("logged %d additions for %d origins:\n%s", got, len(store.origins), logs.String())
+	}
+	for range 2 {
+		if rec := postImageOrigin(handler, "/admin/images/remove", "origin=https%3A%2F%2Fmedia.example.com", false); rec.Code != http.StatusSeeOther {
+			t.Fatalf("remove status=%d", rec.Code)
+		}
+	}
+	if got := strings.Count(logs.String(), `msg="image origin removed"`); got != 1 || len(store.origins) != 0 {
+		t.Fatalf("logged %d removals, %d origins left:\n%s", got, len(store.origins), logs.String())
 	}
 }
 

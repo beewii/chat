@@ -80,15 +80,20 @@ func (s *ImageOriginStore) AddImageOrigin(ctx context.Context, actor domain.Acto
 	return item, added, nil
 }
 
-func (s *ImageOriginStore) RemoveImageOrigin(ctx context.Context, actor domain.Actor, origin string) error {
+func (s *ImageOriginStore) RemoveImageOrigin(ctx context.Context, actor domain.Actor, origin string) (bool, error) {
+	removed := false
 	err := withTenant(ctx, s.pool, actor.TenantID, func(tx pgx.Tx) error {
 		if err := checkTenant(ctx, tx, actor.TenantID, true); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, `DELETE FROM image_origins WHERE tenant_id = $1 AND origin = $2`, actor.TenantID, origin)
+		tag, err := tx.Exec(ctx, `DELETE FROM image_origins WHERE tenant_id = $1 AND origin = $2`, actor.TenantID, origin)
+		removed = tag.RowsAffected() > 0
 		return err
 	})
-	return imageOriginError("remove image origin", err)
+	if err != nil {
+		return false, imageOriginError("remove image origin", err)
+	}
+	return removed, nil
 }
 
 func imageOriginError(action string, err error) error {

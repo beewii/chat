@@ -26,10 +26,10 @@ func (s *fakeImageOriginStore) AddImageOrigin(_ context.Context, actor domain.Ac
 	return domain.ImageOrigin{TenantID: actor.TenantID, Origin: origin, CreatedBy: actor.UserID}, true, nil
 }
 
-func (s *fakeImageOriginStore) RemoveImageOrigin(_ context.Context, _ domain.Actor, origin string) error {
+func (s *fakeImageOriginStore) RemoveImageOrigin(_ context.Context, _ domain.Actor, origin string) (bool, error) {
 	s.calls++
 	s.removed = origin
-	return nil
+	return true, nil
 }
 
 func TestImageOriginsRefuseAMemberWithoutTouchingTheStore(t *testing.T) {
@@ -42,7 +42,7 @@ func TestImageOriginsRefuseAMemberWithoutTouchingTheStore(t *testing.T) {
 	if _, _, err := origins.Add(ctx, tenantMember(), "https://media.example.com"); !errors.Is(err, domain.ErrForbidden) {
 		t.Fatalf("Add error = %v", err)
 	}
-	if err := origins.Remove(ctx, tenantMember(), "https://media.example.com"); !errors.Is(err, domain.ErrForbidden) {
+	if _, err := origins.Remove(ctx, tenantMember(), "https://media.example.com"); !errors.Is(err, domain.ErrForbidden) {
 		t.Fatalf("Remove error = %v", err)
 	}
 	if store.calls != 0 {
@@ -61,10 +61,10 @@ func TestImageOriginsNormalizeBeforeTheStore(t *testing.T) {
 	if _, _, err := origins.Add(ctx, tenantOwner(), "http://media.example.com"); !errors.As(err, &validation) {
 		t.Fatalf("Add of an HTTP origin error = %v", err)
 	}
-	if err := origins.Remove(ctx, tenantOwner(), "not an origin"); !errors.Is(err, domain.ErrNotFound) {
+	if _, err := origins.Remove(ctx, tenantOwner(), "not an origin"); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("Remove of an invalid origin error = %v", err)
 	}
-	if err := origins.Remove(ctx, tenantOwner(), "https://MEDIA.example.com"); err != nil || store.removed != "https://media.example.com" {
+	if _, err := origins.Remove(ctx, tenantOwner(), "https://MEDIA.example.com"); err != nil || store.removed != "https://media.example.com" {
 		t.Fatalf("Remove = %q, %v", store.removed, err)
 	}
 }

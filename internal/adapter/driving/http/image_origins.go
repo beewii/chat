@@ -14,7 +14,7 @@ type imageOriginManager interface {
 	List(context.Context, tenantdomain.Actor) ([]tenantdomain.ImageOrigin, error)
 	Allowed(context.Context, string) ([]string, error)
 	Add(context.Context, tenantdomain.Actor, string) (tenantdomain.ImageOrigin, bool, error)
-	Remove(context.Context, tenantdomain.Actor, string) error
+	Remove(context.Context, tenantdomain.Actor, string) (bool, error)
 }
 
 type adminImageOriginsState struct {
@@ -125,11 +125,16 @@ func (h *handler) adminRemoveImageOrigin(w http.ResponseWriter, r *http.Request)
 	}
 	actor := actorFromRequest(r)
 	origin := r.PostFormValue("origin")
-	if err := h.imageOrigins.Remove(r.Context(), actor, origin); err != nil {
+	removed, err := h.imageOrigins.Remove(r.Context(), actor, origin)
+	if err != nil {
 		h.tenancyFailure(w, r, "remove image origin", err)
 		return
 	}
-	removed, _ := tenantdomain.NormalizeImageOrigin(origin)
-	h.logger.InfoContext(r.Context(), "image origin removed", "tenant_id", actor.TenantID, "actor_user_id", actor.UserID, "origin", removed)
+	// Remove accepted the value, so it normalizes; an origin that was not
+	// listed changed nothing and leaves no line.
+	if removed {
+		normalized, _ := tenantdomain.NormalizeImageOrigin(origin)
+		h.logger.InfoContext(r.Context(), "image origin removed", "tenant_id", actor.TenantID, "actor_user_id", actor.UserID, "origin", normalized)
+	}
 	http.Redirect(w, r, "/admin/images", http.StatusSeeOther)
 }
