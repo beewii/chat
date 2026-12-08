@@ -94,7 +94,7 @@ requires it. Each row holds the adding account's identifier, cleared when
 that member is purged; the origins themselves are configuration, not
 personal data, and are not part of the provisioning export. A refused image
 leaves a notice naming its host as text: nothing is fetched, and the host
-shows only when it is a plain DNS name.
+shows only when it is a plain DNS name, never an IP address.
 
 ## Provisioning export data
 

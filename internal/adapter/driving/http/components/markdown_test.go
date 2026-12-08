@@ -194,7 +194,7 @@ func TestRenderMarkdownShowsImagesOfAllowedOriginsOnly(t *testing.T) {
 			t.Errorf("no notice names %s:\n%s", host, got)
 		}
 	}
-	if !strings.Contains(got, `<span class="image-blocked">Contenu tiers retiré conformément à la politique de sécurité.</span>`) {
+	if !strings.Contains(got, `<span class="image-blocked">Image retirée conformément à la politique de sécurité.</span>`) {
 		t.Errorf("the data image has no notice without a host:\n%s", got)
 	}
 	if regexp.MustCompile(`<[a-z][^>]*\s(on[a-z]+|style)=`).MatchString(got) {
@@ -214,12 +214,12 @@ func TestRenderMarkdownNamesOnlyAPlainHostInTheNotice(t *testing.T) {
 	for source, want := range map[string]string{
 		"![](https://cdn.example.org/a.gif)":       "Contenu tiers provenant de cdn.example.org retiré",
 		"![](https://CDN.Example.org:8443/a.gif)":  "Contenu tiers provenant de cdn.example.org retiré",
-		"![](https://localhost/a.gif)":             "Contenu tiers retiré",
-		"![](https://127.0.0.1/a.gif)":             "Contenu tiers provenant de 127.0.0.1 retiré",
-		"![](https://[::1]/a.gif)":                 "Contenu tiers retiré",
+		"![](https://localhost/a.gif)":             "Image retirée",
+		"![](https://127.0.0.1/a.gif)":             "Image retirée",
+		"![](https://[::1]/a.gif)":                 "Image retirée",
 		"![](https://xn--bcher-kva.example/a.gif)": "Contenu tiers provenant de xn--bcher-kva.example retiré",
-		"![](https://b%C3%BCcher.example/a.gif)":   "Contenu tiers retiré",
-		"![](/relative.gif)":                       "Contenu tiers retiré",
+		"![](https://b%C3%BCcher.example/a.gif)":   "Image retirée",
+		"![](/relative.gif)":                       "Image retirée",
 	} {
 		got := RenderMarkdown(context.Background(), source)
 		if !strings.Contains(got, `<span class="image-blocked">`+want) || strings.Contains(got, "<img") {

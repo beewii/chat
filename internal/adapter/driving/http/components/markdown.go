@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"net"
 	"net/url"
 	"regexp"
 	"slices"
@@ -189,7 +190,7 @@ func filterImages(ctx context.Context, sanitized string, origins []string) strin
 }
 
 // blockedImageHost accepts the host of a refused image only as a plain DNS
-// name: the notice shows it, and the model chose it.
+// name, never an IP address: the notice shows it, and the model chose it.
 var blockedImageHost = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,62}\.)+[a-z0-9-]{1,63}$`)
 
 // blockedImageNotice is the trusted notice put in place of a refused image.
@@ -197,7 +198,7 @@ var blockedImageHost = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,62}\.)+[a-z0-
 func blockedImageNotice(ctx context.Context, source string) *html.Node {
 	text := t(ctx, "markdown.image_blocked_unknown")
 	if parsed, err := url.Parse(source); err == nil {
-		if host := strings.ToLower(parsed.Hostname()); len(host) <= 253 && blockedImageHost.MatchString(host) {
+		if host := strings.ToLower(parsed.Hostname()); len(host) <= 253 && blockedImageHost.MatchString(host) && net.ParseIP(host) == nil {
 			text = t(ctx, "markdown.image_blocked", host)
 		}
 	}

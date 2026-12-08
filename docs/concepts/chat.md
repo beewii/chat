@@ -74,9 +74,9 @@ allows them in its Content Security Policy (`img-src`), since an htmx
 navigation keeps the policy of the page it started from, and the Markdown
 keeps an image only when its URL is on one of them, loaded lazily and with no
 referrer. Any other image is replaced by its alternative text and a notice
-that third-party content was removed under the security policy, naming the
-host it would have loaded from when that host is a plain DNS name, so a member
-can tell the tenant owner what replies miss. This holds with no origin listed
+that it was removed under the security policy, naming the host it would have
+loaded from when that host is a plain DNS name rather than an IP address, so a
+member can tell the tenant owner what replies miss. This holds with no origin listed
 too. A change
 applies to a member at their next full page load. The page warns that the
 member's browser loads these images unprompted, so each origin learns the
