@@ -10,6 +10,9 @@ func TestNormalizeImageOrigin(t *testing.T) {
 		{"https://media.example.com", "https://media.example.com"},
 		{"  HTTPS://Media.Example.COM/ ", "https://media.example.com"},
 		{"https://a.b.example.org", "https://a.b.example.org"},
+		{"https://cdn.0x7f.example", "https://cdn.0x7f.example"},
+		{"https://media.example.0xyz", "https://media.example.0xyz"},
+		{"https://1.2.3.example", "https://1.2.3.example"},
 	} {
 		got, err := NormalizeImageOrigin(test.input)
 		if err != nil || got != test.want {
@@ -21,6 +24,7 @@ func TestNormalizeImageOrigin(t *testing.T) {
 		"https://media.example.com/gifs", "https://media.example.com:8443", "https://user@media.example.com",
 		"https://media.example.com/?q=1", "https://media.example.com?", "https://media.example.com#x",
 		"https://*.example.com", "https://localhost", "https://127.0.0.1", "https://[::1]",
+		"https://127.1", "https://127.0.1", "https://0x7f.0.0.1", "https://0177.0.0.1", "https://a.0x", "https://media.example.0xBEEF",
 		"https://exa mple.com", "https://média.example.com", "javascript:alert(1)", "https:media.example.com",
 		"https://media.example.com; script-src *",
 	} {

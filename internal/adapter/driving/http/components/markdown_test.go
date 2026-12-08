@@ -220,6 +220,9 @@ func TestRenderMarkdownNamesOnlyAPlainHostInTheNotice(t *testing.T) {
 		"![](https://xn--bcher-kva.example/a.gif)": "Contenu tiers provenant de xn--bcher-kva.example retiré",
 		"![](https://b%C3%BCcher.example/a.gif)":   "Image retirée",
 		"![](/relative.gif)":                       "Image retirée",
+		"![](https://127.1/a.gif)":                 "Image retirée",
+		"![](https://0x7f.0.0.1/a.gif)":            "Image retirée",
+		"![](https://cdn.0x7f.example/a.gif)":      "Contenu tiers provenant de cdn.0x7f.example retiré",
 	} {
 		got := RenderMarkdown(context.Background(), source)
 		if !strings.Contains(got, `<span class="image-blocked">`+want) || strings.Contains(got, "<img") {

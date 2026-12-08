@@ -37,8 +37,23 @@ func NormalizeImageOrigin(value string) (string, error) {
 		return "", invalid
 	}
 	hostname, err := NormalizeHostname(parsed.Hostname())
-	if err != nil || !strings.Contains(hostname, ".") {
+	if err != nil || !strings.Contains(hostname, ".") || HostEndsInNumber(hostname) {
 		return "", invalid
 	}
 	return "https://" + hostname, nil
+}
+
+// HostEndsInNumber reports whether a browser parses host as an IPv4 address,
+// short and hexadecimal forms such as 127.1 or 0x7f.0.0.1 included, which
+// net.ParseIP does not recognize: its last label is decimal digits, or 0x
+// followed by hexadecimal digits (the URL Standard's ends-in-a-number check).
+func HostEndsInNumber(host string) bool {
+	last := host[strings.LastIndex(host, ".")+1:]
+	digits, base := last, "0123456789"
+	if strings.HasPrefix(last, "0x") || strings.HasPrefix(last, "0X") {
+		digits, base = last[2:], "0123456789abcdefABCDEF"
+	} else if last == "" {
+		return false
+	}
+	return strings.Trim(digits, base) == ""
 }

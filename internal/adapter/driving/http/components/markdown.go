@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"io"
-	"net"
 	"net/url"
 	"regexp"
 	"slices"
@@ -23,6 +22,7 @@ import (
 	"golang.org/x/net/html/atom"
 
 	chatdomain "github.com/beewii/chat/internal/core/chat/domain"
+	tenantdomain "github.com/beewii/chat/internal/core/tenancy/domain"
 )
 
 // markdown shows raw HTML as text and aligns table cells with an attribute,
@@ -198,7 +198,7 @@ var blockedImageHost = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,62}\.)+[a-z0-
 func blockedImageNotice(ctx context.Context, source string) *html.Node {
 	text := t(ctx, "markdown.image_blocked_unknown")
 	if parsed, err := url.Parse(source); err == nil {
-		if host := strings.ToLower(parsed.Hostname()); len(host) <= 253 && blockedImageHost.MatchString(host) && net.ParseIP(host) == nil {
+		if host := strings.ToLower(parsed.Hostname()); len(host) <= 253 && blockedImageHost.MatchString(host) && !tenantdomain.HostEndsInNumber(host) {
 			text = t(ctx, "markdown.image_blocked", host)
 		}
 	}

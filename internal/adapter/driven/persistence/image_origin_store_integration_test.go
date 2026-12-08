@@ -82,7 +82,7 @@ func TestImageOriginStoreIsolationBoundAndLifecycle(t *testing.T) {
 	}
 
 	// The schema refuses anything but a bare HTTPS origin, even from the owner.
-	for _, origin := range []string{"http://media.example.com", "https://media.example.com/x", "https://Media.example.com", "https://localhost", "https://a.example.com; script-src *"} {
+	for _, origin := range []string{"http://media.example.com", "https://media.example.com/x", "https://Media.example.com", "https://localhost", "https://127.1", "https://0x7f.0.0.1", "https://a.example.com; script-src *"} {
 		if _, err := owner.Exec(ctx, `INSERT INTO image_origins (tenant_id, origin) VALUES ($1, $2)`, tenantA, origin); !pgCode(err, "23514") {
 			t.Fatalf("schema accepted %q: %v", origin, err)
 		}

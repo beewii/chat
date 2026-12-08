@@ -3,7 +3,7 @@
 -- shape so no other value can reach the Content Security Policy.
 CREATE TABLE image_origins (
     tenant_id  uuid NOT NULL REFERENCES tenants (id) ON DELETE CASCADE,
-    origin     text NOT NULL CHECK (origin ~ '^https://[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$' AND length(origin) <= 261),
+    origin     text NOT NULL CHECK (origin ~ '^https://[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$' AND origin !~ '\.(0x[0-9a-f]*|[0-9]+)$' AND length(origin) <= 261),
     created_by uuid,
     created_at timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (tenant_id, origin),
