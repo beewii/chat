@@ -263,11 +263,14 @@
 // Replies render as Markdown converted by goldmark, which shows raw HTML as
 // text, then sanitized by an allowlist (components.RenderMarkdown): no
 // styles, links nofollow and noreferrer, and no images but those of the
-// origins the tenant allows. render and the reply stream read them for an
-// authenticated request (withImageOrigins), add them to the img-src directive
-// of the response's Content Security Policy, whatever the page, since an htmx
-// navigation keeps the policy of its first document, and pass them to the
-// Markdown through the context; a failed read keeps every image out. Gateway trouble degrades the pages without failing
+// origins the tenant allows. render reads them for an authenticated request
+// (withImageOrigins), adds them to the img-src directive of the response's
+// Content Security Policy, whatever the page, since an htmx navigation keeps
+// the policy of its first document, and passes them to the Markdown through
+// the context, as the reply stream does without the header
+// (imageOriginsContext); a failed read keeps every image out. The read is
+// memoized per tenant for CHAT_TENANT_CACHE_TTL (cachedImageOrigins), failures
+// included, and a change clears it on the instance that made it. Gateway trouble degrades the pages without failing
 // them: a member keeps reading conversations and drafts are given back.
 // Member messages are rendered as escaped text; no message is logged. Every rendered
 // page and fragment is sent with Cache-Control: no-store, since conversations

@@ -159,8 +159,15 @@ func NewHandler(options Options) http.Handler {
 	if tenancy != nil && options.TenantCacheTTL > 0 {
 		tenancy = newCachedTenancyResolver(tenancy, options.TenantCacheTTL)
 	}
+	var imageOrigins imageOriginManager
+	if options.ImageOrigins != nil {
+		imageOrigins = options.ImageOrigins
+		if options.TenantCacheTTL > 0 {
+			imageOrigins = newCachedImageOrigins(imageOrigins, options.TenantCacheTTL)
+		}
+	}
 	h := &handler{
-		ownership: maps.Clone(options.Ownership), logger: logger, readiness: options.Readiness, auth: options.Auth, tenancy: tenancy, teamConsole: options.Teams, platform: options.Platform, imageOrigins: options.ImageOrigins, plugins: options.Plugins, pluginTransport: newPluginTransport(),
+		ownership: maps.Clone(options.Ownership), logger: logger, readiness: options.Readiness, auth: options.Auth, tenancy: tenancy, teamConsole: options.Teams, platform: options.Platform, imageOrigins: imageOrigins, plugins: options.Plugins, pluginTransport: newPluginTransport(),
 		authOrigin: authOrigin, baseHostname: baseHostname,
 		sessionTTL: options.SessionTTL, authRequestTTL: options.AuthRequestTTL, authHandoffTTL: options.AuthHandoffTTL,
 		secureCookies:              !options.Development,

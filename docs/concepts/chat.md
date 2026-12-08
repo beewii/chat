@@ -78,7 +78,9 @@ that it was removed under the security policy, naming the host it would have
 loaded from when that host is a plain DNS name rather than an IP address, so a
 member can tell the tenant owner what replies miss. This holds with no origin listed
 too. A change
-applies to a member at their next full page load. The page warns that the
+applies to a member at their next full page load, after at most
+`CHAT_TENANT_CACHE_TTL` on an instance other than the one that made it, since
+each instance memoizes the list of a tenant for that window. The page warns that the
 member's browser loads these images unprompted, so each origin learns the
 member's address and whatever the model wrote into the URL. Each origin keeps
 the account that added it, which a member purge clears, and every change is

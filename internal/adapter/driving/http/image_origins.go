@@ -26,27 +26,35 @@ type adminImageOriginsState struct {
 	FieldError string
 }
 
-// imageSourceDirective is the img-src directive of contentSecurityPolicy,
-// which withImageOrigins extends.
-const imageSourceDirective = "img-src 'self' data:"
-
 // withImageOrigins allows the image origins of the signed-in member's tenant
 // in the Content Security Policy of the response and returns the request
 // context carrying them for the Markdown of replies. The whole page gets
 // them, not only the chat: an HTMX navigation keeps the policy of the
 // document it started from. A failed read keeps every image out.
 func (h *handler) withImageOrigins(w http.ResponseWriter, r *http.Request) context.Context {
+	ctx, allowed := h.imageOriginsContext(r)
+	if len(allowed) > 0 {
+		policy := w.Header().Get("Content-Security-Policy")
+		w.Header().Set("Content-Security-Policy", strings.Replace(policy, imageSourceDirective, imageSourceDirective+" "+strings.Join(allowed, " "), 1))
+	}
+	return ctx
+}
+
+// imageOriginsContext is withImageOrigins without the header, for a response
+// that is not a document, such as a reply stream: the page it feeds already
+// allows the same origins.
+func (h *handler) imageOriginsContext(r *http.Request) (context.Context, []string) {
 	if h.imageOrigins == nil || identityFromRequest(r).ID == "" {
-		return r.Context()
+		return r.Context(), nil
 	}
 	tenantID := tenantFromRequest(r).ID
 	if tenantID == "" {
-		return r.Context()
+		return r.Context(), nil
 	}
 	origins, err := h.imageOrigins.Allowed(r.Context(), tenantID)
 	if err != nil {
 		h.logger.WarnContext(r.Context(), "read image origins", "error", err)
-		return r.Context()
+		return r.Context(), nil
 	}
 	allowed := make([]string, 0, len(origins))
 	for _, origin := range origins {
@@ -57,11 +65,9 @@ func (h *handler) withImageOrigins(w http.ResponseWriter, r *http.Request) conte
 		}
 	}
 	if len(allowed) == 0 {
-		return r.Context()
+		return r.Context(), nil
 	}
-	policy := w.Header().Get("Content-Security-Policy")
-	w.Header().Set("Content-Security-Policy", strings.Replace(policy, imageSourceDirective, imageSourceDirective+" "+strings.Join(allowed, " "), 1))
-	return appcomponents.WithImageOrigins(r.Context(), allowed)
+	return appcomponents.WithImageOrigins(r.Context(), allowed), allowed
 }
 
 func (h *handler) adminImageOrigins(w http.ResponseWriter, r *http.Request) {

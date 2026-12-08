@@ -36,6 +36,10 @@ func (h requestIDHandler) WithGroup(name string) slog.Handler {
 	return requestIDHandler{Handler: h.Handler.WithGroup(name)}
 }
 
+// imageSourceDirective is the img-src directive of contentSecurityPolicy,
+// which withImageOrigins extends.
+const imageSourceDirective = "img-src 'self' data:"
+
 // contentSecurityPolicy builds the shared policy. Browsers enforce form-action
 // against redirects from form submissions, so the policy includes the
 // configured base and provider origins used by authentication.
@@ -47,7 +51,7 @@ func contentSecurityPolicy(formActions []string) string {
 			policy += " " + parsed.Scheme + "://" + parsed.Host
 		}
 	}
-	return policy + "; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'"
+	return policy + "; script-src 'self'; style-src 'self'; " + imageSourceDirective + "; font-src 'self'; connect-src 'self'"
 }
 
 // securityHeaders sends the response headers every route shares.
