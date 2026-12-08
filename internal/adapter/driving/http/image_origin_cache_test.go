@@ -25,7 +25,7 @@ func (c *countingImageOrigins) Allowed(_ context.Context, tenantID string) ([]st
 	if c.err != nil {
 		return nil, c.err
 	}
-	return c.origins[tenantID], nil
+	return slices.Clone(c.origins[tenantID]), nil
 }
 
 func (c *countingImageOrigins) Add(_ context.Context, actor tenantdomain.Actor, origin string) (tenantdomain.ImageOrigin, bool, error) {
@@ -92,5 +92,46 @@ func TestCachedImageOriginsReportAFailedReadOncePerWindow(t *testing.T) {
 	}
 	if got, err := cache.Allowed(ctx, "a"); err != nil || len(got) != 0 || inner.reads != 1 {
 		t.Fatalf("cached failure = %v, %v after %d reads", got, err, inner.reads)
+	}
+}
+
+// blockingImageOrigins holds a read until the test releases it, so a change
+// can land while the read is in flight.
+type blockingImageOrigins struct {
+	countingImageOrigins
+	started, release chan struct{}
+}
+
+func (b *blockingImageOrigins) Allowed(ctx context.Context, tenantID string) ([]string, error) {
+	origins, err := b.countingImageOrigins.Allowed(ctx, tenantID)
+	if b.started != nil {
+		b.started <- struct{}{}
+		<-b.release
+	}
+	return origins, err
+}
+
+func TestCachedImageOriginsKeepNoReadAChangeOvertook(t *testing.T) {
+	ctx := context.Background()
+	inner := &blockingImageOrigins{countingImageOrigins: countingImageOrigins{origins: map[string][]string{"a": {"https://media.example.com"}}},
+		started: make(chan struct{}), release: make(chan struct{})}
+	cache := newCachedImageOrigins(inner, time.Hour)
+	stale := make(chan []string)
+	go func() {
+		origins, _ := cache.Allowed(ctx, "a")
+		stale <- origins
+	}()
+	<-inner.started
+	// The removal commits and clears the cache while the read is in flight.
+	if _, err := cache.Remove(ctx, tenantdomain.Actor{TenantID: "a"}, "https://media.example.com"); err != nil {
+		t.Fatal(err)
+	}
+	inner.started = nil
+	close(inner.release)
+	if got := <-stale; !slices.Equal(got, []string{"https://media.example.com"}) {
+		t.Fatalf("the overtaken read returned %v", got)
+	}
+	if got, err := cache.Allowed(ctx, "a"); err != nil || len(got) != 0 {
+		t.Fatalf("Allowed after the removal = %v, %v: the overtaken read was cached", got, err)
 	}
 }
