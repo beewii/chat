@@ -259,6 +259,10 @@ func (h *handler) pluginProxy(w http.ResponseWriter, r *http.Request) {
 			h.renderPageOrFragment(w, r, http.StatusBadGateway, pluginUpstreamPage(), pluginUpstreamMain())
 		},
 	}
+	// A plugin page is a document of the host too: an htmx navigation from
+	// it into a conversation keeps its policy, so it allows the tenant's
+	// image origins as every rendered page does.
+	h.withImageOrigins(w, r)
 	proxy.ServeHTTP(w, r)
 }
 

@@ -413,6 +413,13 @@ func newChatFixtureWithProfiles(t *testing.T, profiles chatdriven.ModelProfiles)
 // is set.
 func newChatFixtureWithPreview(t *testing.T, profiles chatdriven.ModelProfiles, pseudonymizer chatdriven.Pseudonymizer) chatFixture {
 	t.Helper()
+	return newChatFixtureWithImages(t, profiles, pseudonymizer, nil)
+}
+
+// newChatFixtureWithImages also lets replies show the images of origins when
+// it is set.
+func newChatFixtureWithImages(t *testing.T, profiles chatdriven.ModelProfiles, pseudonymizer chatdriven.Pseudonymizer, origins imageOriginManager) chatFixture {
+	t.Helper()
 	gateway := &fakeXolo{models: chatModels, reply: "Bonjour, que puis-je faire ?"}
 	server := httptest.NewServer(gateway)
 	t.Cleanup(server.Close)
@@ -426,7 +433,7 @@ func newChatFixtureWithPreview(t *testing.T, profiles chatdriven.ModelProfiles, 
 	handler := NewHandler(Options{DefaultLocale: "fr",
 		Logger: logger, Readiness: fakeReadiness{}, Auth: auth, Tenancy: tenancy, BaseURL: "http://app.localhost:8080",
 		SessionTTL: time.Hour, AuthRequestTTL: 10 * time.Minute, AuthHandoffTTL: time.Minute, AuthRateLimitPerClient: 30, AuthRateLimitGlobal: 100, Development: true,
-		Chat: chat, MaxAttachmentBytes: testAttachmentBytes,
+		Chat: chat, MaxAttachmentBytes: testAttachmentBytes, ImageOrigins: origins,
 	})
 	return chatFixture{handler: handler, xolo: gateway, store: store, logs: logs}
 }

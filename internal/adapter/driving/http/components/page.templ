@@ -31,6 +31,7 @@ templ ConsoleTabs(current string) {
 		@consoleTab("/admin/accounts", t(ctx, "page.console.accounts"), current)
 		@consoleTab("/admin/audit", t(ctx, "page.console.audit"), current)
 		@consoleTab("/admin/plugins", t(ctx, "page.console.plugins"), current)
+		@consoleTab("/admin/images", t(ctx, "page.console.images"), current)
 	</nav>
 }
 
@@ -172,6 +173,19 @@ templ ErrorAlert(title, message string) {
 templ InfoNotice(message string) {
 	@alert.Alert(alert.Props{Class: "border-info-border bg-info-soft"}) {
 		@icon.Info(icon.Props{Class: "text-info", Attributes: templ.Attributes{"aria-hidden": "true"}})
+		@alert.Description() {
+			{ message }
+		}
+	}
+}
+
+// WarningNotice states a risk the page's action carries.
+templ WarningNotice(title, message string) {
+	@alert.Alert(alert.Props{Class: "border-warning-border bg-warning-soft"}) {
+		@icon.TriangleAlert(icon.Props{Class: "text-warning-strong", Attributes: templ.Attributes{"aria-hidden": "true"}})
+		@alert.Title() {
+			{ title }
+		}
 		@alert.Description() {
 			{ message }
 		}

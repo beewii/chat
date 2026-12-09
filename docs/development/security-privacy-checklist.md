@@ -80,6 +80,22 @@ the input blank. Secrets are sealed with
 for its loss, since rotation is not supported and a new key makes every
 stored secret unreadable.
 
+## Image origins
+
+A tenant owner may let replies show images from listed HTTPS origins
+(`image_origins`). Every listed origin becomes a recipient: the member's
+browser loads the image without a click, so the origin receives the member's
+IP address, user agent and reading time, and the URL, written by the model,
+which a prompt injection in a document, a passage or a tool result can fill
+with conversation content. Treat each origin as a processor of the
+deployment's data inventory, list only origins that host no user-published
+content and no open redirect, and keep the list empty unless the purpose
+requires it. Each row holds the adding account's identifier, cleared when
+that member is purged; the origins themselves are configuration, not
+personal data, and are not part of the provisioning export. A refused image
+leaves a notice naming its host as text: nothing is fetched, and the host
+shows only when it is a plain DNS name, never an IP address.
+
 ## Provisioning export data
 
 `provision export --output <new-file>` is an explicit operator export of account

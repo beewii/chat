@@ -162,7 +162,10 @@ its own under its base path.
 The host Content Security Policy applies unchanged: scripts, styles, images
 and fonts from the host origin only (`/assets` or the plugin base path), no
 inline script or style, and `frame-ancestors 'none'`, so plugin pages are
-full navigations, never frames.
+full navigations, never frames. Like every page of a signed-in member, a
+plugin page also allows the image origins of the tenant, since an htmx
+navigation from it into a conversation keeps its policy; a plugin cannot
+change that list.
 
 An unknown plugin, or one without pages, is a 404; a plugin that is not
 running and cannot restart yet is a 503; a plugin that fails to answer is a

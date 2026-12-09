@@ -10,7 +10,8 @@ Host dispatch happens before session authentication:
 
 Resolutions are memoized for `CHAT_TENANT_CACHE_TTL`, unknown hostnames
 included, so a request flood cannot turn into one query per request. A
-provisioning change becomes visible after at most that window.
+provisioning change becomes visible after at most that window. The image
+origins of a tenant are memoized for the same window.
 
 ## Tenant routes
 

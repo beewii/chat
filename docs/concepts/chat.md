@@ -66,6 +66,27 @@ disabled. Without `CHAT_XOLO_API_TOKEN`, the chat pages say that no gateway is
 configured. Prompts and replies are never logged; logs carry conversation IDs,
 model names and gateway errors only.
 
+A reply shows no image unless a tenant owner lists its origin under Images in
+the tenant console (`/admin/images`, permission `manage_image_origins`): at most
+20 bare HTTPS origins on public DNS names, such as `https://media.example.com`,
+with no path, port, wildcard or IP address. Every authenticated page then
+allows them in its Content Security Policy (`img-src`), since an htmx
+navigation keeps the policy of the page it started from, and the Markdown
+keeps an image only when its URL is on one of them, loaded lazily and with no
+referrer. Any other image is replaced by its alternative text and a notice
+that it was removed under the security policy, naming the host it would have
+loaded from when that host is a plain DNS name rather than an IP address, so a
+member can tell the tenant owner what replies miss. This holds with no origin listed
+too. A change
+applies to a member at their next full page load, after at most
+`CHAT_TENANT_CACHE_TTL` on an instance other than the one that made it, since
+each instance memoizes the list of a tenant for that window. The page warns that the
+member's browser loads these images unprompted, so each origin learns the
+member's address and whatever the model wrote into the URL. Each origin keeps
+the account that added it, which a member purge clears, and every change is
+logged with the origin and the acting account. These settings record no
+tenancy audit fact, since the control plane declares no such resource.
+
 Each reply is named after the model of the message it answers, and also
 keeps the model Xolo reports serving it, the `model` of its stream chunks,
 which its header shows beside it when they differ: for a virtual model such as a smart router, the provider

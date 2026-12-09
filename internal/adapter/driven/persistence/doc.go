@@ -220,4 +220,12 @@
 // that is neither a superuser nor BYPASSRLS. No other function needs it: each
 // filters by tenant and sets its own scope. A superuser hides this class of
 // defect, so the TestRestrictedOwner tests run against postgres-test-restricted.
+// Migration 000031 adds image_origins under forced RLS, granted to the
+// application role only, its origin checked to the https://hostname shape,
+// cascading from tenants, frozen while the tenant is pending deletion, and
+// its adding account set to null when that member is purged. ImageOriginStore
+// serializes the additions of a tenant with an advisory lock to hold the
+// bound and records no audit fact: every tenancy fact is published to the
+// control plane, which declares no image origin resource. Rollback drops the
+// table: replies then show no image.
 package persistence
