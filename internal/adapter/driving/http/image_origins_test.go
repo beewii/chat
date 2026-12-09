@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -247,5 +248,30 @@ func TestRepliesShowNoImageWhenTheOriginsCannotBeRead(t *testing.T) {
 	refuteContains(t, rec.Body.String(), "<img", "media.example.com/arthur.gif")
 	if policy := rec.Header().Get("Content-Security-Policy"); !strings.Contains(policy, "img-src 'self' data:;") {
 		t.Fatalf("conversation policy = %q", policy)
+	}
+}
+
+func TestPluginPagesAllowTheTenantImageOriginsInTheirPolicy(t *testing.T) {
+	upstream := newPluginUpstream(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = io.WriteString(w, "<!doctype html><main>document</main>")
+	})
+	closed, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	closedPort := uint32(closed.Addr().(*net.TCPAddr).Port)
+	_ = closed.Close()
+	store := &memoryImageOrigins{origins: []tenantdomain.ImageOrigin{{TenantID: httpTenantID, Origin: "https://media.example.com"}}}
+	for name, port := range map[string]uint32{"page": upstream.port(t), "upstream down": closedPort} {
+		auth, tenancy := ownerFakes()
+		handler := NewHandler(Options{Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Readiness: fakeReadiness{}, Auth: auth, Tenancy: tenancy,
+			Plugins: &fakePluginHost{target: PluginTarget{Port: port, Token: "t"}}, ImageOrigins: tenantservice.NewImageOrigins(store),
+			BaseURL: "http://app.localhost:8080", SessionTTL: time.Hour, AuthRequestTTL: 10 * time.Minute, AuthHandoffTTL: time.Minute,
+			AuthRateLimitPerClient: 30, AuthRateLimitGlobal: 100, Development: true})
+		policy := serve(handler, pluginRequest(http.MethodGet, "/plugins/example/", nil, false)).Header().Get("Content-Security-Policy")
+		if !strings.Contains(policy, "img-src 'self' data: https://media.example.com;") || strings.Count(policy, "media.example.com") != 1 {
+			t.Fatalf("%s policy = %q", name, policy)
+		}
 	}
 }

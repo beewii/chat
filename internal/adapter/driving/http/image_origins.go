@@ -35,7 +35,10 @@ func (h *handler) withImageOrigins(w http.ResponseWriter, r *http.Request) conte
 	ctx, allowed := h.imageOriginsContext(r)
 	if len(allowed) > 0 {
 		policy := w.Header().Get("Content-Security-Policy")
-		w.Header().Set("Content-Security-Policy", strings.Replace(policy, imageSourceDirective, imageSourceDirective+" "+strings.Join(allowed, " "), 1))
+		// The directive is matched with its separator, so a second call,
+		// such as a plugin error page rendered after the proxy extended the
+		// header, leaves the extended directive as it is.
+		w.Header().Set("Content-Security-Policy", strings.Replace(policy, imageSourceDirective+";", imageSourceDirective+" "+strings.Join(allowed, " ")+";", 1))
 	}
 	return ctx
 }
