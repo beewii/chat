@@ -19,26 +19,27 @@ type imageOriginCacheEntry struct {
 // window ends. A failed read is cached as no origin for the window, so a
 // degraded database is asked, and the failure logged, once per window and
 // tenant while every image stays out. A read that a change overtook is
-// returned but not cached: the generation of the tenant, which every change
-// bumps, must be the one the read started from.
+// returned but not cached: the generation, which every change of any tenant
+// bumps, must be the one the read started from. Changes are rare, so a read
+// of another tenant left uncached costs nothing, and no per-tenant state
+// outlives the entries.
 type cachedImageOrigins struct {
 	imageOriginManager
-	ttl         time.Duration
-	now         func() time.Time
-	mutex       sync.Mutex
-	entries     map[string]imageOriginCacheEntry
-	generations map[string]uint64
+	ttl        time.Duration
+	now        func() time.Time
+	mutex      sync.Mutex
+	entries    map[string]imageOriginCacheEntry
+	generation uint64
 }
 
 func newCachedImageOrigins(inner imageOriginManager, ttl time.Duration) *cachedImageOrigins {
-	return &cachedImageOrigins{imageOriginManager: inner, ttl: ttl, now: time.Now,
-		entries: make(map[string]imageOriginCacheEntry), generations: make(map[string]uint64)}
+	return &cachedImageOrigins{imageOriginManager: inner, ttl: ttl, now: time.Now, entries: make(map[string]imageOriginCacheEntry)}
 }
 
 func (c *cachedImageOrigins) Allowed(ctx context.Context, tenantID string) ([]string, error) {
 	c.mutex.Lock()
 	entry, ok := c.entries[tenantID]
-	generation := c.generations[tenantID]
+	generation := c.generation
 	c.mutex.Unlock()
 	if ok && entry.expires.After(c.now()) {
 		return entry.origins, nil
@@ -46,12 +47,11 @@ func (c *cachedImageOrigins) Allowed(ctx context.Context, tenantID string) ([]st
 	origins, err := c.imageOriginManager.Allowed(ctx, tenantID)
 	c.mutex.Lock()
 	defer c.mutex.Unlock()
-	if c.generations[tenantID] != generation {
+	if c.generation != generation {
 		return origins, err
 	}
 	// Tenant IDs come from resolved tenants, so the map stays small; the
-	// same cap as the tenant cache still bounds it. Generations are kept
-	// only for tenants whose owner changed the list on this instance.
+	// same cap as the tenant cache still bounds it.
 	if len(c.entries) >= tenantCacheMaxEntries {
 		clear(c.entries)
 	}
@@ -75,5 +75,5 @@ func (c *cachedImageOrigins) forget(tenantID string) {
 	c.mutex.Lock()
 	defer c.mutex.Unlock()
 	delete(c.entries, tenantID)
-	c.generations[tenantID]++
+	c.generation++
 }
