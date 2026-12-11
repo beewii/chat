@@ -723,7 +723,8 @@
 
   function readDeleting() {
     try {
-      return JSON.parse(window.sessionStorage.getItem(DELETING_KEY) || "[]") || [];
+      var list = JSON.parse(window.sessionStorage.getItem(DELETING_KEY) || "[]");
+      return Array.isArray(list) ? list : [];
     } catch (error) {
       return [];
     }
@@ -747,21 +748,58 @@
     }));
   }
 
-  // The search dialog filters its items by showing them again, so a deleted
-  // conversation's item is removed rather than hidden; Annuler renders the
-  // page anew, item included.
+  // The search dialog filters its items by showing them again, and puts back
+  // the items it recorded at setup whenever its search is empty
+  // (_templCommandOrder, ui/command/command.js), so a deleted conversation's
+  // item is removed from the dialog and from that record. A refused deletion
+  // puts it back in both; Annuler renders the page anew, item included.
+  var removedSearchItems = {};
+
+  function syncSearchGroup(container) {
+    var group = container.closest("[cmdk-group]");
+    if (group) {
+      group.hidden = !group.querySelector("[cmdk-item]:not([hidden])");
+    }
+  }
+
+  function removeSearchItems(id) {
+    document.querySelectorAll('[data-search-conversation="' + id + '"]').forEach(function (item) {
+      var container = item.parentElement;
+      var order = container._templCommandOrder;
+      var index = order ? order.indexOf(item) : -1;
+      if (index >= 0) {
+        order.splice(index, 1);
+      }
+      item.remove();
+      (removedSearchItems[id] = removedSearchItems[id] || []).push({ item: item, container: container, index: index });
+      syncSearchGroup(container);
+    });
+  }
+
+  function restoreSearchItems(id) {
+    (removedSearchItems[id] || []).forEach(function (removed) {
+      var container = removed.container;
+      if (!container.isConnected) {
+        return;
+      }
+      var order = container._templCommandOrder;
+      var next = null;
+      if (order && removed.index >= 0) {
+        order.splice(Math.min(removed.index, order.length), 0, removed.item);
+        next = order[removed.index + 1] || null;
+      }
+      container.insertBefore(removed.item, next && next.parentElement === container ? next : null);
+      syncSearchGroup(container);
+    });
+    delete removedSearchItems[id];
+  }
+
   function hideDeletions() {
     Object.keys(deletions).forEach(function (id) {
       deletionItems(id).forEach(function (item) {
         item.hidden = true;
       });
-      document.querySelectorAll('[data-search-conversation="' + id + '"]').forEach(function (item) {
-        var group = item.closest("[cmdk-group]");
-        item.remove();
-        if (group && !group.querySelector("[cmdk-item]")) {
-          group.hidden = true;
-        }
-      });
+      removeSearchItems(id);
     });
   }
 
@@ -783,8 +821,14 @@
         if (response.status !== 204 && response.status !== 404) {
           throw new Error(String(response.status));
         }
-        unstoreDeleting(deletion.id);
+        // An answer reaching a page being left keeps the stored deletion:
+        // the next page, which may have read its list before the deletion
+        // was stored, hides it and posts it again.
+        if (!leaving) {
+          unstoreDeleting(deletion.id);
+        }
         forgetDraft(deletion.draftKey);
+        delete removedSearchItems[deletion.id];
         deletionItems(deletion.id).forEach(function (item) {
           item.remove();
         });
@@ -799,6 +843,7 @@
       deletionItems(deletion.id).forEach(function (item) {
         item.hidden = false;
       });
+      restoreSearchItems(deletion.id);
       toast(message("client.chat.delete_failed"));
     });
   }
@@ -852,6 +897,7 @@
         }
         pendingDelete = null;
         delete deletions[deletion.id];
+        delete removedSearchItems[deletion.id];
         window.clearTimeout(deletion.timer);
         window.templ.toast.close(undo.id);
         deletionItems(deletion.id).forEach(function (item) {
