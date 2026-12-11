@@ -708,11 +708,13 @@
   // shown; leaving the page posts it at once. Every deletion the member
   // confirmed stays hidden while this script runs, which boosted navigation
   // keeps: a page rendered while its post was on its way still lists it. A
-  // posted deletion is kept in sessionStorage until the server answers that
-  // the conversation is gone (404), and the next page loaded in full hides it
-  // and posts it again. A reload may read its list before a deletion it
-  // races is stored, whatever the old page heard back: a 204 therefore keeps
-  // the entry, at the cost of one more post from that next page.
+  // posted deletion is kept in sessionStorage, and when the server answers
+  // (204, or 404 once gone) the time is noted as confirmedAt: whatever page
+  // heard it, the deletion was stored by then. A page loaded in full then
+  // hides each kept deletion: one still unanswered it also posts again; one
+  // confirmed after this page's navigation started it only hides, since the
+  // list it rendered may have been read before; one confirmed earlier it
+  // forgets, as its list was read after.
   var DELETING_KEY = "chat-deleting";
   var pendingDelete = null;
   var deletions = {};
@@ -747,6 +749,21 @@
     writeDeleting(readDeleting().filter(function (stored) {
       return stored.id !== id;
     }));
+  }
+
+  function confirmDeleting(deletion) {
+    var at = Date.now();
+    writeDeleting(readDeleting().filter(function (stored) {
+      return stored.id !== deletion.id;
+    }).concat([{ action: deletion.action, confirmedAt: at, draftKey: deletion.draftKey, id: deletion.id }]));
+  }
+
+  // When this page's navigation started, in the clock of Date.now.
+  function navigationStart() {
+    if (window.performance && window.performance.timeOrigin) {
+      return window.performance.timeOrigin;
+    }
+    return window.performance ? Date.now() - window.performance.now() : 0;
   }
 
   // The search dialog filters its items by showing them again, and puts back
@@ -832,9 +849,7 @@
         if (response.status !== 204 && response.status !== 404) {
           throw new Error(String(response.status));
         }
-        if (response.status === 404) {
-          unstoreDeleting(deletion.id);
-        }
+        confirmDeleting(deletion);
         deletion.done = true;
         forgetDraft(deletion.draftKey);
         delete removedSearchItems[deletion.id];
@@ -872,9 +887,18 @@
     if (!window.fetch) {
       return;
     }
-    readDeleting().forEach(function (deletion) {
+    var start = navigationStart();
+    var kept = readDeleting().filter(function (deletion) {
+      return !deletion.confirmedAt || deletion.confirmedAt >= start;
+    });
+    writeDeleting(kept);
+    kept.forEach(function (deletion) {
       deletions[deletion.id] = deletion;
-      postDelete(deletion, false);
+      if (deletion.confirmedAt) {
+        deletion.done = true;
+      } else {
+        postDelete(deletion, false);
+      }
     });
     hideDeletions();
   }
