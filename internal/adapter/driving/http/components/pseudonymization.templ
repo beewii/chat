@@ -92,13 +92,13 @@ templ ReviewCard(m chatdomain.Message, view MessageView) {
 					<span>{ t(ctx, "pseudonymization.review.note") }</span>
 				</p>
 				<div class="flex flex-wrap gap-2 max-md:w-full max-md:flex-col">
-					<form method="post" action={ templ.SafeURL(view.MessagePath + "/edit") } hx-boost="false" class="max-md:w-full">
+					<form method="post" action={ templ.SafeURL(view.MessagePath + "/edit") } hx-swap={ ChatSwap } class="max-md:w-full">
 						@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Class: "max-md:h-11 max-md:w-full"}) {
 							@icon.Pencil(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
 							{ t(ctx, "pseudonymization.review.edit") }
 						}
 					</form>
-					<form method="post" action={ templ.SafeURL(view.MessagePath + "/confirm") } hx-boost="false" class="max-md:w-full">
+					<form method="post" action={ templ.SafeURL(view.MessagePath + "/confirm") } hx-swap={ ChatSwap } class="max-md:w-full">
 						@button.Button(button.Props{Type: button.TypeSubmit, Class: "bg-brand text-brand-foreground hover:bg-brand-hover max-md:h-11 max-md:w-full"}) {
 							@icon.ArrowUp(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
 							{ t(ctx, "pseudonymization.review.send") }

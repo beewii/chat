@@ -2,6 +2,7 @@ package httpadapter
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
@@ -487,6 +488,9 @@ func (h *handler) editMessage(w http.ResponseWriter, r *http.Request) {
 		if draft.Collection != nil {
 			state.Collection = draft.Collection.ID
 		}
+		if isHTMX(r) {
+			w.Header().Set("HX-Replace-Url", chatPath(organizationAccessFromRequest(r).Organization.Slug))
+		}
 		h.renderNewChat(w, r, http.StatusOK, state)
 	default:
 		composer := composerState{Draft: draft.Content, Reattach: draft.Documents, Model: draft.Model}
@@ -557,10 +561,24 @@ func (h *handler) replyAction(w http.ResponseWriter, r *http.Request, operation 
 	}
 }
 
-// redirectToSentMessage shows the conversation of an accepted message. The
-// #sent fragment tells chat.js that the server stored the posted draft.
+// redirectToSentMessage shows the conversation of an accepted message. An
+// htmx post gets the conversation swapped in without a page load, after the
+// "chat-sent" event that tells chat.js the server stored the posted draft; a
+// plain post is redirected with the #sent fragment, which tells it the same.
 func (h *handler) redirectToSentMessage(w http.ResponseWriter, r *http.Request, conversationID string) {
-	http.Redirect(w, r, conversationPath(organizationAccessFromRequest(r).Organization.Slug, conversationID)+"#sent", http.StatusSeeOther)
+	path := conversationPath(organizationAccessFromRequest(r).Organization.Slug, conversationID)
+	if !isHTMX(r) {
+		http.Redirect(w, r, path+"#sent", http.StatusSeeOther)
+		return
+	}
+	location, err := json.Marshal(map[string]string{"path": path, "target": "body", "swap": appcomponents.ChatSwap})
+	if err != nil {
+		h.chatFailure(w, r, "locate sent message", err)
+		return
+	}
+	w.Header().Set("HX-Trigger", "chat-sent")
+	w.Header().Set("HX-Location", string(location))
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (h *handler) redirectToConversation(w http.ResponseWriter, r *http.Request, conversationID string) {

@@ -38,7 +38,7 @@ once the server accepts the message and at sign-out.
 
 ## Replies
 
-The server stores the message with a pending reply, redirects to the
+The server stores the message with a pending reply, shows the
 conversation and generates the reply in the background: it asks Xolo
 (`POST /chat/completions`, streamed) with the full history, and the page
 streams the reply as it comes (server-sent events through the htmx SSE
@@ -51,8 +51,14 @@ fence or block marker waits for the rest of its line. Each rendering morphs
 into the previous one (the htmx idiomorph extension), so the blocks already
 shown stay in place, with their scroll and focus, and new ones fade in. Until the first text
 arrives, pulsing dots and a status label show the reply is under way;
-the dots then stay below the text until it ends. Once sent, the composer shows
-a spinner on its send button until the conversation loads. Leaving
+the dots then stay below the text until it ends. Sending, regenerating and
+confirming or withdrawing a held message swap the conversation into the page
+through htmx, with a cross-fade where the browser supports view transitions
+and none when the member asks for reduced motion: the sidebar and the shell
+stay in place. Once sent, the composer shows a spinner on its send button
+until the conversation shows, and ignores another send meanwhile; a refused
+message shows its notice in place, with the draft kept. Without JavaScript
+these forms post as plain forms and the server redirects. Leaving
 the page does not stop the reply; a reload follows it again, and a member
 follows at most 16 replies at once. A member generates at most four
 replies at once per instance; beyond that, a new message is refused and

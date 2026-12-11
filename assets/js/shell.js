@@ -1,6 +1,7 @@
 // Behavior of the application shell: the theme kept in this browser, the
-// account menu actions and the organization switcher. Links and forms still
-// work without it.
+// account menu actions, the organization switcher and the pages boosted
+// requests answer with an error status. Links and forms still work without
+// it.
 (function () {
   "use strict";
 
@@ -115,6 +116,16 @@
         reopen.focus();
       }
     }, 0);
+  });
+
+  // A boosted form or link answered with an error status, such as a refused
+  // message, shows the page the server rendered, as the browser would
+  // without htmx, instead of leaving the page as it was.
+  document.addEventListener("htmx:beforeSwap", function (event) {
+    if (event.detail.boosted && event.detail.xhr.status >= 400) {
+      event.detail.shouldSwap = true;
+      event.detail.isError = false;
+    }
   });
 
   htmx.onLoad(function () {

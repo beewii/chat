@@ -107,19 +107,24 @@
     });
   }
 
-  // The composer posts without htmx. The server redirects an accepted
-  // message to its conversation with the #sent fragment, which is the only
-  // sign that the posted draft was stored; an error, a lost connection or a
-  // new sign-in keeps the draft.
-  function settleSentDraft() {
+  // The server tells that it stored a posted draft: an htmx post gets the
+  // "chat-sent" event, a plain one, when htmx could not load, a redirect
+  // with the #sent fragment. An error, a lost connection or a new sign-in
+  // keeps the draft.
+  function forgetSentDraft() {
     var sent = takeSent();
-    if (window.location.hash !== "#sent") {
-      return;
-    }
-    window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
     if (sent && readDrafts()[sent.key] === sent.text) {
       forgetDraft(sent.key);
     }
+  }
+
+  function settleSentDraft() {
+    if (window.location.hash !== "#sent") {
+      takeSent();
+      return;
+    }
+    window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+    forgetSentDraft();
   }
 
   // toast shows a notice. One with an action stays UNDO_DELAY, paused while
@@ -405,10 +410,8 @@
     }
   });
 
-  // A sent message stays a draft until the next page shows the server
-  // accepted it; Stop keeps it. The composer shows its spinner in place of
-  // the send arrow until that page loads; a send stays possible, since the
-  // member may have cancelled the navigation.
+  // A sent message stays a draft until the server says it accepted it;
+  // Stop keeps it.
   document.addEventListener("submit", function (event) {
     var form = event.target;
     if (form.matches("[data-composer]")) {
@@ -416,7 +419,6 @@
       if (submitter && submitter.hasAttribute("formaction")) {
         return;
       }
-      form.setAttribute("aria-busy", "true");
       var key = accountKey(form.getAttribute("action"));
       var textarea = form.querySelector("textarea");
       if (key && textarea) {
@@ -427,12 +429,14 @@
     }
   });
 
-  // A page restored from the back-forward cache drops the spinner.
-  window.addEventListener("pageshow", function (event) {
-    if (event.persisted) {
-      document.querySelectorAll("[data-composer][aria-busy]").forEach(function (form) {
-        form.removeAttribute("aria-busy");
-      });
+  document.addEventListener("chat-sent", forgetSentDraft);
+
+  // htmx posts the composer as one form, files included, whichever button
+  // submits it: Stop needs its fields only, as its formenctype says.
+  document.addEventListener("htmx:configRequest", function (event) {
+    var submitter = event.detail.triggeringEvent && event.detail.triggeringEvent.submitter;
+    if (submitter && submitter.hasAttribute("formaction") && event.detail.formData) {
+      event.detail.formData.delete("documents");
     }
   });
 

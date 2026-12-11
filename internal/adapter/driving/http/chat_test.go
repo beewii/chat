@@ -461,6 +461,19 @@ func (f chatFixture) post(t *testing.T, path string, form url.Values) *httptest.
 	return rec
 }
 
+// htmxPost posts form as htmx does for a boosted form.
+func (f chatFixture) htmxPost(t *testing.T, path string, form url.Values) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPost, "http://demo.localhost"+path, strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("HX-Request", "true")
+	req.Header.Set("HX-Boosted", "true")
+	req.AddCookie(session())
+	rec := httptest.NewRecorder()
+	f.handler.ServeHTTP(rec, req)
+	return rec
+}
+
 // sentLocation is the conversation an accepted message redirects to,
 // without the #sent fragment that tells chat.js the draft was stored.
 func sentLocation(t *testing.T, rec *httptest.ResponseRecorder) string {
@@ -929,7 +942,7 @@ func TestReplyStreamsItsFragmentsThenTheFinishedMessage(t *testing.T) {
 	done := events[len(events)-1]
 	for _, want := range []string{
 		"<strong>Gras</strong>", "&lt;script&gt;alert(1)&lt;/script&gt;", `id="message-`, `aria-busy="false"`, "Régénérer",
-		`id="composer-form"`, `hx-swap-oob="true"`, "Envoyer", "group-aria-busy/composer:block",
+		`id="composer-form"`, `hx-swap-oob="true"`, "Envoyer", "group-[.htmx-request]/composer:block",
 	} {
 		if !strings.Contains(done, want) {
 			t.Errorf("done event misses %q: %s", want, done)
@@ -1384,5 +1397,46 @@ func TestAReplyNamesTheModelThatServedIt(t *testing.T) {
 		body := pageRequest(t, f.handler, path, false).Body.String()
 		refuteContains(t, body, "data-served-model", "servie par")
 		assertContains(t, body, `aria-label="Réponse de Small"`)
+	}
+}
+
+// An htmx post of the composer swaps the conversation in without a page
+// load: the server answers with where to go and the event that tells chat.js
+// it stored the draft.
+func TestHTMXSendSwapsInTheConversation(t *testing.T) {
+	f := newChatFixture(t)
+	sent := func(rec *httptest.ResponseRecorder) string {
+		t.Helper()
+		var location struct{ Path, Target, Swap string }
+		if err := json.Unmarshal([]byte(rec.Header().Get("HX-Location")), &location); err != nil {
+			t.Fatalf("HX-Location = %q: %v", rec.Header().Get("HX-Location"), err)
+		}
+		if rec.Code != http.StatusNoContent || rec.Header().Get("HX-Trigger") != "chat-sent" || rec.Header().Get("Location") != "" ||
+			location.Target != "body" || location.Swap != "innerHTML transition:true" || !strings.HasPrefix(location.Path, "/o/main/chat/") {
+			t.Fatalf("status=%d headers=%v", rec.Code, rec.Header())
+		}
+		return location.Path
+	}
+	path := sent(f.htmxPost(t, "/o/main/chat", url.Values{"model": {"acme/small"}, "message": {"Bonjour"}}))
+	f.settle(t, path)
+	if again := sent(f.htmxPost(t, path+"/messages", url.Values{"message": {"Encore"}})); again != path {
+		t.Fatalf("send location = %q, want %q", again, path)
+	}
+	f.settle(t, path)
+
+	// A refusal answers with the conversation, the draft given back, at the
+	// address the member was on.
+	rec := f.htmxPost(t, path+"/messages", url.Values{"model": {"acme/missing"}, "message": {"Refusé"}})
+	if rec.Code != http.StatusUnprocessableEntity || rec.Header().Get("HX-Push-Url") != "false" || rec.Header().Get("HX-Trigger") != "" {
+		t.Fatalf("refusal status=%d headers=%v", rec.Code, rec.Header())
+	}
+	assertContains(t, rec.Body.String(), ">Refusé</textarea>")
+	refuteContains(t, rec.Body.String(), "<html")
+
+	full, fragment := pageBodies(t, f.handler, path)
+	for _, body := range []string{full, fragment} {
+		assertContains(t, body, `hx-swap="innerHTML transition:true" hx-sync="this:drop" enctype="multipart/form-data"`,
+			`/regenerate" hx-swap="innerHTML transition:true"`)
+		refuteContains(t, body, `id="composer-form" method="post" action="`+path+`/messages" hx-boost="false"`)
 	}
 }
