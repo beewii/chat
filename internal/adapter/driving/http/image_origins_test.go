@@ -265,14 +265,15 @@ func TestStreamedRepliesShowImagesOfTheTenantOriginsOnly(t *testing.T) {
 	fixture.settle(t, path)
 }
 
-// An origin removed while a reply generates no longer shows in its final
-// rendering, which reads the origins again.
-func TestStreamedReplyEndsWithTheOriginsAsTheyNowStand(t *testing.T) {
+// An origin removed while a reply generates no longer shows in the text it
+// streams next, nor in its final rendering: each one reads the origins again.
+func TestStreamedReplyFollowsTheOriginsAsTheyNowStand(t *testing.T) {
 	store := &memoryImageOrigins{origins: []tenantdomain.ImageOrigin{{TenantID: httpTenantID, Origin: "https://media.example.com"}}}
 	fixture := newChatFixtureWithImages(t, nil, nil, tenantservice.NewImageOrigins(store))
-	hold := make(chan struct{})
+	hold, thenHold := make(chan struct{}), make(chan struct{})
 	fixture.xolo.update(func(x *fakeXolo) {
-		x.reply, x.hold = "![Arthur](https://media.example.com/arthur.gif)", hold
+		x.reply, x.hold = "![Avant](https://media.example.com/avant.gif)", hold
+		x.then, x.thenHold = " ![Arthur](https://media.example.com/arthur.gif)", thenHold
 	})
 	path := sentLocation(t, fixture.post(t, "/o/main/chat", url.Values{"model": {"acme/small"}, "message": {"Un GIF ?"}}))
 	fixture.store.mu.Lock()
@@ -290,20 +291,29 @@ func TestStreamedReplyEndsWithTheOriginsAsTheyNowStand(t *testing.T) {
 	}
 	defer response.Body.Close()
 	reader := bufio.NewReader(response.Body)
-	var text strings.Builder
-	for !strings.HasSuffix(text.String(), "\n\n") {
-		line, err := reader.ReadString('\n')
-		if err != nil {
-			t.Fatalf("stream ended before its text: %q", text.String())
+	nextEvent := func() string {
+		t.Helper()
+		var event strings.Builder
+		for !strings.HasSuffix(event.String(), "\n\n") {
+			line, err := reader.ReadString('\n')
+			if err != nil {
+				t.Fatalf("stream ended within an event: %q", event.String())
+			}
+			event.WriteString(line)
 		}
-		text.WriteString(line)
+		return event.String()
 	}
-	assertContains(t, text.String(), "event: text\n", `<img src="https://media.example.com/arthur.gif"`)
+	assertContains(t, nextEvent(), "event: text\n", `<img src="https://media.example.com/avant.gif"`)
 
 	store.mu.Lock()
 	store.origins = nil
 	store.mu.Unlock()
 	close(hold)
+	next := nextEvent()
+	assertContains(t, next, "event: text\n", `Arthur <span class="image-blocked">Contenu tiers provenant de media.example.com retiré`)
+	refuteContains(t, next, "<img")
+
+	close(thenHold)
 	rest, _ := io.ReadAll(reader)
 	assertContains(t, string(rest), "event: done\n", `Arthur <span class="image-blocked">Contenu tiers provenant de media.example.com retiré`)
 	refuteContains(t, string(rest), "<img")

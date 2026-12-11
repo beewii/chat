@@ -82,16 +82,16 @@ func (s *streamedText) close() {
 	s.closed = true
 }
 
-// render sends the text as a "text" event when it changed, and returns its
-// size.
-func (s *streamedText) render(ctx context.Context, stream *eventStream) (int, error) {
+// render sends the text as a "text" event when it changed, rendered in the
+// context renderCtx gives, and returns its size.
+func (s *streamedText) render(renderCtx func() context.Context, stream *eventStream) (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed || !s.dirty {
 		return s.text.Len(), nil
 	}
 	s.dirty = false
-	return s.text.Len(), stream.send("text", strings.TrimRight(appcomponents.RenderMarkdown(ctx, s.text.String()), "\n"))
+	return s.text.Len(), stream.send("text", strings.TrimRight(appcomponents.RenderMarkdown(renderCtx(), s.text.String()), "\n"))
 }
 
 // streamReply streams a reply as server-sent events: "text" events carry the
@@ -109,8 +109,12 @@ func (h *handler) streamReply(w http.ResponseWriter, r *http.Request) {
 	defer context.AfterFunc(h.replies, cancel)()
 
 	stream := &eventStream{w: w, controller: http.NewResponseController(w)}
-	streamOrigins, _ := h.imageOriginsContext(r)
-	streamCtx := appcomponents.WithBrand(streamOrigins, h.brand)
+	// Every rendering reads the image origins again, from the tenant cache:
+	// one removed while the reply generates no longer shows.
+	renderCtx := func() context.Context {
+		ctx, _ := h.imageOriginsContext(r)
+		return appcomponents.WithBrand(ctx, h.brand)
+	}
 	text := &streamedText{}
 	heartbeat := time.NewTicker(chatStreamHeartbeat)
 	defer heartbeat.Stop()
@@ -132,7 +136,7 @@ func (h *handler) streamReply(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 			case <-render.C:
-				size, err := text.render(streamCtx, stream)
+				size, err := text.render(renderCtx, stream)
 				if err != nil {
 					// The member is gone or too slow: the stream ends quietly.
 					cancel()
@@ -173,10 +177,7 @@ func (h *handler) streamReply(w http.ResponseWriter, r *http.Request) {
 			state.Conversation, state.Messages, err = h.chat.Conversation(r.Context(), owner, conversationID)
 		}
 	}
-	// The final rendering reads the image origins again: one removed while
-	// the reply generated no longer shows.
-	ctxWithOrigins, _ := h.imageOriginsContext(r)
-	ctxWithBrand := appcomponents.WithBrand(ctxWithOrigins, h.brand)
+	ctxWithBrand := renderCtx()
 	var done bytes.Buffer
 	if err != nil {
 		if ctx.Err() != nil {

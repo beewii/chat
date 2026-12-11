@@ -296,7 +296,11 @@ type fakeXolo struct {
 	// served, when set, is the model its chunks name as serving the reply.
 	served string
 	// hold, when set, keeps a completion open after its first fragment.
-	hold       chan struct{}
+	hold chan struct{}
+	// then, when set, is a second fragment sent once hold releases, after
+	// which thenHold, when set, keeps the completion open again.
+	then       string
+	thenHold   chan struct{}
 	requests   []string
 	modelLists int
 }
@@ -336,7 +340,7 @@ func (x *fakeXolo) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "/api/v1/chat/completions":
 		body, _ := io.ReadAll(r.Body)
 		x.requests = append(x.requests, string(body))
-		status, reply, hold, served := x.completionStatus, x.reply, x.hold, x.served
+		status, reply, hold, served, then, thenHold := x.completionStatus, x.reply, x.hold, x.served, x.then, x.thenHold
 		x.mu.Unlock()
 		if status != 0 {
 			w.WriteHeader(status)
@@ -350,13 +354,22 @@ func (x *fakeXolo) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		chunk, _ := json.Marshal(fields)
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = fmt.Fprintf(w, "data: %s\n\n", chunk)
-		if hold != nil {
+		for _, wait := range []chan struct{}{hold, thenHold} {
+			if wait == nil {
+				break
+			}
 			w.(http.Flusher).Flush()
 			select {
-			case <-hold:
+			case <-wait:
 			case <-r.Context().Done():
 				return
 			}
+			if then == "" {
+				break
+			}
+			next, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"delta": map[string]string{"content": then}}}})
+			_, _ = fmt.Fprintf(w, "data: %s\n\n", next)
+			then = ""
 		}
 		_, _ = io.WriteString(w, "data: [DONE]\n\n")
 	default:
