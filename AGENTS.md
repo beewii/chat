@@ -29,7 +29,7 @@ This repository is Beewii Chat, a self-hostable, brandable, server-first chat cl
 
 ## Generated files
 
-Do not manually edit templ-generated `*_templ.go` files, the plugin SDK `pkg/pluginsdk/pluginv1/*.pb.go` files (`make proto`), built plugins in `bin/plugins` (`make plugins`), compiled `assets/css/output.css`, vendored `assets/vendor/htmx.min.js`, `assets/vendor/htmx-ext-sse.min.js` and `assets/vendor/fonts/`, the shadcn-templ bundle `assets/js/ui/` and `internal/adapter/driving/http/ui/scripts_bundle.go`, or the shadcn-templ stylesheets `assets/css/tw-animate.css` and `assets/css/shadcn-tailwind.css`. Edit the source and regenerate with repository commands.
+Do not manually edit templ-generated `*_templ.go` files, the plugin SDK `pkg/pluginsdk/pluginv1/*.pb.go` files (`make proto`), built plugins in `bin/plugins` (`make plugins`), compiled `assets/css/output.css`, vendored `assets/vendor/htmx.min.js`, `assets/vendor/htmx-ext-sse.min.js`, `assets/vendor/htmx-ext-morph.min.js` and `assets/vendor/fonts/`, the shadcn-templ bundle `assets/js/ui/` and `internal/adapter/driving/http/ui/scripts_bundle.go`, or the shadcn-templ stylesheets `assets/css/tw-animate.css` and `assets/css/shadcn-tailwind.css`. Edit the source and regenerate with repository commands.
 
 ## Plugin SDK
 

@@ -91,7 +91,7 @@ func (s *streamedText) render(renderCtx func() context.Context, stream *eventStr
 		return s.text.Len(), nil
 	}
 	s.dirty = false
-	return s.text.Len(), stream.send("text", strings.TrimRight(appcomponents.RenderMarkdown(renderCtx(), s.text.String()), "\n"))
+	return s.text.Len(), stream.send("text", strings.TrimRight(appcomponents.RenderStreamedMarkdown(renderCtx(), s.text.String()), "\n"))
 }
 
 // streamReply streams a reply as server-sent events: "text" events carry the

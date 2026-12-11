@@ -740,12 +740,13 @@ func TestPendingReplyCanBeResumed(t *testing.T) {
 	full, fragment := pageBodies(t, f.handler, path)
 	replyPath := fmt.Sprintf("%s/replies/%d", path, reply.ID)
 	for _, body := range []string{full, fragment} {
-		assertContains(t, body, `sse-connect="`+replyPath+`/stream"`, `sse-swap="text"`, `hx-swap="innerHTML"`, `aria-busy="true"`,
+		assertContains(t, body, `sse-connect="`+replyPath+`/stream"`, `hx-ext="sse,morph"`, `sse-swap="text"`, `hx-swap="morph:innerHTML"`, `aria-busy="true"`,
 			`<p role="status" class="reply-progress">`, `<span class="reply-progress-label">Génération en cours</span>`,
 			"<noscript>", "Relancer la réponse", `action="`+replyPath+`/generate"`,
 			`formaction="`+replyPath+`/stop"`, "Arrêter", "Une réponse est en cours : arrêtez-la")
 	}
-	assertContains(t, full, `<noscript><meta http-equiv="refresh" content="3"></noscript>`)
+	assertContains(t, full, `<noscript><meta http-equiv="refresh" content="3"></noscript>`,
+		`<script defer src="/assets/vendor/htmx-ext-sse.min.js"></script><script defer src="/assets/vendor/htmx-ext-morph.min.js"></script>`)
 	refuteContains(t, pageRequest(t, f.handler, "/o/main/chat", false).Body.String(), `http-equiv="refresh"`)
 	rec := f.post(t, path+"/messages", url.Values{"message": {"Trop tôt"}})
 	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), ">Trop tôt</textarea>") {

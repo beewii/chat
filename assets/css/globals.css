@@ -459,6 +459,18 @@ input[aria-hidden="true"][tabindex="-1"],
   [data-stream-text]:not(:empty) + .reply-progress .reply-progress-label {
     @apply sr-text;
   }
+
+  /* Each rendering morphs into the last: a block fades in once, when it
+     first shows. */
+  [data-stream-text] > * {
+    animation: reply-stream-in 180ms ease-out;
+  }
+}
+
+@keyframes reply-stream-in {
+  from {
+    opacity: 0;
+  }
 }
 
 @keyframes reply-progress-dot {

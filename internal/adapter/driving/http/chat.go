@@ -27,8 +27,8 @@ const chatStreamHeartbeat = 15 * time.Second
 // rendering carries the whole text again, so the bytes a stream sends per
 // second stay bounded whatever the length of the reply.
 const (
-	chatStreamRender      = 200 * time.Millisecond
-	chatStreamRenderBytes = 16 << 10
+	chatStreamRender      = 100 * time.Millisecond
+	chatStreamRenderBytes = 8 << 10
 )
 
 // chatStreamRenderDelay is the wait before the next rendering of a text of

@@ -10,6 +10,11 @@ await copyFile(
   new URL("../node_modules/htmx-ext-sse/dist/sse.min.js", import.meta.url),
   new URL("../assets/vendor/htmx-ext-sse.min.js", import.meta.url),
 );
+// A streamed reply morphs into its next rendering, keeping what it showed.
+await copyFile(
+  new URL("../node_modules/idiomorph/dist/idiomorph-ext.min.js", import.meta.url),
+  new URL("../assets/vendor/htmx-ext-morph.min.js", import.meta.url),
+);
 
 // The CSP allows same-origin fonts only, so the interface typefaces are
 // served from the application. Latin and Latin Extended cover the French UI.
