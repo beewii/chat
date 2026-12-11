@@ -46,7 +46,8 @@ extension) as sanitized Markdown, rendered by the server from the text so far
 at most ten times a second and less often for a long reply, then shows the
 stored reply with its copy buttons and cited sources. A copy button, of a
 message, a reply or a code block, shows a check for two seconds once it
-copied, and a code block's reads Copié; a failed copy says so in a notice.
+copied, and a code block's reads Copié; a failed copy, or one a page not
+served over HTTPS cannot make, says so in a notice.
 A rendering never shows
 syntax still arriving: an emphasis or code span left open is closed, a link
 shows its text until its target ends, and an incomplete image, table header,

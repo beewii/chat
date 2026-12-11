@@ -349,9 +349,19 @@
   }
 
   // A copy shows a check in place of its icon, and Copié on a code block,
-  // for COPIED_DELAY; a failed one says so in a notice.
+  // for COPIED_DELAY; a failed one, or one the browser offers no clipboard
+  // for, as on a page not served over HTTPS, says so in a notice.
+  function copyFailed(button) {
+    window.clearTimeout(button._copiedTimer);
+    button.removeAttribute("data-copied");
+    if (!toast(message("client.chat.copy_failed"))) {
+      announce(message("client.chat.copy_failed"));
+    }
+  }
+
   function copy(button) {
     if (!navigator.clipboard) {
+      copyFailed(button);
       return;
     }
     navigator.clipboard.writeText(copiedText(button)).then(
@@ -364,9 +374,7 @@
         announce(message("client.chat.copied"));
       },
       function () {
-        if (!toast(message("client.chat.copy_failed"))) {
-          announce(message("client.chat.copy_failed"));
-        }
+        copyFailed(button);
       }
     );
   }
