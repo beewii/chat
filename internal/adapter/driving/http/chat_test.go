@@ -1411,7 +1411,7 @@ func TestHTMXSendSwapsInTheConversation(t *testing.T) {
 		if err := json.Unmarshal([]byte(rec.Header().Get("HX-Location")), &location); err != nil {
 			t.Fatalf("HX-Location = %q: %v", rec.Header().Get("HX-Location"), err)
 		}
-		if rec.Code != http.StatusNoContent || rec.Header().Get("HX-Trigger") != "chat-sent" || rec.Header().Get("Location") != "" ||
+		if rec.Code != http.StatusNoContent || rec.Header().Get("HX-Trigger") != `{"chat-sent":{"path":"`+location.Path+`"}}` || rec.Header().Get("Location") != "" ||
 			location.Target != "body" || location.Swap != "innerHTML transition:true" || !strings.HasPrefix(location.Path, "/o/main/chat/") {
 			t.Fatalf("status=%d headers=%v", rec.Code, rec.Header())
 		}

@@ -59,6 +59,14 @@
     }
   }
 
+  function peekSent() {
+    try {
+      return JSON.parse(window.sessionStorage.getItem(SENT_KEY) || "null");
+    } catch (error) {
+      return null;
+    }
+  }
+
   function takeSent() {
     try {
       var sent = JSON.parse(window.sessionStorage.getItem(SENT_KEY) || "null");
@@ -93,10 +101,21 @@
   }
 
   // A draft the server gave back, after a refusal, wins over the stored one
-  // and is stored in its place.
+  // and is stored in its place, unless it is the text sent and the member
+  // edited it while the refused send posted: the edit wins.
   function restoreDraft(root) {
     root.querySelectorAll("[data-composer] textarea").forEach(function (textarea) {
       if (textarea.value !== "") {
+        var key = draftKey(textarea);
+        var sent = peekSent();
+        if (sent && sent.key === key && sent.text === textarea.value) {
+          takeSent();
+          var stored = readDrafts()[key];
+          if (stored && stored !== sent.text) {
+            textarea.value = stored;
+            return;
+          }
+        }
         saveDraft(textarea);
         return;
       }
@@ -437,21 +456,34 @@
     }
   }, true);
 
+  // The conversation an accepted message waits for, until it swaps in.
+  var sentPath = null;
+
   document.addEventListener("chat-sent", function (event) {
     if (event.target instanceof Element && event.target.matches("[data-composer]")) {
       event.target.setAttribute("aria-busy", "true");
     }
+    sentPath = event.detail && event.detail.path;
     forgetSentDraft();
   });
 
-  // A conversation that could not load leaves the composer free again. An
-  // error page swaps in a new composer.
+  // The message is stored, so the composer that sent it never posts it again:
+  // when htmx cannot load its conversation, the browser loads it, and shows
+  // the server's answer whatever it is. An error page htmx swaps in replaces
+  // the composer.
   ["htmx:responseError", "htmx:sendError", "htmx:timeout"].forEach(function (name) {
-    document.addEventListener(name, function () {
-      document.querySelectorAll("[data-composer][aria-busy]").forEach(function (form) {
-        form.removeAttribute("aria-busy");
-      });
+    document.addEventListener(name, function (event) {
+      var path = event.detail.pathInfo && event.detail.pathInfo.requestPath;
+      if (sentPath && path === sentPath) {
+        window.location.assign(sentPath);
+      }
     });
+  });
+
+  document.addEventListener("htmx:afterSettle", function (event) {
+    if (event.detail.target === document.body) {
+      sentPath = null;
+    }
   });
 
   // htmx posts the composer as one form, files included, whichever button

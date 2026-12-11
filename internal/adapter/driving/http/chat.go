@@ -563,8 +563,9 @@ func (h *handler) replyAction(w http.ResponseWriter, r *http.Request, operation 
 
 // redirectToSentMessage shows the conversation of an accepted message. An
 // htmx post gets the conversation swapped in without a page load, after the
-// "chat-sent" event that tells chat.js the server stored the posted draft; a
-// plain post is redirected with the #sent fragment, which tells it the same.
+// "chat-sent" event that tells chat.js the server stored the posted draft, and
+// which conversation it waits for; a plain post is redirected with the #sent
+// fragment, which tells it the same.
 func (h *handler) redirectToSentMessage(w http.ResponseWriter, r *http.Request, conversationID string) {
 	path := conversationPath(organizationAccessFromRequest(r).Organization.Slug, conversationID)
 	if !isHTMX(r) {
@@ -576,7 +577,12 @@ func (h *handler) redirectToSentMessage(w http.ResponseWriter, r *http.Request, 
 		h.chatFailure(w, r, "locate sent message", err)
 		return
 	}
-	w.Header().Set("HX-Trigger", "chat-sent")
+	trigger, err := json.Marshal(map[string]map[string]string{"chat-sent": {"path": path}})
+	if err != nil {
+		h.chatFailure(w, r, "announce sent message", err)
+		return
+	}
+	w.Header().Set("HX-Trigger", string(trigger))
 	w.Header().Set("HX-Location", string(location))
 	w.WriteHeader(http.StatusNoContent)
 }

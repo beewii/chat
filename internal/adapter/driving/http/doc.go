@@ -282,7 +282,10 @@
 // marks the composer while it posts (htmx-request), and chat.js from the
 // chat-sent event until the conversation swaps in (aria-busy): meanwhile its
 // send button shows a spinner and chat.js stops another submit before htmx
-// sees it or its text is taken for the one sent. Stop posts the composer's
+// sees it or its text is taken for the one sent. When htmx cannot load that
+// conversation, named by the event, the browser loads it, so the stored
+// message is never posted again. A refused message gives its draft back,
+// unless the member edited it while it posted. Stop posts the composer's
 // fields without its files.
 //
 // Replies render as Markdown converted by goldmark, which shows raw HTML as
