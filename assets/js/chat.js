@@ -351,10 +351,12 @@
   // A copy shows a check in place of its icon, and Copié on a code block,
   // for COPIED_DELAY; a failed one, or one the browser offers no clipboard
   // for, as on a page not served over HTTPS, says so in a notice.
+  // The toaster shows one notice at a time: while a deletion can still be
+  // undone, its notice stays, and the failure is only announced.
   function copyFailed(button) {
     window.clearTimeout(button._copiedTimer);
     button.removeAttribute("data-copied");
-    if (!toast(message("client.chat.copy_failed"))) {
+    if (pendingDelete || !toast(message("client.chat.copy_failed"))) {
       announce(message("client.chat.copy_failed"));
     }
   }
