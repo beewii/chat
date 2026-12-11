@@ -177,9 +177,9 @@ func (h *handler) streamReply(w http.ResponseWriter, r *http.Request) {
 			state.Conversation, state.Messages, err = h.chat.Conversation(r.Context(), owner, conversationID)
 		}
 	}
-	ctxWithBrand := renderCtx()
 	var done bytes.Buffer
 	if err != nil {
+		ctxWithBrand := renderCtx()
 		if ctx.Err() != nil {
 			// The member left, or shutdown ends the stream.
 			return
@@ -214,6 +214,9 @@ func (h *handler) streamReply(w http.ResponseWriter, r *http.Request) {
 	}
 
 	h.readChoice(r, &state)
+	// Read after the gateway call above, so "done" never shows an image an
+	// earlier "text" event already left out.
+	ctxWithBrand := renderCtx()
 	views := appcomponents.MessageViews(state.Messages, state.Models, func(id int64) string {
 		return replyPath(access.Organization.Slug, conversationID, id)
 	}, func(id int64) string {
