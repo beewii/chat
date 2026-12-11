@@ -49,6 +49,9 @@ func completeStreamedMarkdown(text string) string {
 	}
 	text = dropHeaderOnlyTable(body + last)
 	paragraph := strings.LastIndex(text, "\n\n") + 1
+	// A fenced block closed in the last paragraph is code: only the text
+	// after it is completed.
+	paragraph = max(paragraph, afterLastFence(text))
 	head, tail := text[:paragraph], text[paragraph:]
 	// A bracket inside a code span is code, never a link.
 	if loc := partialImage.FindStringIndex(tail); loc != nil && !inCodeSpan(tail, loc[0]) {
@@ -74,6 +77,19 @@ func fenceOpen(text string) bool {
 		}
 	}
 	return opener != ""
+}
+
+// afterLastFence returns the offset just after the last fence line of text,
+// or 0 without one.
+func afterLastFence(text string) int {
+	after, offset := 0, 0
+	for line := range strings.SplitAfterSeq(text, "\n") {
+		offset += len(line)
+		if fenceLine.MatchString(line) {
+			after = offset
+		}
+	}
+	return after
 }
 
 // dropHeaderOnlyTable removes the rows text ends with while none of them is
@@ -133,8 +149,8 @@ type opener struct {
 // is dropped instead, since closing it would show both markers.
 func closeInlineSpans(paragraph string) string {
 	var open []opener
-	// lineHead is the offset where the line being scanned starts.
-	lineHead := 0
+	// lineBlank holds until the line being scanned shows a non-space byte.
+	lineBlank := true
 	toggle := func(marker string, at, end int) {
 		before, after := ' ', ' '
 		if at > 0 {
@@ -152,8 +168,7 @@ func closeInlineSpans(paragraph string) string {
 		}
 		// Only a run that precedes text opens, or ends the text, which may
 		// be its text yet to come; a list item's bullet does not.
-		lineStart := strings.TrimLeft(paragraph[lineHead:at], " ") == ""
-		if (end == len(paragraph) || !unicode.IsSpace(after)) && !(lineStart && marker == "*" && after == ' ') {
+		if (end == len(paragraph) || !unicode.IsSpace(after)) && !(lineBlank && marker == "*" && after == ' ') {
 			open = append(open, opener{marker: marker, at: at})
 		}
 	}
@@ -162,6 +177,7 @@ func closeInlineSpans(paragraph string) string {
 		c := paragraph[i]
 		// A backslash escapes outside code spans only.
 		if c == '\\' && code == "" {
+			lineBlank = false
 			i += 2
 			continue
 		}
@@ -172,7 +188,6 @@ func closeInlineSpans(paragraph string) string {
 		run := paragraph[i:end]
 		switch {
 		case c == '\n':
-			lineHead = end
 		case c == '`' && code == "":
 			code = run
 			open = append(open, opener{marker: run, at: i})
@@ -191,6 +206,7 @@ func closeInlineSpans(paragraph string) string {
 			// Half of a strikethrough marker still arriving.
 			open = append(open, opener{marker: run, at: i})
 		}
+		lineBlank = c == '\n' || (c == ' ' && lineBlank)
 		i = max(end, i+1)
 	}
 	slices.SortFunc(open, func(a, b opener) int { return b.at - a.at })
