@@ -752,18 +752,26 @@
   }
 
   function confirmDeleting(deletion) {
-    var at = Date.now();
+    var at = now();
     writeDeleting(readDeleting().filter(function (stored) {
       return stored.id !== deletion.id;
     }).concat([{ action: deletion.action, confirmedAt: at, draftKey: deletion.draftKey, id: deletion.id }]));
   }
 
-  // When this page's navigation started, in the clock of Date.now.
+  // now and navigationStart read the monotonic clock that pages of this
+  // browser share (timeOrigin), which a change of the system clock leaves
+  // alone; without it, both read the system clock.
+  function now() {
+    var performance = window.performance;
+    return performance && performance.timeOrigin ? performance.timeOrigin + performance.now() : Date.now();
+  }
+
   function navigationStart() {
-    if (window.performance && window.performance.timeOrigin) {
-      return window.performance.timeOrigin;
+    var performance = window.performance;
+    if (performance && performance.timeOrigin) {
+      return performance.timeOrigin;
     }
-    return window.performance ? Date.now() - window.performance.now() : 0;
+    return performance ? Date.now() - performance.now() : 0;
   }
 
   // The search dialog filters its items by showing them again, and puts back
