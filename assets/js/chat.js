@@ -705,31 +705,122 @@
 
   // A confirmed deletion hides the conversation behind an undo notice and is
   // posted when the notice closes, so it is never sent while Annuler is still
-  // shown; leaving the page posts it at once.
+  // shown; leaving the page posts it at once. Every deletion the member
+  // confirmed stays hidden while this script runs, which boosted navigation
+  // keeps: a page rendered while its post was on its way still lists it. A
+  // posted deletion is kept in sessionStorage until the server answers that
+  // the conversation is gone (404), and the next page loaded in full hides it
+  // and posts it again. A reload may read its list before a deletion it
+  // races is stored, whatever the old page heard back: a 204 therefore keeps
+  // the entry, at the cost of one more post from that next page.
+  var DELETING_KEY = "chat-deleting";
   var pendingDelete = null;
+  var deletions = {};
+  var leaving = false;
 
-  function deletionItems(deletion) {
-    return document.querySelectorAll('[data-conversation-item="' + deletion.id + '"]');
+  function deletionItems(id) {
+    return document.querySelectorAll('[data-conversation-item="' + id + '"]');
   }
 
-  function hidePendingDelete() {
-    if (pendingDelete) {
-      deletionItems(pendingDelete).forEach(function (item) {
+  function readDeleting() {
+    try {
+      var list = JSON.parse(window.sessionStorage.getItem(DELETING_KEY) || "[]");
+      return Array.isArray(list) ? list : [];
+    } catch (error) {
+      return [];
+    }
+  }
+
+  function writeDeleting(list) {
+    try {
+      if (list.length > 0) {
+        window.sessionStorage.setItem(DELETING_KEY, JSON.stringify(list));
+      } else {
+        window.sessionStorage.removeItem(DELETING_KEY);
+      }
+    } catch (error) {
+      // Without storage, a reload only shows the deletion once more.
+    }
+  }
+
+  function unstoreDeleting(id) {
+    writeDeleting(readDeleting().filter(function (stored) {
+      return stored.id !== id;
+    }));
+  }
+
+  // The search dialog filters its items by showing them again, and puts back
+  // the items it recorded at setup whenever its search is empty
+  // (_templCommandOrder, ui/command/command.js), so a deleted conversation's
+  // item is removed from the dialog and from that record. A refused deletion
+  // puts it back in both; Annuler renders the page anew, item included.
+  var removedSearchItems = {};
+
+  function syncSearchGroup(container) {
+    var group = container.closest("[cmdk-group]");
+    if (group) {
+      group.hidden = !group.querySelector("[cmdk-item]:not([hidden])");
+    }
+  }
+
+  function removeSearchItems(id) {
+    document.querySelectorAll('[data-search-conversation="' + id + '"]').forEach(function (item) {
+      var container = item.parentElement;
+      var order = container._templCommandOrder;
+      var index = order ? order.indexOf(item) : -1;
+      if (index >= 0) {
+        order.splice(index, 1);
+      }
+      item.remove();
+      // A refused deletion puts the item back; one the server answered
+      // never needs it.
+      if (!deletions[id].done) {
+        (removedSearchItems[id] = removedSearchItems[id] || []).push({ item: item, container: container, index: index });
+      }
+      syncSearchGroup(container);
+    });
+  }
+
+  function restoreSearchItems(id) {
+    (removedSearchItems[id] || []).forEach(function (removed) {
+      var container = removed.container;
+      if (!container.isConnected) {
+        return;
+      }
+      var order = container._templCommandOrder;
+      var next = null;
+      if (order && removed.index >= 0) {
+        order.splice(Math.min(removed.index, order.length), 0, removed.item);
+        next = order[removed.index + 1] || null;
+      }
+      container.insertBefore(removed.item, next && next.parentElement === container ? next : null);
+      syncSearchGroup(container);
+      // The dialog filters the item back in with its current query.
+      var root = container.closest("[cmdk-root]");
+      var input = root && root.querySelector("[cmdk-input]");
+      if (input) {
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+    });
+    delete removedSearchItems[id];
+  }
+
+  function hideDeletions() {
+    Object.keys(deletions).forEach(function (id) {
+      deletionItems(id).forEach(function (item) {
         item.hidden = true;
       });
-    }
+      removeSearchItems(id);
+    });
   }
 
-  // sendDelete posts the pending deletion. The server answers 204 to this
-  // request; a redirect, such as to sign in again, is no deletion. A 404
-  // means the conversation is already gone.
-  function sendDelete(keepalive) {
-    if (!pendingDelete) {
-      return;
-    }
-    var deletion = pendingDelete;
-    pendingDelete = null;
-    window.clearTimeout(deletion.timer);
+  // postDelete posts a deletion. The server answers 204 to this request; a
+  // redirect, such as to sign in again, is no deletion. A 404 means the
+  // conversation is already gone.
+  function postDelete(deletion, keepalive) {
+    writeDeleting(readDeleting().filter(function (stored) {
+      return stored.id !== deletion.id;
+    }).concat([{ action: deletion.action, draftKey: deletion.draftKey, id: deletion.id }]));
     fetch(deletion.action, {
       method: "POST",
       credentials: "same-origin",
@@ -741,17 +832,51 @@
         if (response.status !== 204 && response.status !== 404) {
           throw new Error(String(response.status));
         }
+        if (response.status === 404) {
+          unstoreDeleting(deletion.id);
+        }
+        deletion.done = true;
         forgetDraft(deletion.draftKey);
-        deletionItems(deletion).forEach(function (item) {
+        delete removedSearchItems[deletion.id];
+        deletionItems(deletion.id).forEach(function (item) {
           item.remove();
         });
       }
     ).catch(function () {
-      deletionItems(deletion).forEach(function (item) {
+      // A post cut short by leaving the page is posted again by the next.
+      if (leaving) {
+        return;
+      }
+      unstoreDeleting(deletion.id);
+      delete deletions[deletion.id];
+      deletionItems(deletion.id).forEach(function (item) {
         item.hidden = false;
       });
+      restoreSearchItems(deletion.id);
       toast(message("client.chat.delete_failed"));
     });
+  }
+
+  // sendDelete posts the deletion still waiting behind its notice.
+  function sendDelete(keepalive) {
+    if (!pendingDelete) {
+      return;
+    }
+    var deletion = pendingDelete;
+    pendingDelete = null;
+    window.clearTimeout(deletion.timer);
+    postDelete(deletion, keepalive);
+  }
+
+  function resumeDeletions() {
+    if (!window.fetch) {
+      return;
+    }
+    readDeleting().forEach(function (deletion) {
+      deletions[deletion.id] = deletion;
+      postDelete(deletion, false);
+    });
+    hideDeletions();
   }
 
   document.addEventListener("submit", function (event) {
@@ -770,7 +895,8 @@
       id: conversation.split("/").pop()
     };
     pendingDelete = deletion;
-    hidePendingDelete();
+    deletions[deletion.id] = deletion;
+    hideDeletions();
     navigate(conversation.replace(/\/[^/]+$/, ""));
     var undo = {
       label: message("client.chat.undo"),
@@ -779,9 +905,11 @@
           return;
         }
         pendingDelete = null;
+        delete deletions[deletion.id];
+        delete removedSearchItems[deletion.id];
         window.clearTimeout(deletion.timer);
         window.templ.toast.close(undo.id);
-        deletionItems(deletion).forEach(function (item) {
+        deletionItems(deletion.id).forEach(function (item) {
           item.hidden = false;
         });
         navigate(conversation);
@@ -792,6 +920,7 @@
         }
       }
     };
+    deletion.undo = undo;
     var shown = toast(message("client.chat.deleted"), undo);
     // Without a notice to undo from, the deletion waits UNDO_DELAY alone.
     if (!shown) {
@@ -803,8 +932,19 @@
     }
   });
 
+  // A page restored from the back-forward cache keeps its toasts: the one of
+  // a deletion posted here closes, as Annuler can no longer undo it.
   window.addEventListener("pagehide", function () {
+    leaving = true;
+    var deletion = pendingDelete;
     sendDelete(true);
+    if (deletion && deletion.undo && deletion.undo.id && window.templ && window.templ.toast) {
+      window.templ.toast.close(deletion.undo.id);
+    }
+  });
+
+  window.addEventListener("pageshow", function () {
+    leaving = false;
   });
 
   // The model pill replaces the native select, which stays in the form: a
@@ -1020,6 +1160,10 @@
     }
   }
 
+  // Content swapped in is settled, and htmx:load sent, a moment later: a
+  // deletion is hidden at once, before the page paints it.
+  document.addEventListener("htmx:afterSwap", hideDeletions);
+
   // A boosted navigation loads a conversation without a page load: it opens
   // at its end as well.
   document.addEventListener("htmx:load", function (event) {
@@ -1030,7 +1174,7 @@
     setupCollectionMenus(event.target);
     restoreDraft(event.target);
     syncSend(event.target);
-    hidePendingDelete();
+    hideDeletions();
     if (event.target.matches("[data-thread]") || event.target.querySelector("[data-thread]")) {
       scrollToEnd();
       focusReview(event.target);
@@ -1044,6 +1188,7 @@
     setupModelMenus(document);
     setupCollectionMenus(document);
     settleSentDraft();
+    resumeDeletions();
     restoreDraft(document);
     syncSend(document);
     scrollToEnd();

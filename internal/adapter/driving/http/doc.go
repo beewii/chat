@@ -247,7 +247,14 @@
 // (conversationNotFound) with its 404. chat.js defers a confirmed deletion
 // behind an Annuler toast and posts it when the toast closes, or when the
 // page is left, with HX-Request: the server then answers 204, so a redirect
-// to sign in is never taken for a deletion.
+// to sign in is never taken for a deletion. Every deletion confirmed on the
+// page stays hidden, in the sidebar and the search dialog (whose item names
+// its conversation, data-search-conversation), even in a page rendered
+// before its post was stored. A posted deletion stays in sessionStorage until
+// the route answers 404, the conversation gone: the next page loaded in full
+// hides it and posts it again, since a reload may read its list before the
+// deletion is stored. A refused
+// deletion shows the conversation again in both lists.
 // A held message renders in the thread as its review, on a neutral card: a
 // summary that names the model and counts the values per kind, the message
 // as written beside its pseudonymized version, each document in a
