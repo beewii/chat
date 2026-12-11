@@ -44,7 +44,10 @@ conversation and generates the reply in the background: it asks Xolo
 streams the reply as it comes (server-sent events through the htmx SSE
 extension) as sanitized Markdown, rendered by the server from the text so far
 at most ten times a second and less often for a long reply, then shows the
-stored reply with its copy buttons and cited sources. A rendering never shows
+stored reply with its copy buttons and cited sources. A copy button, of a
+message, a reply or a code block, shows a check for two seconds once it
+copied, and a code block's reads Copié; a failed copy says so in a notice.
+A rendering never shows
 syntax still arriving: an emphasis or code span left open is closed, a link
 shows its text until its target ends, and an incomplete image, table header,
 fence or block marker waits for the rest of its line. Each rendering morphs

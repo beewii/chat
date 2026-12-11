@@ -212,6 +212,7 @@
   "markdown.code": "Code %s",
   "markdown.copy_code": "Copier le code %s",
   "markdown.copy": "Copier",
+  "markdown.copied": "Copié",
   "markdown.image_blocked": "Contenu tiers provenant de %s retiré conformément à la politique de sécurité.",
   "markdown.image_blocked_unknown": "Image retirée conformément à la politique de sécurité.",
   "markdown.table": "Tableau, défilable horizontalement",

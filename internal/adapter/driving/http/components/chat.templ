@@ -179,8 +179,9 @@ templ StreamLost(m chatdomain.Message, conversationPath string) {
 // copyButton copies the text of its message; chat.js shows it, since copying
 // needs JavaScript.
 templ copyButton(label string) {
-	@TooltipButton(label, button.Props{Variant: button.VariantGhost, Class: messageAction, Attributes: templ.Attributes{"data-copy-message": true, "hidden": true}}) {
-		@icon.Copy(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
+	@TooltipButton(label, button.Props{Variant: button.VariantGhost, Class: messageAction + " group/copy", Attributes: templ.Attributes{"data-copy-message": true, "hidden": true}}) {
+		@icon.Copy(icon.Props{Class: copyIconClass, Attributes: templ.Attributes{"aria-hidden": "true"}})
+		@icon.Check(icon.Props{Class: copiedIconClass, Attributes: templ.Attributes{"aria-hidden": "true"}})
 	}
 }
 

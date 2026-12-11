@@ -1145,8 +1145,13 @@ func TestRegenerateReplacesTheLatestReply(t *testing.T) {
 	f.store.mu.Lock()
 	replyID := f.store.conversations[0].messages[1].ID
 	f.store.mu.Unlock()
-	body := pageRequest(t, f.handler, path, false).Body.String()
-	assertContains(t, body, fmt.Sprintf(`action="%s/replies/%d/regenerate"`, path, replyID), `data-copy-message`)
+	full, fragment := pageBodies(t, f.handler, path)
+	for _, body := range []string{full, fragment} {
+		assertContains(t, body, fmt.Sprintf(`action="%s/replies/%d/regenerate"`, path, replyID), `data-copy-message`,
+			// A copy shows a check for a moment.
+			"group/copy", "hidden text-success group-data-copied/copy:block")
+	}
+	body := full
 
 	f.xolo.update(func(x *fakeXolo) { x.reply = "Une autre réponse" })
 	if rec := f.post(t, fmt.Sprintf("%s/replies/%d/regenerate", path, replyID), nil); rec.Code != http.StatusSeeOther {

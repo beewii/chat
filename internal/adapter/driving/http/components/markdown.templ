@@ -6,14 +6,16 @@ import (
 )
 
 // codeFrame captions a code block with its language and a copy button, shown
-// by chat.js. The sanitized block replaces the data-frame-slot element.
+// by chat.js, which reads Copié with a check for a moment once it copied. The sanitized block replaces the data-frame-slot element.
 templ codeFrame(language string) {
 	<figure class="overflow-hidden rounded-xl border border-border bg-code" data-code-block>
 		<figcaption class="flex min-h-9 items-center gap-2 border-b border-border py-1 pr-1.5 pl-3.5 text-[12px] leading-4 text-muted-foreground">
 			<span class="flex-1 font-mono">{ language }</span>
-			@button.Button(button.Props{Variant: button.VariantGhost, Class: textActionButton, Attributes: templ.Attributes{"aria-label": t(ctx, "markdown.copy_code", language), "data-copy-code": true, "hidden": true}}) {
-				@icon.Copy(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
-				{ t(ctx, "markdown.copy") }
+			@button.Button(button.Props{Variant: button.VariantGhost, Class: textActionButton + " group/copy", Attributes: templ.Attributes{"aria-label": t(ctx, "markdown.copy_code", language), "data-copy-code": true, "hidden": true}}) {
+				@icon.Copy(icon.Props{Class: copyIconClass, Attributes: templ.Attributes{"aria-hidden": "true"}})
+				@icon.Check(icon.Props{Class: copiedIconClass, Attributes: templ.Attributes{"aria-hidden": "true"}})
+				<span class="group-data-copied/copy:hidden">{ t(ctx, "markdown.copy") }</span>
+				<span class="hidden group-data-copied/copy:inline">{ t(ctx, "markdown.copied") }</span>
 			}
 		</figcaption>
 		<span data-frame-slot></span>

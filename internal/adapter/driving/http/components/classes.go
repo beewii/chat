@@ -37,6 +37,13 @@ const navItemClass = "h-auto min-h-[34px] gap-2 rounded-lg px-2.5 py-0 text-[14p
 const FocusOutline = focusOutline
 
 // messageAction is the 32 px icon button under a message, 44 px below md.
+// copyIconClass and copiedIconClass swap the icons of a copy button while
+// chat.js marks it as done (data-copied), for COPIED_DELAY.
+const (
+	copyIconClass   = "group-data-copied/copy:hidden"
+	copiedIconClass = "hidden text-success group-data-copied/copy:block"
+)
+
 const messageAction = buttonReset + " size-8 rounded-lg bg-transparent p-0 text-muted-foreground hover:bg-hover hover:text-foreground max-md:size-11 [&_svg]:size-4"
 
 // messageActions shows the actions of a message on hover and focus, except
