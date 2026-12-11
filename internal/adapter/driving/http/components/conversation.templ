@@ -117,7 +117,7 @@ templ searchDialog(shell Shell) {
 								@command.Item(command.ItemProps{
 									Value:      conversation.Title,
 									Class:      "flex cursor-pointer items-center gap-2.5 rounded-lg px-3 py-2 text-[14px] data-selected:bg-accent data-selected:text-foreground [&>svg.lucide-check:last-child]:hidden",
-									Attributes: mergeAttributes(templ.Attributes{"data-search-href": conversation.Href}, currentPage(conversation.Href == shell.ActiveConversation)),
+									Attributes: mergeAttributes(templ.Attributes{"data-search-href": conversation.Href, "data-search-conversation": conversation.ID}, currentPage(conversation.Href == shell.ActiveConversation)),
 								}) {
 									@icon.MessageSquare(icon.Props{Size: 16, Class: "size-4 flex-none text-muted-foreground", Attributes: templ.Attributes{"aria-hidden": "true"}})
 									<span class="min-w-0 flex-1 truncate">{ conversation.Title }</span>

@@ -154,7 +154,9 @@ func TestConversationHeaderNamesTheModelOnceAndGroupsItsActions(t *testing.T) {
 			// The search dialog lists the recent conversations, filtered as the
 			// member types, and leads to the search of all of them.
 			`id="search-dialog"`, "data-search-dialog-trigger", `id="search-dialog-query"`, "cmdk-input",
-			`cmdk-item`, `data-search-href="`+path+`"`, `aria-current="page"`, ">Ouverte</span>", "Aujourd&#39;hui",
+			// Each item names its conversation, which chat.js removes once
+			// deleted.
+			`cmdk-item`, `data-search-href="`+path+`"`, `data-search-conversation="`+path[strings.LastIndex(path, "/")+1:]+`"`, `aria-current="page"`, ">Ouverte</span>", "Aujourd&#39;hui",
 			"data-search-all", "Rechercher dans toutes les conversations de Main", "Aucune conversation récente ne correspond",
 			`id="delete-dialog"`, `role="alertdialog"`, "data-delete-dialog-trigger", "La conversation et tous ses messages seront supprimés définitivement.",
 		)

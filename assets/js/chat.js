@@ -705,31 +705,73 @@
 
   // A confirmed deletion hides the conversation behind an undo notice and is
   // posted when the notice closes, so it is never sent while Annuler is still
-  // shown; leaving the page posts it at once.
+  // shown; leaving the page posts it at once. Every deletion the member
+  // confirmed stays hidden while this script runs, which boosted navigation
+  // keeps: a page rendered while its post was on its way still lists it. A
+  // posted deletion is kept in sessionStorage until the server answers, and
+  // the next page posts it again, so one cut short or still on its way when
+  // the page reloads is neither lost nor shown; the route answers 404 once the
+  // conversation is gone.
+  var DELETING_KEY = "chat-deleting";
   var pendingDelete = null;
+  var deletions = {};
+  var leaving = false;
 
-  function deletionItems(deletion) {
-    return document.querySelectorAll('[data-conversation-item="' + deletion.id + '"]');
+  function deletionItems(id) {
+    return document.querySelectorAll('[data-conversation-item="' + id + '"]');
   }
 
-  function hidePendingDelete() {
-    if (pendingDelete) {
-      deletionItems(pendingDelete).forEach(function (item) {
+  function readDeleting() {
+    try {
+      return JSON.parse(window.sessionStorage.getItem(DELETING_KEY) || "[]") || [];
+    } catch (error) {
+      return [];
+    }
+  }
+
+  function writeDeleting(list) {
+    try {
+      if (list.length > 0) {
+        window.sessionStorage.setItem(DELETING_KEY, JSON.stringify(list));
+      } else {
+        window.sessionStorage.removeItem(DELETING_KEY);
+      }
+    } catch (error) {
+      // Without storage, a reload only shows the deletion once more.
+    }
+  }
+
+  function unstoreDeleting(id) {
+    writeDeleting(readDeleting().filter(function (stored) {
+      return stored.id !== id;
+    }));
+  }
+
+  // The search dialog filters its items by showing them again, so a deleted
+  // conversation's item is removed rather than hidden; Annuler renders the
+  // page anew, item included.
+  function hideDeletions() {
+    Object.keys(deletions).forEach(function (id) {
+      deletionItems(id).forEach(function (item) {
         item.hidden = true;
       });
-    }
+      document.querySelectorAll('[data-search-conversation="' + id + '"]').forEach(function (item) {
+        var group = item.closest("[cmdk-group]");
+        item.remove();
+        if (group && !group.querySelector("[cmdk-item]")) {
+          group.hidden = true;
+        }
+      });
+    });
   }
 
-  // sendDelete posts the pending deletion. The server answers 204 to this
-  // request; a redirect, such as to sign in again, is no deletion. A 404
-  // means the conversation is already gone.
-  function sendDelete(keepalive) {
-    if (!pendingDelete) {
-      return;
-    }
-    var deletion = pendingDelete;
-    pendingDelete = null;
-    window.clearTimeout(deletion.timer);
+  // postDelete posts a deletion. The server answers 204 to this request; a
+  // redirect, such as to sign in again, is no deletion. A 404 means the
+  // conversation is already gone.
+  function postDelete(deletion, keepalive) {
+    writeDeleting(readDeleting().filter(function (stored) {
+      return stored.id !== deletion.id;
+    }).concat([{ action: deletion.action, draftKey: deletion.draftKey, id: deletion.id }]));
     fetch(deletion.action, {
       method: "POST",
       credentials: "same-origin",
@@ -741,17 +783,46 @@
         if (response.status !== 204 && response.status !== 404) {
           throw new Error(String(response.status));
         }
+        unstoreDeleting(deletion.id);
         forgetDraft(deletion.draftKey);
-        deletionItems(deletion).forEach(function (item) {
+        deletionItems(deletion.id).forEach(function (item) {
           item.remove();
         });
       }
     ).catch(function () {
-      deletionItems(deletion).forEach(function (item) {
+      // A post cut short by leaving the page is posted again by the next.
+      if (leaving) {
+        return;
+      }
+      unstoreDeleting(deletion.id);
+      delete deletions[deletion.id];
+      deletionItems(deletion.id).forEach(function (item) {
         item.hidden = false;
       });
       toast(message("client.chat.delete_failed"));
     });
+  }
+
+  // sendDelete posts the deletion still waiting behind its notice.
+  function sendDelete(keepalive) {
+    if (!pendingDelete) {
+      return;
+    }
+    var deletion = pendingDelete;
+    pendingDelete = null;
+    window.clearTimeout(deletion.timer);
+    postDelete(deletion, keepalive);
+  }
+
+  function resumeDeletions() {
+    if (!window.fetch) {
+      return;
+    }
+    readDeleting().forEach(function (deletion) {
+      deletions[deletion.id] = deletion;
+      postDelete(deletion, false);
+    });
+    hideDeletions();
   }
 
   document.addEventListener("submit", function (event) {
@@ -770,7 +841,8 @@
       id: conversation.split("/").pop()
     };
     pendingDelete = deletion;
-    hidePendingDelete();
+    deletions[deletion.id] = deletion;
+    hideDeletions();
     navigate(conversation.replace(/\/[^/]+$/, ""));
     var undo = {
       label: message("client.chat.undo"),
@@ -779,9 +851,10 @@
           return;
         }
         pendingDelete = null;
+        delete deletions[deletion.id];
         window.clearTimeout(deletion.timer);
         window.templ.toast.close(undo.id);
-        deletionItems(deletion).forEach(function (item) {
+        deletionItems(deletion.id).forEach(function (item) {
           item.hidden = false;
         });
         navigate(conversation);
@@ -804,7 +877,12 @@
   });
 
   window.addEventListener("pagehide", function () {
+    leaving = true;
     sendDelete(true);
+  });
+
+  window.addEventListener("pageshow", function () {
+    leaving = false;
   });
 
   // The model pill replaces the native select, which stays in the form: a
@@ -1030,7 +1108,7 @@
     setupCollectionMenus(event.target);
     restoreDraft(event.target);
     syncSend(event.target);
-    hidePendingDelete();
+    hideDeletions();
     if (event.target.matches("[data-thread]") || event.target.querySelector("[data-thread]")) {
       scrollToEnd();
       focusReview(event.target);
@@ -1044,6 +1122,7 @@
     setupModelMenus(document);
     setupCollectionMenus(document);
     settleSentDraft();
+    resumeDeletions();
     restoreDraft(document);
     syncSend(document);
     scrollToEnd();
