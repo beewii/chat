@@ -26,6 +26,7 @@ func TestRenderMarkdownFormatsCommonBlocks(t *testing.T) {
 		"<ul>", "<li>one</li>", `<ol start="3">`, "<blockquote>",
 		`<figure class="overflow-hidden rounded-xl border border-border bg-code" data-code-block="">`,
 		`<span class="flex-1 font-mono">go</span>`, `aria-label="Copier le code go" data-copy-code="" hidden=""`,
+		`group-data-copied/copy:hidden">Copier</span>`, `hidden group-data-copied/copy:inline">Copié</span>`, "lucide-check",
 		`<pre tabindex="0" aria-label="Code go"><code class="language-go">fmt.Println(&#34;&lt;hi&gt;&#34;)`,
 		`<div role="region" aria-label="Tableau, défilable horizontalement" tabindex="0" class="overflow-x-auto rounded-xl border border-border" data-table-block=""><table>`,
 		`<th align="left">Left</th>`, `<td align="right">b</td>`,
@@ -62,9 +63,10 @@ func TestRenderMarkdownNeutralizesActiveContent(t *testing.T) {
 }
 
 // fuzzActiveMarkup is activeMarkup without div, which the trusted table
-// frame uses; copyIcon is the icon of the trusted copy button.
+// frame uses; copyIcon is an icon of the trusted copy button, its copy icon or
+// the check that replaces it once copied.
 var (
-	copyIcon = regexp.MustCompile(`(?s)<svg[^>]*class="lucide lucide-copy"[^>]*>.*?</svg>`)
+	copyIcon = regexp.MustCompile(`(?s)<svg[^>]*class="lucide lucide-(copy|check) [^"]*group-data-copied/copy:[^"]*"[^>]*>.*?</svg>`)
 	// fuzzAllowedImage is the only image a reply may carry: the rebuilt
 	// element of an origin the context allows, here fuzzImageOrigin.
 	fuzzAllowedImage = regexp.MustCompile(`<img src="https://media\.example\.com/[^"\s]*" alt="[^"]*" referrerpolicy="no-referrer" loading="lazy" decoding="async"/>`)

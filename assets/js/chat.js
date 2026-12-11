@@ -16,6 +16,7 @@
   var SENT_KEY = "chat-draft-sent";
   // How long a deletion can be undone before it is sent.
   var UNDO_DELAY = 8000;
+  var COPIED_DELAY = 2000;
 
   // Storage can throw when the browser blocks it: drafts are then not kept.
   function readDrafts() {
@@ -347,16 +348,35 @@
     return copied;
   }
 
+  // A copy shows a check in place of its icon, and Copié on a code block,
+  // for COPIED_DELAY; a failed one, or one the browser offers no clipboard
+  // for, as on a page not served over HTTPS, says so in a notice.
+  // The toaster shows one notice at a time: while a deletion can still be
+  // undone, its notice stays, and the failure is only announced.
+  function copyFailed(button) {
+    window.clearTimeout(button._copiedTimer);
+    button.removeAttribute("data-copied");
+    if (pendingDelete || !toast(message("client.chat.copy_failed"))) {
+      announce(message("client.chat.copy_failed"));
+    }
+  }
+
   function copy(button) {
     if (!navigator.clipboard) {
+      copyFailed(button);
       return;
     }
     navigator.clipboard.writeText(copiedText(button)).then(
       function () {
+        window.clearTimeout(button._copiedTimer);
+        button.setAttribute("data-copied", "");
+        button._copiedTimer = window.setTimeout(function () {
+          button.removeAttribute("data-copied");
+        }, COPIED_DELAY);
         announce(message("client.chat.copied"));
       },
       function () {
-        announce(message("client.chat.copy_failed"));
+        copyFailed(button);
       }
     );
   }

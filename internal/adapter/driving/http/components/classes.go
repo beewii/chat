@@ -39,6 +39,13 @@ const FocusOutline = focusOutline
 // messageAction is the 32 px icon button under a message, 44 px below md.
 const messageAction = buttonReset + " size-8 rounded-lg bg-transparent p-0 text-muted-foreground hover:bg-hover hover:text-foreground max-md:size-11 [&_svg]:size-4"
 
+// copyIconClass and copiedIconClass swap the icons of a copy button while
+// chat.js marks it as done (data-copied), for COPIED_DELAY.
+const (
+	copyIconClass   = "group-data-copied/copy:hidden"
+	copiedIconClass = "hidden text-success group-data-copied/copy:block"
+)
+
 // messageActions shows the actions of a message on hover and focus, except
 // those of the latest reply and below md, where nothing hovers.
 func messageActions(latest bool) string {
