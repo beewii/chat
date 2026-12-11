@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -231,6 +233,29 @@ func TestRepliesShowImagesOfTheTenantOriginsOnly(t *testing.T) {
 	body := pageRequest(t, without.handler, without.start(t, "Un GIF ?"), false).Body.String()
 	assertContains(t, body, `Arthur <span class="image-blocked">Contenu tiers provenant de media.example.com retiré`)
 	refuteContains(t, body, "<img")
+}
+
+// The Markdown a reply streams goes through the same image filter as the
+// stored reply.
+func TestStreamedRepliesShowImagesOfTheTenantOriginsOnly(t *testing.T) {
+	store := &memoryImageOrigins{origins: []tenantdomain.ImageOrigin{{TenantID: httpTenantID, Origin: "https://media.example.com"}}}
+	fixture := newChatFixtureWithImages(t, nil, nil, tenantservice.NewImageOrigins(store))
+	hold := make(chan struct{})
+	fixture.xolo.update(func(x *fakeXolo) {
+		x.reply, x.hold = "![Arthur](https://media.example.com/arthur.gif) ![Pistage](https://evil.example/pixel.gif)", hold
+	})
+	path := sentLocation(t, fixture.post(t, "/o/main/chat", url.Values{"model": {"acme/small"}, "message": {"Un GIF ?"}}))
+	fixture.store.mu.Lock()
+	replyID := fixture.store.conversations[0].messages[1].ID
+	fixture.store.mu.Unlock()
+
+	events := fixture.streamEvents(t, fmt.Sprintf("%s/replies/%d/stream", path, replyID), "text")
+	text := events[len(events)-1]
+	close(hold)
+	assertContains(t, text, `<img src="https://media.example.com/arthur.gif" alt="Arthur" referrerpolicy="no-referrer" loading="lazy" decoding="async"/>`,
+		`Pistage <span class="image-blocked">Contenu tiers provenant de evil.example retiré`)
+	refuteContains(t, text, "evil.example/pixel.gif")
+	fixture.settle(t, path)
 }
 
 func TestRepliesShowNoImageWhenTheOriginsCannotBeRead(t *testing.T) {

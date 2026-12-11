@@ -197,14 +197,17 @@
 // format and size, never by their text.
 //
 // A pending reply follows GET .../replies/{rid}/stream with the htmx SSE
-// extension: "delta" events append escaped fragments, and one "done" event
+// extension: "text" events carry the sanitized Markdown of the reply so far
+// (RenderMarkdown, with the tenant's image origins), rendered from the
+// fragments received at most every chatStreamRenderDelay, which grows with
+// the text so that the bytes sent per second stay bounded, and one "done" event
 // replaces the reply with the conversation from it on and swaps in, out of
 // band, the composer of the conversation, both as a reload renders them: a
 // message sent meanwhile from another tab arrives with its pending reply,
 // which then streams. Each event renews the write deadline, a comment keeps
 // idle proxies open, and Options.Replies ends the streams at shutdown. A
-// reconnection follows the reply from its start, and chat.js clears the text
-// shown when the stream opens again, and keeps the draft of the composer
+// reconnection follows the reply from its start, its first "text" event
+// replacing the text shown, and chat.js keeps the draft of the composer
 // swapped in by "done". A stream that fails, even before its first event or
 // for a conversation that is gone, ends with "done" carrying a notice instead
 // of the message, and the composer when the conversation can be read, never

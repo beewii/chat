@@ -727,7 +727,8 @@ func TestPendingReplyCanBeResumed(t *testing.T) {
 	full, fragment := pageBodies(t, f.handler, path)
 	replyPath := fmt.Sprintf("%s/replies/%d", path, reply.ID)
 	for _, body := range []string{full, fragment} {
-		assertContains(t, body, `sse-connect="`+replyPath+`/stream"`, `sse-swap="delta"`, `aria-busy="true"`,
+		assertContains(t, body, `sse-connect="`+replyPath+`/stream"`, `sse-swap="text"`, `hx-swap="innerHTML"`, `aria-busy="true"`,
+			`<p role="status" class="reply-progress">`, `<span class="reply-progress-label">Génération en cours</span>`,
 			"<noscript>", "Relancer la réponse", `action="`+replyPath+`/generate"`,
 			`formaction="`+replyPath+`/stop"`, "Arrêter", "Une réponse est en cours : arrêtez-la")
 	}
@@ -903,9 +904,10 @@ func TestReplyStreamsItsFragmentsThenTheFinishedMessage(t *testing.T) {
 	f.store.mu.Unlock()
 	stream := fmt.Sprintf("/o/main/chat/%s/replies/%d/stream", conversationID, replyID)
 
-	// The first fragment arrives while the reply is still generating.
-	first := f.streamEvents(t, stream, "delta")
-	if want := "event: delta\ndata: <span>**Gras** &lt;script&gt;alert(1)&lt;/script&gt;</span>\n"; first[len(first)-1] != want {
+	// The text so far arrives as sanitized Markdown while the reply is still
+	// generating.
+	first := f.streamEvents(t, stream, "text")
+	if want := "event: text\ndata: <p><strong>Gras</strong> &lt;script&gt;alert(1)&lt;/script&gt;</p>\n"; first[len(first)-1] != want {
 		t.Fatalf("first event = %q, want %q", first[len(first)-1], want)
 	}
 	close(hold)
@@ -913,7 +915,7 @@ func TestReplyStreamsItsFragmentsThenTheFinishedMessage(t *testing.T) {
 	done := events[len(events)-1]
 	for _, want := range []string{
 		"<strong>Gras</strong>", "&lt;script&gt;alert(1)&lt;/script&gt;", `id="message-`, `aria-busy="false"`, "Régénérer",
-		`id="composer-form"`, `hx-swap-oob="true"`, "Envoyer",
+		`id="composer-form"`, `hx-swap-oob="true"`, "Envoyer", "group-aria-busy/composer:block",
 	} {
 		if !strings.Contains(done, want) {
 			t.Errorf("done event misses %q: %s", want, done)
@@ -1029,7 +1031,7 @@ func TestStopKeepsThePartialReply(t *testing.T) {
 	f.store.mu.Lock()
 	replyID := f.store.conversations[0].messages[1].ID
 	f.store.mu.Unlock()
-	f.streamEvents(t, fmt.Sprintf("%s/replies/%d/stream", path, replyID), "delta")
+	f.streamEvents(t, fmt.Sprintf("%s/replies/%d/stream", path, replyID), "text")
 
 	if rec := f.post(t, fmt.Sprintf("%s/replies/%d/stop", path, replyID), nil); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != path {
 		t.Fatalf("stop status=%d location=%q", rec.Code, rec.Header().Get("Location"))
@@ -1143,7 +1145,7 @@ func TestRegenerateReplacesTheLatestReply(t *testing.T) {
 }
 
 // Every connection follows the reply from its start: a reconnecting browser
-// gets the whole text again, which chat.js puts in place of what it showed.
+// gets the whole text again, in place of what it showed.
 func TestEveryStreamConnectionStartsFromTheBeginning(t *testing.T) {
 	f := newChatFixture(t)
 	hold := make(chan struct{})
@@ -1154,14 +1156,32 @@ func TestEveryStreamConnectionStartsFromTheBeginning(t *testing.T) {
 	replyID := f.store.conversations[0].messages[1].ID
 	f.store.mu.Unlock()
 	stream := fmt.Sprintf("%s/replies/%d/stream", path, replyID)
-	want := "event: delta\ndata: <span>Texte complet</span>\n"
+	want := "event: text\ndata: <p>Texte complet</p>\n"
 	for range 2 {
-		if events := f.streamEvents(t, stream, "delta"); events[len(events)-1] != want {
+		if events := f.streamEvents(t, stream, "text"); events[len(events)-1] != want {
 			t.Fatalf("events = %q", events)
 		}
 	}
 	close(hold)
 	f.settle(t, path)
+}
+
+// A long reply renders less often, so a stream sends about as many bytes per
+// second whatever its length.
+func TestStreamRendersLongRepliesLessOften(t *testing.T) {
+	for _, tc := range []struct {
+		size int
+		want time.Duration
+	}{
+		{0, chatStreamRender},
+		{chatStreamRenderBytes, chatStreamRender},
+		{2 * chatStreamRenderBytes, 2 * chatStreamRender},
+		{64 * chatStreamRenderBytes, 64 * chatStreamRender},
+	} {
+		if got := chatStreamRenderDelay(tc.size); got != tc.want {
+			t.Errorf("delay(%d) = %v, want %v", tc.size, got, tc.want)
+		}
+	}
 }
 
 // A stream that fails once started still ends with "done", so the browser
@@ -1188,7 +1208,7 @@ func TestFailedStreamEndsWithANotice(t *testing.T) {
 	}
 	defer response.Body.Close()
 	reader := bufio.NewReader(response.Body)
-	if line, _ := reader.ReadString('\n'); line != "event: delta\n" {
+	if line, _ := reader.ReadString('\n'); line != "event: text\n" {
 		t.Fatalf("first line = %q", line)
 	}
 	close(hold)

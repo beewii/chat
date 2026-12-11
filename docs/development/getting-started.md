@@ -104,8 +104,8 @@ shadcn-templ add <name>`). `make generate` runs `templ generate` and
 the shared layout mounts it once with `@ui.Scripts()`. `assets/js/theme.js`
 applies the stored light or dark theme before the first paint and
 `assets/js/shell.js` runs the account menu and its organization choice;
-`assets/js/chat.js` adds copy buttons, Enter to send, a transcript that
-follows a streamed reply, and the model and collection pills over their native
+`assets/js/chat.js` adds copy buttons, Enter to send, a busy composer once
+sent, a transcript that follows a streamed reply, and the model and collection pills over their native
 selects. The htmx SSE extension is vendored with htmx.
 CI warns through `make shadcn-templ-latest` when a newer shadcn-templ version
 exists: upgrade with `go get github.com/axadrn/shadcn-templ/v2@latest`, then
