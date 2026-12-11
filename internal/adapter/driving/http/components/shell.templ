@@ -480,3 +480,10 @@ templ ConsoleShell() {
 	</div>
 	@LiveRegions()
 }
+
+// SkipLink leads the keyboard past the navigation to the page's content. It
+// opens the body of every page and of every fragment an htmx navigation
+// swaps into it.
+templ SkipLink() {
+	<a href="#contenu" class="sr-only focus:fixed focus:top-4 focus:left-4 focus:z-50 focus:not-sr-only focus:rounded-md focus:bg-primary focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-primary-foreground focus:focus-ring">{ t(ctx, "layout.skip_to_content") }</a>
+}

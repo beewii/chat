@@ -426,7 +426,8 @@ func (h *handler) renderPageOrFragment(w http.ResponseWriter, r *http.Request, s
 		if r.Method != http.MethodGet && w.Header().Get("HX-Replace-Url") == "" {
 			w.Header().Set("HX-Push-Url", "false")
 		}
-		h.render(w, r, status, fragment)
+		// The fragment replaces the whole body, skip link included.
+		h.render(w, r, status, templ.Join(appcomponents.SkipLink(), fragment))
 		return
 	}
 	h.render(w, r, status, page)

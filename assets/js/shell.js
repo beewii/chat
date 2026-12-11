@@ -118,14 +118,22 @@
     }, 0);
   });
 
-  // A boosted form or link answered with an error status, such as a refused
-  // message, shows the page the server rendered, as the browser would
-  // without htmx, instead of leaving the page as it was.
+  // A boosted form or link answered with an error page, such as a refused
+  // message, shows that page, as the browser would without htmx. Any other
+  // failure leaves the page, and what the member typed, as it was, and says
+  // the request did not go through.
   document.addEventListener("htmx:beforeSwap", function (event) {
-    if (event.detail.boosted && event.detail.xhr.status >= 400) {
+    var type = event.detail.xhr.getResponseHeader("Content-Type") || "";
+    if (event.detail.boosted && event.detail.xhr.status >= 400 && type.indexOf("text/html") === 0) {
       event.detail.shouldSwap = true;
       event.detail.isError = false;
     }
+  });
+
+  ["htmx:responseError", "htmx:sendError"].forEach(function (name) {
+    document.addEventListener(name, function () {
+      toast(message("client.shell.request_failed"));
+    });
   });
 
   htmx.onLoad(function () {

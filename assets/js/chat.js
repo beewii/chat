@@ -411,10 +411,18 @@
   });
 
   // A sent message stays a draft until the server says it accepted it;
-  // Stop keeps it.
+  // Stop keeps it. The composer takes one send at a time: while htmx posts it
+  // (htmx-request), then until the conversation it was accepted in swaps in
+  // (aria-busy), a submit is stopped here, during capture, before htmx sees
+  // it or its text is taken for the one sent.
   document.addEventListener("submit", function (event) {
     var form = event.target;
     if (form.matches("[data-composer]")) {
+      if (form.classList.contains("htmx-request") || form.getAttribute("aria-busy") === "true") {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
       var submitter = event.submitter;
       if (submitter && submitter.hasAttribute("formaction")) {
         return;
@@ -427,9 +435,24 @@
     } else if (form.getAttribute("action") === "/sign-out") {
       writeDrafts({});
     }
+  }, true);
+
+  document.addEventListener("chat-sent", function (event) {
+    if (event.target instanceof Element && event.target.matches("[data-composer]")) {
+      event.target.setAttribute("aria-busy", "true");
+    }
+    forgetSentDraft();
   });
 
-  document.addEventListener("chat-sent", forgetSentDraft);
+  // A conversation that could not load leaves the composer free again. An
+  // error page swaps in a new composer.
+  ["htmx:responseError", "htmx:sendError", "htmx:timeout"].forEach(function (name) {
+    document.addEventListener(name, function () {
+      document.querySelectorAll("[data-composer][aria-busy]").forEach(function (form) {
+        form.removeAttribute("aria-busy");
+      });
+    });
+  });
 
   // htmx posts the composer as one form, files included, whichever button
   // submits it: Stop needs its fields only, as its formenctype says.

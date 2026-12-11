@@ -38,6 +38,7 @@
   "shell.sign_out": "Sign out",
 
   "client.shell.organization_switched": "Organization: %s",
+  "client.shell.request_failed": "The request did not go through. Please try again.",
 
   "page.console.label": "Tenant console",
   "page.console.organizations": "Organizations",

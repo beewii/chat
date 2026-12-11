@@ -1430,13 +1430,17 @@ func TestHTMXSendSwapsInTheConversation(t *testing.T) {
 	if rec.Code != http.StatusUnprocessableEntity || rec.Header().Get("HX-Push-Url") != "false" || rec.Header().Get("HX-Trigger") != "" {
 		t.Fatalf("refusal status=%d headers=%v", rec.Code, rec.Header())
 	}
-	assertContains(t, rec.Body.String(), ">Refusé</textarea>")
+	assertContains(t, rec.Body.String(), ">Refusé</textarea>", `<a href="#contenu"`)
 	refuteContains(t, rec.Body.String(), "<html")
 
 	full, fragment := pageBodies(t, f.handler, path)
 	for _, body := range []string{full, fragment} {
 		assertContains(t, body, `hx-swap="innerHTML transition:true" hx-sync="this:drop" enctype="multipart/form-data"`,
-			`/regenerate" hx-swap="innerHTML transition:true"`)
+			`/regenerate" hx-swap="innerHTML transition:true"`, "group-aria-busy/composer:block")
+		// The body swap keeps the skip link, once.
+		if strings.Count(body, `<a href="#contenu"`) != 1 {
+			t.Errorf("skip links = %d, want 1", strings.Count(body, `<a href="#contenu"`))
+		}
 		refuteContains(t, body, `id="composer-form" method="post" action="`+path+`/messages" hx-boost="false"`)
 	}
 }

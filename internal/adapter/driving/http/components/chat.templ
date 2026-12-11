@@ -306,11 +306,12 @@ templ ChatComposer(c Composer) {
 							@icon.Square(icon.Props{Size: 12, Class: "fill-current", Attributes: templ.Attributes{"aria-hidden": "true"}})
 						}
 					} else {
-						// htmx marks the form while it posts (htmx-request): the
+						// htmx marks the form while it posts (htmx-request), and
+						// chat.js once the message is accepted (aria-busy): the
 						// spinner replaces the arrow until the answer swaps in.
 						@button.Button(button.Props{Type: button.TypeSubmit, Disabled: c.Disabled, Class: roundButton + " bg-brand text-brand-foreground hover:bg-brand-hover disabled:bg-secondary-hover disabled:text-muted-foreground disabled:opacity-100", Attributes: templ.Attributes{"aria-label": t(ctx, "composer.send"), "title": t(ctx, "composer.send_title"), "data-send": true}}) {
-							@icon.ArrowUp(icon.Props{Size: 18, Class: "group-[.htmx-request]/composer:hidden", Attributes: templ.Attributes{"aria-hidden": "true"}})
-							@icon.LoaderCircle(icon.Props{Size: 18, Class: "hidden animate-spin group-[.htmx-request]/composer:block", Attributes: templ.Attributes{"aria-hidden": "true"}})
+							@icon.ArrowUp(icon.Props{Size: 18, Class: "group-aria-busy/composer:hidden group-[.htmx-request]/composer:hidden", Attributes: templ.Attributes{"aria-hidden": "true"}})
+							@icon.LoaderCircle(icon.Props{Size: 18, Class: "hidden animate-spin group-aria-busy/composer:block group-[.htmx-request]/composer:block", Attributes: templ.Attributes{"aria-hidden": "true"}})
 						}
 					}
 				</div>

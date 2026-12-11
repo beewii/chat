@@ -5,11 +5,14 @@
 // redirect that consumes the start token in one request. The shared layout
 // boosts every internal navigation and form submission with HTMX (hx-boost)
 // and disables the HTMX history cache, so Back reloads the page from the
-// server instead of restoring a snapshot with menus open. A boosted post answered with an
-// error status swaps in the page the server rendered, as the browser would
-// without htmx (shell.js), and keeps the address of the page it was posted
-// from (HX-Push-Url false, renderPageOrFragment) unless the handler names
-// another (HX-Replace-Url).
+// server instead of restoring a snapshot with menus open. A fragment opens
+// with the skip link (components.SkipLink), as the page does, since it
+// replaces the whole body. A boosted request answered with an HTML error page
+// swaps it in, as the browser would without htmx (shell.js); any other
+// failure keeps the page as it was and says so in a toast. The answer to a
+// boosted post keeps the address of the page it was posted from
+// (HX-Push-Url false, renderPageOrFragment) unless the handler names another
+// (HX-Replace-Url).
 // Handlers bound their input, run with the request context and render templ
 // components. The middleware chain (security
 // headers, request ID, panic recovery, logging, body limit, cross-origin
@@ -276,8 +279,10 @@
 // (HX-Location) and the chat-sent event (HX-Trigger) that tells chat.js the
 // draft was stored; a plain post, when htmx could not load, is redirected to
 // the conversation with the #sent fragment, which tells it the same. htmx
-// marks the composer while it posts (htmx-request): its send button shows a
-// spinner, and a second send is dropped (hx-sync). Stop posts the composer's
+// marks the composer while it posts (htmx-request), and chat.js from the
+// chat-sent event until the conversation swaps in (aria-busy): meanwhile its
+// send button shows a spinner and chat.js stops another submit before htmx
+// sees it or its text is taken for the one sent. Stop posts the composer's
 // fields without its files.
 //
 // Replies render as Markdown converted by goldmark, which shows raw HTML as
