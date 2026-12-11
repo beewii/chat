@@ -179,11 +179,11 @@ func (h *handler) streamReply(w http.ResponseWriter, r *http.Request) {
 	}
 	var done bytes.Buffer
 	if err != nil {
-		ctxWithBrand := renderCtx()
 		if ctx.Err() != nil {
 			// The member left, or shutdown ends the stream.
 			return
 		}
+		ctxWithBrand := renderCtx()
 		switch {
 		case errors.Is(err, chatdomain.ErrNotFound), errors.Is(err, chatdomain.ErrReplyInProgress):
 		case errors.Is(err, chatdomain.ErrTooManyFollows), errors.Is(err, chatdomain.ErrTooManyReplies):
@@ -214,8 +214,10 @@ func (h *handler) streamReply(w http.ResponseWriter, r *http.Request) {
 	}
 
 	h.readChoice(r, &state)
-	// Read after the gateway call above, so "done" never shows an image an
-	// earlier "text" event already left out.
+	// The renderings end before the origins are read for "done", after the
+	// gateway call above, so "done" never shows an image a "text" event
+	// already left out.
+	text.close()
 	ctxWithBrand := renderCtx()
 	views := appcomponents.MessageViews(state.Messages, state.Models, func(id int64) string {
 		return replyPath(access.Organization.Slug, conversationID, id)
@@ -238,7 +240,6 @@ func (h *handler) streamReply(w http.ResponseWriter, r *http.Request) {
 	if err := h.renderStreamComposer(ctxWithBrand, state, &done); err != nil {
 		return
 	}
-	text.close()
 	_ = stream.send("done", done.String())
 }
 

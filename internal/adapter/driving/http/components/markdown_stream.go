@@ -50,9 +50,10 @@ func completeStreamedMarkdown(text string) string {
 	text = dropHeaderOnlyTable(body + last)
 	paragraph := strings.LastIndex(text, "\n\n") + 1
 	head, tail := text[:paragraph], text[paragraph:]
-	if loc := partialImage.FindStringIndex(tail); loc != nil {
+	// A bracket inside a code span is code, never a link.
+	if loc := partialImage.FindStringIndex(tail); loc != nil && !inCodeSpan(tail, loc[0]) {
 		tail = tail[:loc[0]]
-	} else if loc := partialLink.FindStringSubmatchIndex(tail); loc != nil {
+	} else if loc := partialLink.FindStringSubmatchIndex(tail); loc != nil && !inCodeSpan(tail, loc[0]) {
 		tail = tail[:loc[0]] + tail[loc[2]:loc[3]]
 	}
 	return head + closeInlineSpans(tail)
@@ -93,6 +94,33 @@ func dropHeaderOnlyTable(text string) string {
 	return strings.Join(lines[:first], "\n") + "\n"
 }
 
+// inCodeSpan reports whether offset at of paragraph lies inside a code span,
+// closed or not.
+func inCodeSpan(paragraph string, at int) bool {
+	code := ""
+	for i := 0; i < at; {
+		c := paragraph[i]
+		if c == '\\' && code == "" {
+			i += 2
+			continue
+		}
+		end := i
+		for end < len(paragraph) && paragraph[end] == c {
+			end++
+		}
+		if c == '`' {
+			switch run := paragraph[i:end]; {
+			case code == "":
+				code = run
+			case run == code:
+				code = ""
+			}
+		}
+		i = max(end, i+1)
+	}
+	return code != ""
+}
+
 // opener is a code span or emphasis left open, at offset at of its
 // paragraph.
 type opener struct {
@@ -105,6 +133,8 @@ type opener struct {
 // is dropped instead, since closing it would show both markers.
 func closeInlineSpans(paragraph string) string {
 	var open []opener
+	// lineHead is the offset where the line being scanned starts.
+	lineHead := 0
 	toggle := func(marker string, at, end int) {
 		before, after := ' ', ' '
 		if at > 0 {
@@ -122,7 +152,7 @@ func closeInlineSpans(paragraph string) string {
 		}
 		// Only a run that precedes text opens, or ends the text, which may
 		// be its text yet to come; a list item's bullet does not.
-		lineStart := strings.TrimLeft(paragraph[strings.LastIndexByte(paragraph[:at], '\n')+1:at], " ") == ""
+		lineStart := strings.TrimLeft(paragraph[lineHead:at], " ") == ""
 		if (end == len(paragraph) || !unicode.IsSpace(after)) && !(lineStart && marker == "*" && after == ' ') {
 			open = append(open, opener{marker: marker, at: at})
 		}
@@ -130,7 +160,8 @@ func closeInlineSpans(paragraph string) string {
 	code := ""
 	for i := 0; i < len(paragraph); {
 		c := paragraph[i]
-		if c == '\\' {
+		// A backslash escapes outside code spans only.
+		if c == '\\' && code == "" {
 			i += 2
 			continue
 		}
@@ -140,6 +171,8 @@ func closeInlineSpans(paragraph string) string {
 		}
 		run := paragraph[i:end]
 		switch {
+		case c == '\n':
+			lineHead = end
 		case c == '`' && code == "":
 			code = run
 			open = append(open, opener{marker: run, at: i})
