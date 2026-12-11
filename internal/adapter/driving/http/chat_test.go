@@ -296,7 +296,11 @@ type fakeXolo struct {
 	// served, when set, is the model its chunks name as serving the reply.
 	served string
 	// hold, when set, keeps a completion open after its first fragment.
-	hold       chan struct{}
+	hold chan struct{}
+	// then, when set, is a second fragment sent once hold releases, after
+	// which thenHold, when set, keeps the completion open again.
+	then       string
+	thenHold   chan struct{}
 	requests   []string
 	modelLists int
 }
@@ -336,7 +340,7 @@ func (x *fakeXolo) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "/api/v1/chat/completions":
 		body, _ := io.ReadAll(r.Body)
 		x.requests = append(x.requests, string(body))
-		status, reply, hold, served := x.completionStatus, x.reply, x.hold, x.served
+		status, reply, hold, served, then, thenHold := x.completionStatus, x.reply, x.hold, x.served, x.then, x.thenHold
 		x.mu.Unlock()
 		if status != 0 {
 			w.WriteHeader(status)
@@ -350,13 +354,22 @@ func (x *fakeXolo) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		chunk, _ := json.Marshal(fields)
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = fmt.Fprintf(w, "data: %s\n\n", chunk)
-		if hold != nil {
+		for _, wait := range []chan struct{}{hold, thenHold} {
+			if wait == nil {
+				break
+			}
 			w.(http.Flusher).Flush()
 			select {
-			case <-hold:
+			case <-wait:
 			case <-r.Context().Done():
 				return
 			}
+			if then == "" {
+				break
+			}
+			next, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"delta": map[string]string{"content": then}}}})
+			_, _ = fmt.Fprintf(w, "data: %s\n\n", next)
+			then = ""
 		}
 		_, _ = io.WriteString(w, "data: [DONE]\n\n")
 	default:
@@ -727,11 +740,13 @@ func TestPendingReplyCanBeResumed(t *testing.T) {
 	full, fragment := pageBodies(t, f.handler, path)
 	replyPath := fmt.Sprintf("%s/replies/%d", path, reply.ID)
 	for _, body := range []string{full, fragment} {
-		assertContains(t, body, `sse-connect="`+replyPath+`/stream"`, `sse-swap="delta"`, `aria-busy="true"`,
+		assertContains(t, body, `sse-connect="`+replyPath+`/stream"`, `hx-ext="sse,morph"`, `sse-swap="text"`, `hx-swap="morph:innerHTML"`, `aria-busy="true"`,
+			`<p role="status" class="reply-progress">`, `<span class="reply-progress-label">Génération en cours</span>`,
 			"<noscript>", "Relancer la réponse", `action="`+replyPath+`/generate"`,
 			`formaction="`+replyPath+`/stop"`, "Arrêter", "Une réponse est en cours : arrêtez-la")
 	}
-	assertContains(t, full, `<noscript><meta http-equiv="refresh" content="3"></noscript>`)
+	assertContains(t, full, `<noscript><meta http-equiv="refresh" content="3"></noscript>`,
+		`<script defer src="/assets/vendor/htmx-ext-sse.min.js"></script><script defer src="/assets/vendor/htmx-ext-morph.min.js"></script>`)
 	refuteContains(t, pageRequest(t, f.handler, "/o/main/chat", false).Body.String(), `http-equiv="refresh"`)
 	rec := f.post(t, path+"/messages", url.Values{"message": {"Trop tôt"}})
 	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), ">Trop tôt</textarea>") {
@@ -903,9 +918,10 @@ func TestReplyStreamsItsFragmentsThenTheFinishedMessage(t *testing.T) {
 	f.store.mu.Unlock()
 	stream := fmt.Sprintf("/o/main/chat/%s/replies/%d/stream", conversationID, replyID)
 
-	// The first fragment arrives while the reply is still generating.
-	first := f.streamEvents(t, stream, "delta")
-	if want := "event: delta\ndata: <span>**Gras** &lt;script&gt;alert(1)&lt;/script&gt;</span>\n"; first[len(first)-1] != want {
+	// The text so far arrives as sanitized Markdown while the reply is still
+	// generating.
+	first := f.streamEvents(t, stream, "text")
+	if want := "event: text\ndata: <p><strong>Gras</strong> &lt;script&gt;alert(1)&lt;/script&gt;</p>\n"; first[len(first)-1] != want {
 		t.Fatalf("first event = %q, want %q", first[len(first)-1], want)
 	}
 	close(hold)
@@ -913,7 +929,7 @@ func TestReplyStreamsItsFragmentsThenTheFinishedMessage(t *testing.T) {
 	done := events[len(events)-1]
 	for _, want := range []string{
 		"<strong>Gras</strong>", "&lt;script&gt;alert(1)&lt;/script&gt;", `id="message-`, `aria-busy="false"`, "Régénérer",
-		`id="composer-form"`, `hx-swap-oob="true"`, "Envoyer",
+		`id="composer-form"`, `hx-swap-oob="true"`, "Envoyer", "group-aria-busy/composer:block",
 	} {
 		if !strings.Contains(done, want) {
 			t.Errorf("done event misses %q: %s", want, done)
@@ -1029,7 +1045,7 @@ func TestStopKeepsThePartialReply(t *testing.T) {
 	f.store.mu.Lock()
 	replyID := f.store.conversations[0].messages[1].ID
 	f.store.mu.Unlock()
-	f.streamEvents(t, fmt.Sprintf("%s/replies/%d/stream", path, replyID), "delta")
+	f.streamEvents(t, fmt.Sprintf("%s/replies/%d/stream", path, replyID), "text")
 
 	if rec := f.post(t, fmt.Sprintf("%s/replies/%d/stop", path, replyID), nil); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != path {
 		t.Fatalf("stop status=%d location=%q", rec.Code, rec.Header().Get("Location"))
@@ -1143,7 +1159,7 @@ func TestRegenerateReplacesTheLatestReply(t *testing.T) {
 }
 
 // Every connection follows the reply from its start: a reconnecting browser
-// gets the whole text again, which chat.js puts in place of what it showed.
+// gets the whole text again, in place of what it showed.
 func TestEveryStreamConnectionStartsFromTheBeginning(t *testing.T) {
 	f := newChatFixture(t)
 	hold := make(chan struct{})
@@ -1154,14 +1170,32 @@ func TestEveryStreamConnectionStartsFromTheBeginning(t *testing.T) {
 	replyID := f.store.conversations[0].messages[1].ID
 	f.store.mu.Unlock()
 	stream := fmt.Sprintf("%s/replies/%d/stream", path, replyID)
-	want := "event: delta\ndata: <span>Texte complet</span>\n"
+	want := "event: text\ndata: <p>Texte complet</p>\n"
 	for range 2 {
-		if events := f.streamEvents(t, stream, "delta"); events[len(events)-1] != want {
+		if events := f.streamEvents(t, stream, "text"); events[len(events)-1] != want {
 			t.Fatalf("events = %q", events)
 		}
 	}
 	close(hold)
 	f.settle(t, path)
+}
+
+// A long reply renders less often, so a stream sends about as many bytes per
+// second whatever its length.
+func TestStreamRendersLongRepliesLessOften(t *testing.T) {
+	for _, tc := range []struct {
+		size int
+		want time.Duration
+	}{
+		{0, chatStreamRender},
+		{chatStreamRenderBytes, chatStreamRender},
+		{2 * chatStreamRenderBytes, 2 * chatStreamRender},
+		{64 * chatStreamRenderBytes, 64 * chatStreamRender},
+	} {
+		if got := chatStreamRenderDelay(tc.size); got != tc.want {
+			t.Errorf("delay(%d) = %v, want %v", tc.size, got, tc.want)
+		}
+	}
 }
 
 // A stream that fails once started still ends with "done", so the browser
@@ -1188,7 +1222,7 @@ func TestFailedStreamEndsWithANotice(t *testing.T) {
 	}
 	defer response.Body.Close()
 	reader := bufio.NewReader(response.Body)
-	if line, _ := reader.ReadString('\n'); line != "event: delta\n" {
+	if line, _ := reader.ReadString('\n'); line != "event: text\n" {
 		t.Fatalf("first line = %q", line)
 	}
 	close(hold)
@@ -1332,7 +1366,7 @@ func TestAReplyNamesTheModelThatServedIt(t *testing.T) {
 	full, fragment := pageBodies(t, f.handler, path)
 	done := f.streamEvents(t, path+"/replies/2/stream", "done")
 	for _, body := range []string{full, fragment, done[len(done)-1]} {
-		assertContains(t, body, `aria-label="Réponse de Small, servie par qwen3:8b"`, `title="qwen3:8b" data-served-model>via qwen3:8b</span>`)
+		assertContains(t, body, `aria-label="Réponse de Small, servie par qwen3:8b"`, `title="qwen3:8b" data-served-model>via qwen3:8b</span>`, "data-reply-icon")
 	}
 	assertContains(t, pageRequest(t, f.handler, path+"/export", false).Body.String(), "**Small via qwen3:8b :**\n\n")
 

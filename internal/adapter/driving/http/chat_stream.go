@@ -12,8 +12,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/a-h/templ"
-
 	appcomponents "github.com/beewii/chat/internal/adapter/driving/http/components"
 	chatdomain "github.com/beewii/chat/internal/core/chat/domain"
 )
@@ -59,12 +57,49 @@ func (s *eventStream) send(event, data string) error {
 	return s.write(frame.String())
 }
 
-// streamReply streams a reply as server-sent events: "delta" events carry
-// escaped text fragments, and one "done" event carries the conversation from
-// the final message on and its composer, as they now stand. The reply
-// generates whether or not anyone follows it: closing the stream detaches
-// the member, and a reconnection, such as a reload, follows it again from its
-// start.
+// streamedText is the text a stream has received. It is rendered as
+// sanitized Markdown, the whole text each time, when it changed since the
+// last rendering; it is closed right before the "done" event, so no
+// rendering follows it.
+type streamedText struct {
+	mu     sync.Mutex
+	text   strings.Builder
+	dirty  bool
+	closed bool
+}
+
+func (s *streamedText) add(delta string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.text.WriteString(delta)
+	s.dirty = true
+}
+
+// close ends the renderings; one under way finishes first.
+func (s *streamedText) close() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.closed = true
+}
+
+// render sends the text as a "text" event when it changed, rendered in the
+// context renderCtx gives, and returns its size.
+func (s *streamedText) render(renderCtx func() context.Context, stream *eventStream) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed || !s.dirty {
+		return s.text.Len(), nil
+	}
+	s.dirty = false
+	return s.text.Len(), stream.send("text", strings.TrimRight(appcomponents.RenderStreamedMarkdown(renderCtx(), s.text.String()), "\n"))
+}
+
+// streamReply streams a reply as server-sent events: "text" events carry the
+// sanitized Markdown of the reply so far, at most every chatStreamRenderDelay,
+// and one "done" event carries the conversation from the final message on and
+// its composer, as they now stand. The reply generates whether or not anyone
+// follows it: closing the stream detaches the member, and a reconnection, such
+// as a reload, follows it again from its start.
 func (h *handler) streamReply(w http.ResponseWriter, r *http.Request) {
 	replyID, ok := replyIDFrom(r)
 	owner, conversationID := chatOwner(r), r.PathValue("conversationID")
@@ -74,9 +109,19 @@ func (h *handler) streamReply(w http.ResponseWriter, r *http.Request) {
 	defer context.AfterFunc(h.replies, cancel)()
 
 	stream := &eventStream{w: w, controller: http.NewResponseController(w)}
+	// Every rendering reads the image origins again, from the tenant cache:
+	// one removed while the reply generates no longer shows.
+	renderCtx := func() context.Context {
+		ctx, _ := h.imageOriginsContext(r)
+		return appcomponents.WithBrand(ctx, h.brand)
+	}
+	text := &streamedText{}
 	heartbeat := time.NewTicker(chatStreamHeartbeat)
 	defer heartbeat.Stop()
-	// The handler waits for the heartbeat: nothing writes once it returns.
+	render := time.NewTimer(chatStreamRender)
+	defer render.Stop()
+	// The handler waits for the heartbeat and the renderings: nothing writes
+	// once it returns.
 	beating := make(chan struct{})
 	defer func() { cancel(); <-beating }()
 	go func() {
@@ -90,6 +135,14 @@ func (h *handler) streamReply(w http.ResponseWriter, r *http.Request) {
 					cancel()
 					return
 				}
+			case <-render.C:
+				size, err := text.render(renderCtx, stream)
+				if err != nil {
+					// The member is gone or too slow: the stream ends quietly.
+					cancel()
+					return
+				}
+				render.Reset(chatStreamRenderDelay(size))
 			}
 		}
 	}()
@@ -114,11 +167,7 @@ func (h *handler) streamReply(w http.ResponseWriter, r *http.Request) {
 	case messages[i].Status != chatdomain.StatusPending:
 	default:
 		_, err = h.chat.FollowReply(ctx, owner, gatewayToken(r), conversationID, replyID, func(delta string) error {
-			if err := stream.send("delta", "<span>"+templ.EscapeString(delta)+"</span>"); err != nil {
-				// The member is gone or too slow: the stream ends quietly.
-				cancel()
-				return err
-			}
+			text.add(delta)
 			return nil
 		})
 		if err == nil {
@@ -128,14 +177,13 @@ func (h *handler) streamReply(w http.ResponseWriter, r *http.Request) {
 			state.Conversation, state.Messages, err = h.chat.Conversation(r.Context(), owner, conversationID)
 		}
 	}
-	ctxWithOrigins, _ := h.imageOriginsContext(r)
-	ctxWithBrand := appcomponents.WithBrand(ctxWithOrigins, h.brand)
 	var done bytes.Buffer
 	if err != nil {
 		if ctx.Err() != nil {
 			// The member left, or shutdown ends the stream.
 			return
 		}
+		ctxWithBrand := renderCtx()
 		switch {
 		case errors.Is(err, chatdomain.ErrNotFound), errors.Is(err, chatdomain.ErrReplyInProgress):
 		case errors.Is(err, chatdomain.ErrTooManyFollows), errors.Is(err, chatdomain.ErrTooManyReplies):
@@ -160,11 +208,17 @@ func (h *handler) streamReply(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
+		text.close()
 		_ = stream.send("done", done.String())
 		return
 	}
 
 	h.readChoice(r, &state)
+	// The renderings end before the origins are read for "done", after the
+	// gateway call above, so "done" never shows an image a "text" event
+	// already left out.
+	text.close()
+	ctxWithBrand := renderCtx()
 	views := appcomponents.MessageViews(state.Messages, state.Models, func(id int64) string {
 		return replyPath(access.Organization.Slug, conversationID, id)
 	}, func(id int64) string {

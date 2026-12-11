@@ -22,6 +22,24 @@ const chatStreamWriteWindow = time.Minute
 // thinks without writing.
 const chatStreamHeartbeat = 15 * time.Second
 
+// A stream renders the Markdown of its reply so far at most every
+// chatStreamRender, and less often past chatStreamRenderBytes of text: each
+// rendering carries the whole text again, so the bytes a stream sends per
+// second stay bounded whatever the length of the reply.
+const (
+	chatStreamRender      = 100 * time.Millisecond
+	chatStreamRenderBytes = 8 << 10
+)
+
+// chatStreamRenderDelay is the wait before the next rendering of a text of
+// size bytes.
+func chatStreamRenderDelay(size int) time.Duration {
+	if size <= chatStreamRenderBytes {
+		return chatStreamRender
+	}
+	return time.Duration(int64(chatStreamRender) * int64(size) / chatStreamRenderBytes)
+}
+
 type chatService interface {
 	ModelChoice(ctx context.Context, owner chatdomain.Owner, gatewayToken string) (chatdomain.ModelChoice, error)
 	Models(ctx context.Context, tenantID, gatewayToken string) ([]chatdomain.Model, error)

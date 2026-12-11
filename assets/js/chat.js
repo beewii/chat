@@ -386,14 +386,6 @@
     }
   });
 
-  // A reconnected stream replays the reply from its start.
-  document.addEventListener("htmx:sseOpen", function (event) {
-    var text = event.target.querySelector("[data-stream-text]");
-    if (text) {
-      text.textContent = "";
-    }
-  });
-
   // A finished stream swaps the idle composer in; it keeps the draft the
   // member could not send while the reply generated.
   document.addEventListener("htmx:oobBeforeSwap", function (event) {
@@ -414,18 +406,33 @@
   });
 
   // A sent message stays a draft until the next page shows the server
-  // accepted it; Stop keeps it.
+  // accepted it; Stop keeps it. The composer shows its spinner in place of
+  // the send arrow until that page loads; a send stays possible, since the
+  // member may have cancelled the navigation.
   document.addEventListener("submit", function (event) {
     var form = event.target;
     if (form.matches("[data-composer]")) {
       var submitter = event.submitter;
+      if (submitter && submitter.hasAttribute("formaction")) {
+        return;
+      }
+      form.setAttribute("aria-busy", "true");
       var key = accountKey(form.getAttribute("action"));
       var textarea = form.querySelector("textarea");
-      if (key && textarea && (!submitter || !submitter.hasAttribute("formaction"))) {
+      if (key && textarea) {
         markSent(key, textarea.value);
       }
     } else if (form.getAttribute("action") === "/sign-out") {
       writeDrafts({});
+    }
+  });
+
+  // A page restored from the back-forward cache drops the spinner.
+  window.addEventListener("pageshow", function (event) {
+    if (event.persisted) {
+      document.querySelectorAll("[data-composer][aria-busy]").forEach(function (form) {
+        form.removeAttribute("aria-busy");
+      });
     }
   });
 

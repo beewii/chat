@@ -1,15 +1,19 @@
 package httpadapter
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -20,12 +24,17 @@ import (
 // memoryImageOrigins is the store behind the real image origin service, so
 // the tests exercise its permission check and normalization.
 type memoryImageOrigins struct {
+	// mu guards origins between a stream's reads and a test that changes
+	// them meanwhile.
+	mu      sync.Mutex
 	origins []tenantdomain.ImageOrigin
 	actor   tenantdomain.Actor
 	listErr error
 }
 
 func (s *memoryImageOrigins) ListImageOrigins(_ context.Context, tenantID string) ([]tenantdomain.ImageOrigin, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if s.listErr != nil {
 		return nil, s.listErr
 	}
@@ -231,6 +240,83 @@ func TestRepliesShowImagesOfTheTenantOriginsOnly(t *testing.T) {
 	body := pageRequest(t, without.handler, without.start(t, "Un GIF ?"), false).Body.String()
 	assertContains(t, body, `Arthur <span class="image-blocked">Contenu tiers provenant de media.example.com retiré`)
 	refuteContains(t, body, "<img")
+}
+
+// The Markdown a reply streams goes through the same image filter as the
+// stored reply.
+func TestStreamedRepliesShowImagesOfTheTenantOriginsOnly(t *testing.T) {
+	store := &memoryImageOrigins{origins: []tenantdomain.ImageOrigin{{TenantID: httpTenantID, Origin: "https://media.example.com"}}}
+	fixture := newChatFixtureWithImages(t, nil, nil, tenantservice.NewImageOrigins(store))
+	hold := make(chan struct{})
+	fixture.xolo.update(func(x *fakeXolo) {
+		x.reply, x.hold = "![Arthur](https://media.example.com/arthur.gif) ![Pistage](https://evil.example/pixel.gif)", hold
+	})
+	path := sentLocation(t, fixture.post(t, "/o/main/chat", url.Values{"model": {"acme/small"}, "message": {"Un GIF ?"}}))
+	fixture.store.mu.Lock()
+	replyID := fixture.store.conversations[0].messages[1].ID
+	fixture.store.mu.Unlock()
+
+	events := fixture.streamEvents(t, fmt.Sprintf("%s/replies/%d/stream", path, replyID), "text")
+	text := events[len(events)-1]
+	close(hold)
+	assertContains(t, text, `<img src="https://media.example.com/arthur.gif" alt="Arthur" referrerpolicy="no-referrer" loading="lazy" decoding="async"/>`,
+		`Pistage <span class="image-blocked">Contenu tiers provenant de evil.example retiré`)
+	refuteContains(t, text, "evil.example/pixel.gif")
+	fixture.settle(t, path)
+}
+
+// An origin removed while a reply generates no longer shows in the text it
+// streams next, nor in its final rendering: each one reads the origins again.
+func TestStreamedReplyFollowsTheOriginsAsTheyNowStand(t *testing.T) {
+	store := &memoryImageOrigins{origins: []tenantdomain.ImageOrigin{{TenantID: httpTenantID, Origin: "https://media.example.com"}}}
+	fixture := newChatFixtureWithImages(t, nil, nil, tenantservice.NewImageOrigins(store))
+	hold, thenHold := make(chan struct{}), make(chan struct{})
+	fixture.xolo.update(func(x *fakeXolo) {
+		x.reply, x.hold = "![Avant](https://media.example.com/avant.gif)", hold
+		x.then, x.thenHold = " ![Arthur](https://media.example.com/arthur.gif)", thenHold
+	})
+	path := sentLocation(t, fixture.post(t, "/o/main/chat", url.Values{"model": {"acme/small"}, "message": {"Un GIF ?"}}))
+	fixture.store.mu.Lock()
+	replyID := fixture.store.conversations[0].messages[1].ID
+	fixture.store.mu.Unlock()
+
+	server := httptest.NewServer(fixture.handler)
+	defer server.Close()
+	req, _ := http.NewRequest(http.MethodGet, fmt.Sprintf("%s%s/replies/%d/stream", server.URL, path, replyID), nil)
+	req.Host = "demo.localhost"
+	req.AddCookie(session())
+	response, err := server.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	reader := bufio.NewReader(response.Body)
+	nextEvent := func() string {
+		t.Helper()
+		var event strings.Builder
+		for !strings.HasSuffix(event.String(), "\n\n") {
+			line, err := reader.ReadString('\n')
+			if err != nil {
+				t.Fatalf("stream ended within an event: %q", event.String())
+			}
+			event.WriteString(line)
+		}
+		return event.String()
+	}
+	assertContains(t, nextEvent(), "event: text\n", `<img src="https://media.example.com/avant.gif"`)
+
+	store.mu.Lock()
+	store.origins = nil
+	store.mu.Unlock()
+	close(hold)
+	next := nextEvent()
+	assertContains(t, next, "event: text\n", `Arthur <span class="image-blocked">Contenu tiers provenant de media.example.com retiré`)
+	refuteContains(t, next, "<img")
+
+	close(thenHold)
+	rest, _ := io.ReadAll(reader)
+	assertContains(t, string(rest), "event: done\n", `Arthur <span class="image-blocked">Contenu tiers provenant de media.example.com retiré`)
+	refuteContains(t, string(rest), "<img")
 }
 
 func TestRepliesShowNoImageWhenTheOriginsCannotBeRead(t *testing.T) {

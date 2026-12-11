@@ -131,13 +131,19 @@ templ ChatMessage(m chatdomain.Message, view MessageView) {
 	}
 }
 
-// pendingReply streams the reply's fragments, then swaps in the finished
-// message. Without JavaScript the page refreshes (RefreshWhilePending), and a
-// reply whose generation vanished can be resumed.
+// pendingReply shows the Markdown of the reply as it streams, each rendering
+// morphed into the last so that the blocks shown stay in place and only the
+// new ones fade in, then swaps in the finished message. The progress line shows its label until the first
+// text arrives, then its dots alone (globals.css). Without JavaScript the
+// page refreshes (RefreshWhilePending), and a reply whose generation
+// vanished can be resumed.
 templ pendingReply(m chatdomain.Message, view MessageView) {
-	<div hx-ext="sse" sse-connect={ view.ReplyPath + "/stream" } sse-close="done" class="contents">
-		<div class="text-[16px] leading-[26px] whitespace-pre-wrap [overflow-wrap:anywhere]" sse-swap="delta" hx-swap="beforeend" data-stream-text></div>
-		<p role="status" class="m-0 text-[14px] text-muted-foreground">{ t(ctx, "chat.generating") }</p>
+	<div hx-ext="sse,morph" sse-connect={ view.ReplyPath + "/stream" } sse-close="done" class="contents">
+		<div class="message-markdown" sse-swap="text" hx-swap="morph:innerHTML" data-stream-text></div>
+		<p role="status" class="reply-progress">
+			<span class="reply-progress-dots" aria-hidden="true"><span></span><span></span><span></span></span>
+			<span class="reply-progress-label">{ t(ctx, "chat.generating") }</span>
+		</p>
 		<div sse-swap="done" hx-target={ "#" + messageID(m) } hx-swap="outerHTML" hidden></div>
 	</div>
 	<noscript>
@@ -178,11 +184,12 @@ templ copyButton(label string) {
 	}
 }
 
-// replyHeader names the model of a reply, and the one that served it when
-// the gateway routed it elsewhere; chat.js shows its time in the member's own
-// time zone.
+// replyHeader names the model of a reply after a bot icon that marks it as
+// generated, and the one that served it when the gateway routed it elsewhere;
+// chat.js shows its time in the member's own time zone.
 templ replyHeader(m chatdomain.Message, view MessageView) {
 	<header class="flex min-w-0 items-baseline gap-2">
+		@icon.Bot(icon.Props{Size: 16, Class: "flex-none self-center text-brand", Attributes: templ.Attributes{"aria-hidden": "true", "data-reply-icon": true}})
 		<span class="truncate text-[14px] leading-5 font-semibold">{ view.ModelLabel }</span>
 		if served := ServedModel(m, view.Model, view.ModelLabel); served != "" {
 			<span class="min-w-0 truncate font-mono text-[12px] leading-4 text-muted-foreground" title={ served } data-served-model>{ t(ctx, "chat.served_by", served) }</span>
@@ -246,7 +253,7 @@ templ ChatComposer(c Composer) {
 		if c.SwapOOB {
 			hx-swap-oob="true"
 		}
-		class="flex-none px-2 pt-1.5 pb-[max(14px,env(safe-area-inset-bottom))] md:px-6"
+		class="group/composer flex-none px-2 pt-1.5 pb-[max(14px,env(safe-area-inset-bottom))] md:px-6"
 		data-composer
 	>
 		<div class="mx-auto grid max-w-[768px] gap-2">
@@ -297,8 +304,11 @@ templ ChatComposer(c Composer) {
 							@icon.Square(icon.Props{Size: 12, Class: "fill-current", Attributes: templ.Attributes{"aria-hidden": "true"}})
 						}
 					} else {
+						// chat.js marks the form busy once sent: the spinner
+						// replaces the arrow until the next page.
 						@button.Button(button.Props{Type: button.TypeSubmit, Disabled: c.Disabled, Class: roundButton + " bg-brand text-brand-foreground hover:bg-brand-hover disabled:bg-secondary-hover disabled:text-muted-foreground disabled:opacity-100", Attributes: templ.Attributes{"aria-label": t(ctx, "composer.send"), "title": t(ctx, "composer.send_title"), "data-send": true}}) {
-							@icon.ArrowUp(icon.Props{Size: 18, Attributes: templ.Attributes{"aria-hidden": "true"}})
+							@icon.ArrowUp(icon.Props{Size: 18, Class: "group-aria-busy/composer:hidden", Attributes: templ.Attributes{"aria-hidden": "true"}})
+							@icon.LoaderCircle(icon.Props{Size: 18, Class: "hidden animate-spin group-aria-busy/composer:block", Attributes: templ.Attributes{"aria-hidden": "true"}})
 						}
 					}
 				</div>

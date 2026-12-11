@@ -42,7 +42,17 @@ The server stores the message with a pending reply, redirects to the
 conversation and generates the reply in the background: it asks Xolo
 (`POST /chat/completions`, streamed) with the full history, and the page
 streams the reply as it comes (server-sent events through the htmx SSE
-extension), then renders it as sanitized Markdown with copy buttons. Leaving
+extension) as sanitized Markdown, rendered by the server from the text so far
+at most ten times a second and less often for a long reply, then shows the
+stored reply with its copy buttons and cited sources. A rendering never shows
+syntax still arriving: an emphasis or code span left open is closed, a link
+shows its text until its target ends, and an incomplete image, table header,
+fence or block marker waits for the rest of its line. Each rendering morphs
+into the previous one (the htmx idiomorph extension), so the blocks already
+shown stay in place, with their scroll and focus, and new ones fade in. Until the first text
+arrives, pulsing dots and a status label show the reply is under way;
+the dots then stay below the text until it ends. Once sent, the composer shows
+a spinner on its send button until the conversation loads. Leaving
 the page does not stop the reply; a reload follows it again, and a member
 follows at most 16 replies at once. A member generates at most four
 replies at once per instance; beyond that, a new message is refused and
