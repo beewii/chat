@@ -1365,7 +1365,7 @@ func TestAReplyNamesTheModelThatServedIt(t *testing.T) {
 	full, fragment := pageBodies(t, f.handler, path)
 	done := f.streamEvents(t, path+"/replies/2/stream", "done")
 	for _, body := range []string{full, fragment, done[len(done)-1]} {
-		assertContains(t, body, `aria-label="Réponse de Small, servie par qwen3:8b"`, `title="qwen3:8b" data-served-model>via qwen3:8b</span>`)
+		assertContains(t, body, `aria-label="Réponse de Small, servie par qwen3:8b"`, `title="qwen3:8b" data-served-model>via qwen3:8b</span>`, "data-reply-icon")
 	}
 	assertContains(t, pageRequest(t, f.handler, path+"/export", false).Body.String(), "**Small via qwen3:8b :**\n\n")
 

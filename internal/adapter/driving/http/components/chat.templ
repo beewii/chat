@@ -183,11 +183,12 @@ templ copyButton(label string) {
 	}
 }
 
-// replyHeader names the model of a reply, and the one that served it when
-// the gateway routed it elsewhere; chat.js shows its time in the member's own
-// time zone.
+// replyHeader names the model of a reply after a bot icon that marks it as
+// generated, and the one that served it when the gateway routed it elsewhere;
+// chat.js shows its time in the member's own time zone.
 templ replyHeader(m chatdomain.Message, view MessageView) {
 	<header class="flex min-w-0 items-baseline gap-2">
+		@icon.Bot(icon.Props{Size: 16, Class: "flex-none self-center text-brand", Attributes: templ.Attributes{"aria-hidden": "true", "data-reply-icon": true}})
 		<span class="truncate text-[14px] leading-5 font-semibold">{ view.ModelLabel }</span>
 		if served := ServedModel(m, view.Model, view.ModelLabel); served != "" {
 			<span class="min-w-0 truncate font-mono text-[12px] leading-4 text-muted-foreground" title={ served } data-served-model>{ t(ctx, "chat.served_by", served) }</span>
