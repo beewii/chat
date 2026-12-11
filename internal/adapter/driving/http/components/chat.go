@@ -69,6 +69,11 @@ func FailureTitle(ctx context.Context, failure chatdomain.Failure) string {
 	return failureNoticeOf(ctx, failure).Title
 }
 
+// ChatSwap is how the forms of a conversation swap the page they lead to:
+// the whole body, as a boosted navigation does, cross-faded where the
+// browser supports view transitions.
+const ChatSwap = "innerHTML transition:true"
+
 // Composer is the message form of a new or open conversation.
 type Composer struct {
 	Action string

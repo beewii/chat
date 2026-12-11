@@ -38,6 +38,7 @@
   "shell.sign_out": "Cerrar sesión",
 
   "client.shell.organization_switched": "Organización: %s",
+  "client.shell.request_failed": "La solicitud no se completó. Vuelva a intentarlo.",
 
   "page.console.label": "Consola del tenant",
   "page.console.organizations": "Organizaciones",

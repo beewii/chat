@@ -117,7 +117,7 @@ templ ChatMessage(m chatdomain.Message, view MessageView) {
 								@copyButton(t(ctx, "chat.copy_reply"))
 							}
 							if view.Latest && view.ReplyPath != "" {
-								<form method="post" action={ templ.SafeURL(view.ReplyPath + "/regenerate") } hx-boost="false" class="contents">
+								<form method="post" action={ templ.SafeURL(view.ReplyPath + "/regenerate") } hx-swap={ ChatSwap } class="contents">
 									@TooltipButton(t(ctx, "chat.regenerate"), button.Props{Type: button.TypeSubmit, Variant: button.VariantGhost, Class: messageAction}) {
 										@icon.RefreshCw(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
 									}
@@ -147,7 +147,7 @@ templ pendingReply(m chatdomain.Message, view MessageView) {
 		<div sse-swap="done" hx-target={ "#" + messageID(m) } hx-swap="outerHTML" hidden></div>
 	</div>
 	<noscript>
-		<form method="post" action={ templ.SafeURL(view.ReplyPath + "/generate") } hx-boost="false" class="flex flex-wrap items-center gap-x-3 gap-y-2 text-[14px] text-muted-foreground">
+		<form method="post" action={ templ.SafeURL(view.ReplyPath + "/generate") } class="flex flex-wrap items-center gap-x-3 gap-y-2 text-[14px] text-muted-foreground">
 			<span class="min-w-[220px] flex-1 text-pretty">{ t(ctx, "chat.reload_notice") }</span>
 			@button.Button(button.Props{Type: button.TypeSubmit, Variant: button.VariantOutline, Size: button.SizeSm}) {
 				@icon.RefreshCw(icon.Props{Attributes: templ.Attributes{"aria-hidden": "true"}})
@@ -239,16 +239,18 @@ templ failedReply(notice failureNotice) {
 	}
 }
 
-// ChatComposer renders the message form, which posts without htmx. While a
-// reply generates it offers Stop; a finished stream swaps it back
-// out of band (SwapOOB).
+// ChatComposer renders the message form. htmx posts it, one send at a time,
+// and swaps in the conversation the server answers with; without
+// JavaScript it posts as a plain form. While a reply generates it offers
+// Stop; a finished stream swaps it back out of band (SwapOOB).
 templ ChatComposer(c Composer) {
 	{{ labels := OfferedLabels(c.Models) }}
 	<form
 		id="composer-form"
 		method="post"
 		action={ templ.SafeURL(c.Action) }
-		hx-boost="false"
+		hx-swap={ ChatSwap }
+		hx-sync="this:drop"
 		enctype="multipart/form-data"
 		if c.SwapOOB {
 			hx-swap-oob="true"
@@ -304,11 +306,12 @@ templ ChatComposer(c Composer) {
 							@icon.Square(icon.Props{Size: 12, Class: "fill-current", Attributes: templ.Attributes{"aria-hidden": "true"}})
 						}
 					} else {
-						// chat.js marks the form busy once sent: the spinner
-						// replaces the arrow until the next page.
+						// htmx marks the form while it posts (htmx-request), and
+						// chat.js once the message is accepted (aria-busy): the
+						// spinner replaces the arrow until the answer swaps in.
 						@button.Button(button.Props{Type: button.TypeSubmit, Disabled: c.Disabled, Class: roundButton + " bg-brand text-brand-foreground hover:bg-brand-hover disabled:bg-secondary-hover disabled:text-muted-foreground disabled:opacity-100", Attributes: templ.Attributes{"aria-label": t(ctx, "composer.send"), "title": t(ctx, "composer.send_title"), "data-send": true}}) {
-							@icon.ArrowUp(icon.Props{Size: 18, Class: "group-aria-busy/composer:hidden", Attributes: templ.Attributes{"aria-hidden": "true"}})
-							@icon.LoaderCircle(icon.Props{Size: 18, Class: "hidden animate-spin group-aria-busy/composer:block", Attributes: templ.Attributes{"aria-hidden": "true"}})
+							@icon.ArrowUp(icon.Props{Size: 18, Class: "group-aria-busy/composer:hidden group-[.htmx-request]/composer:hidden", Attributes: templ.Attributes{"aria-hidden": "true"}})
+							@icon.LoaderCircle(icon.Props{Size: 18, Class: "hidden animate-spin group-aria-busy/composer:block group-[.htmx-request]/composer:block", Attributes: templ.Attributes{"aria-hidden": "true"}})
 						}
 					}
 				</div>

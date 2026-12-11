@@ -420,7 +420,14 @@ func (h *handler) render(w http.ResponseWriter, r *http.Request, status int, com
 }
 func (h *handler) renderPageOrFragment(w http.ResponseWriter, r *http.Request, status int, page, fragment templ.Component) {
 	if isHTMX(r) {
-		h.render(w, r, status, fragment)
+		// A page answering a boosted post, such as a refused message, is
+		// not found at the address of the post: the address stays, unless
+		// the handler replaced it.
+		if r.Method != http.MethodGet && w.Header().Get("HX-Replace-Url") == "" {
+			w.Header().Set("HX-Push-Url", "false")
+		}
+		// The fragment replaces the whole body, skip link included.
+		h.render(w, r, status, templ.Join(appcomponents.SkipLink(), fragment))
 		return
 	}
 	h.render(w, r, status, page)

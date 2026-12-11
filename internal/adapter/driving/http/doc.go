@@ -5,7 +5,14 @@
 // redirect that consumes the start token in one request. The shared layout
 // boosts every internal navigation and form submission with HTMX (hx-boost)
 // and disables the HTMX history cache, so Back reloads the page from the
-// server instead of restoring a snapshot with menus open.
+// server instead of restoring a snapshot with menus open. A fragment opens
+// with the skip link (components.SkipLink), as the page does, since it
+// replaces the whole body. A boosted request answered with an HTML error page
+// swaps it in, as the browser would without htmx (shell.js); any other
+// failure keeps the page as it was and says so in a toast. The answer to a
+// boosted post keeps the address of the page it was posted from
+// (HX-Push-Url false, renderPageOrFragment) unless the handler names another
+// (HX-Replace-Url).
 // Handlers bound their input, run with the request context and render templ
 // components. The middleware chain (security
 // headers, request ID, panic recovery, logging, body limit, cross-origin
@@ -262,9 +269,24 @@
 // reduced to letters, digits, spaces, hyphens and underscores; it lists the
 // models to name the conversation's, without reading their profiles. chat.js keeps
 // unsent drafts in localStorage by account (data-account on the shell) and
-// composer action, removes one only when its post redirects with the #sent
-// fragment, which the server adds once it stored the message, clears them all
-// at sign-out, and opens the search on Ctrl K.
+// composer action, removes one only once the server stored the message,
+// clears them all at sign-out, and opens the search on Ctrl K.
+//
+// The composer, the regenerate action and the review's confirm and edit
+// forms post through htmx and swap the body (components.ChatSwap), cross-faded
+// by a view transition where the browser has one, so the shell stays loaded.
+// An accepted message answers an htmx post with 204, the conversation to load
+// (HX-Location) and the chat-sent event (HX-Trigger) that tells chat.js the
+// draft was stored; a plain post, when htmx could not load, is redirected to
+// the conversation with the #sent fragment, which tells it the same. htmx
+// marks the composer while it posts (htmx-request), and chat.js from the
+// chat-sent event until the conversation swaps in (aria-busy): meanwhile its
+// send button shows a spinner and chat.js stops another submit before htmx
+// sees it or its text is taken for the one sent. When htmx cannot load that
+// conversation, named by the event, the browser loads it, so the stored
+// message is never posted again. A refused message gives its draft back,
+// unless the member edited it while it posted. Stop posts the composer's
+// fields without its files.
 //
 // Replies render as Markdown converted by goldmark, which shows raw HTML as
 // text, then sanitized by an allowlist (components.RenderMarkdown): no

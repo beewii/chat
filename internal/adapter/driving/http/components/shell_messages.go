@@ -8,5 +8,6 @@ import "context"
 func shellClientMessages(ctx context.Context) map[string]string {
 	return map[string]string{
 		"client.shell.organization_switched": t(ctx, "client.shell.organization_switched", "{name}"),
+		"client.shell.request_failed":        t(ctx, "client.shell.request_failed"),
 	}
 }

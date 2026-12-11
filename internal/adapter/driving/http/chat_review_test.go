@@ -134,9 +134,10 @@ func TestAHeldFirstMessageIsGivenBackWithItsModel(t *testing.T) {
 	path := f.hold(t, "Je suis Jean")
 	held := f.heldMessage(t, path)
 
-	rec := f.post(t, path+"/messages/"+strconv.FormatInt(held.ID, 10)+"/edit", nil)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("edit status=%d", rec.Code)
+	rec := f.htmxPost(t, path+"/messages/"+strconv.FormatInt(held.ID, 10)+"/edit", nil)
+	// The conversation is gone: htmx shows the new one at its own address.
+	if rec.Code != http.StatusOK || rec.Header().Get("HX-Replace-Url") != "/o/main/chat" || rec.Header().Get("HX-Push-Url") != "" {
+		t.Fatalf("edit status=%d headers=%v", rec.Code, rec.Header())
 	}
 	assertContains(t, rec.Body.String(), "Nouvelle conversation", ">Je suis Jean</textarea>", `value="acme/small" selected>Small</option>`)
 	if rec := pageRequest(t, f.handler, path, false); rec.Code != http.StatusNotFound {

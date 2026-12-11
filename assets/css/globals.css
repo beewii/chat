@@ -467,6 +467,16 @@ input[aria-hidden="true"][tabindex="-1"],
   }
 }
 
+/* The chat's forms cross-fade the page they swap in (view transitions);
+   reduced motion swaps it at once. */
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}
+
 @keyframes reply-stream-in {
   from {
     opacity: 0;

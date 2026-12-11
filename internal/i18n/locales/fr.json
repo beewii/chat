@@ -38,6 +38,7 @@
   "shell.sign_out": "Se déconnecter",
 
   "client.shell.organization_switched": "Organisation : %s",
+  "client.shell.request_failed": "La requête n'a pas abouti. Veuillez réessayer.",
 
   "page.console.label": "Console du tenant",
   "page.console.organizations": "Organisations",
