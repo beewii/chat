@@ -1,6 +1,7 @@
 package httpadapter
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"errors"
@@ -12,6 +13,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -22,12 +24,17 @@ import (
 // memoryImageOrigins is the store behind the real image origin service, so
 // the tests exercise its permission check and normalization.
 type memoryImageOrigins struct {
+	// mu guards origins between a stream's reads and a test that changes
+	// them meanwhile.
+	mu      sync.Mutex
 	origins []tenantdomain.ImageOrigin
 	actor   tenantdomain.Actor
 	listErr error
 }
 
 func (s *memoryImageOrigins) ListImageOrigins(_ context.Context, tenantID string) ([]tenantdomain.ImageOrigin, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if s.listErr != nil {
 		return nil, s.listErr
 	}
@@ -256,6 +263,50 @@ func TestStreamedRepliesShowImagesOfTheTenantOriginsOnly(t *testing.T) {
 		`Pistage <span class="image-blocked">Contenu tiers provenant de evil.example retiré`)
 	refuteContains(t, text, "evil.example/pixel.gif")
 	fixture.settle(t, path)
+}
+
+// An origin removed while a reply generates no longer shows in its final
+// rendering, which reads the origins again.
+func TestStreamedReplyEndsWithTheOriginsAsTheyNowStand(t *testing.T) {
+	store := &memoryImageOrigins{origins: []tenantdomain.ImageOrigin{{TenantID: httpTenantID, Origin: "https://media.example.com"}}}
+	fixture := newChatFixtureWithImages(t, nil, nil, tenantservice.NewImageOrigins(store))
+	hold := make(chan struct{})
+	fixture.xolo.update(func(x *fakeXolo) {
+		x.reply, x.hold = "![Arthur](https://media.example.com/arthur.gif)", hold
+	})
+	path := sentLocation(t, fixture.post(t, "/o/main/chat", url.Values{"model": {"acme/small"}, "message": {"Un GIF ?"}}))
+	fixture.store.mu.Lock()
+	replyID := fixture.store.conversations[0].messages[1].ID
+	fixture.store.mu.Unlock()
+
+	server := httptest.NewServer(fixture.handler)
+	defer server.Close()
+	req, _ := http.NewRequest(http.MethodGet, fmt.Sprintf("%s%s/replies/%d/stream", server.URL, path, replyID), nil)
+	req.Host = "demo.localhost"
+	req.AddCookie(session())
+	response, err := server.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	reader := bufio.NewReader(response.Body)
+	var text strings.Builder
+	for !strings.HasSuffix(text.String(), "\n\n") {
+		line, err := reader.ReadString('\n')
+		if err != nil {
+			t.Fatalf("stream ended before its text: %q", text.String())
+		}
+		text.WriteString(line)
+	}
+	assertContains(t, text.String(), "event: text\n", `<img src="https://media.example.com/arthur.gif"`)
+
+	store.mu.Lock()
+	store.origins = nil
+	store.mu.Unlock()
+	close(hold)
+	rest, _ := io.ReadAll(reader)
+	assertContains(t, string(rest), "event: done\n", `Arthur <span class="image-blocked">Contenu tiers provenant de media.example.com retiré`)
+	refuteContains(t, string(rest), "<img")
 }
 
 func TestRepliesShowNoImageWhenTheOriginsCannotBeRead(t *testing.T) {

@@ -198,10 +198,12 @@
 //
 // A pending reply follows GET .../replies/{rid}/stream with the htmx SSE
 // extension: "text" events carry the sanitized Markdown of the reply so far
-// (RenderMarkdown, with the tenant's image origins), rendered from the
-// fragments received at most every chatStreamRenderDelay, which grows with
-// the text so that the bytes sent per second stay bounded, and one "done" event
-// replaces the reply with the conversation from it on and swaps in, out of
+// (RenderMarkdown, with the tenant's image origins as the stream opened),
+// rendered from the fragments received at most every chatStreamRenderDelay,
+// which grows with the text so that the bytes sent per second stay bounded,
+// and stopped right before the "done" event. That one event, rendered with
+// the origins read again, replaces the reply with the conversation from it
+// on and swaps in, out of
 // band, the composer of the conversation, both as a reload renders them: a
 // message sent meanwhile from another tab arrives with its pending reply,
 // which then streams. Each event renews the write deadline, a comment keeps

@@ -59,8 +59,8 @@ func (s *eventStream) send(event, data string) error {
 
 // streamedText is the text a stream has received. It is rendered as
 // sanitized Markdown, the whole text each time, when it changed since the
-// last rendering; once closed it is rendered no more, so no rendering
-// follows the "done" event.
+// last rendering; it is closed right before the "done" event, so no
+// rendering follows it.
 type streamedText struct {
 	mu     sync.Mutex
 	text   strings.Builder
@@ -109,8 +109,8 @@ func (h *handler) streamReply(w http.ResponseWriter, r *http.Request) {
 	defer context.AfterFunc(h.replies, cancel)()
 
 	stream := &eventStream{w: w, controller: http.NewResponseController(w)}
-	ctxWithOrigins, _ := h.imageOriginsContext(r)
-	ctxWithBrand := appcomponents.WithBrand(ctxWithOrigins, h.brand)
+	streamOrigins, _ := h.imageOriginsContext(r)
+	streamCtx := appcomponents.WithBrand(streamOrigins, h.brand)
 	text := &streamedText{}
 	heartbeat := time.NewTicker(chatStreamHeartbeat)
 	defer heartbeat.Stop()
@@ -132,7 +132,7 @@ func (h *handler) streamReply(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 			case <-render.C:
-				size, err := text.render(ctxWithBrand, stream)
+				size, err := text.render(streamCtx, stream)
 				if err != nil {
 					// The member is gone or too slow: the stream ends quietly.
 					cancel()
@@ -173,7 +173,10 @@ func (h *handler) streamReply(w http.ResponseWriter, r *http.Request) {
 			state.Conversation, state.Messages, err = h.chat.Conversation(r.Context(), owner, conversationID)
 		}
 	}
-	text.close()
+	// The final rendering reads the image origins again: one removed while
+	// the reply generated no longer shows.
+	ctxWithOrigins, _ := h.imageOriginsContext(r)
+	ctxWithBrand := appcomponents.WithBrand(ctxWithOrigins, h.brand)
 	var done bytes.Buffer
 	if err != nil {
 		if ctx.Err() != nil {
@@ -204,6 +207,7 @@ func (h *handler) streamReply(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
+		text.close()
 		_ = stream.send("done", done.String())
 		return
 	}
@@ -230,6 +234,7 @@ func (h *handler) streamReply(w http.ResponseWriter, r *http.Request) {
 	if err := h.renderStreamComposer(ctxWithBrand, state, &done); err != nil {
 		return
 	}
+	text.close()
 	_ = stream.send("done", done.String())
 }
 

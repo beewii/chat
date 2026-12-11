@@ -406,17 +406,14 @@
   });
 
   // A sent message stays a draft until the next page shows the server
-  // accepted it; Stop keeps it. The composer stays busy until that page
-  // loads, its spinner in place of the send arrow, and a second send waits.
+  // accepted it; Stop keeps it. The composer shows its spinner in place of
+  // the send arrow until that page loads; a send stays possible, since the
+  // member may have cancelled the navigation.
   document.addEventListener("submit", function (event) {
     var form = event.target;
     if (form.matches("[data-composer]")) {
       var submitter = event.submitter;
       if (submitter && submitter.hasAttribute("formaction")) {
-        return;
-      }
-      if (form.getAttribute("aria-busy") === "true") {
-        event.preventDefault();
         return;
       }
       form.setAttribute("aria-busy", "true");
@@ -430,7 +427,7 @@
     }
   });
 
-  // A page restored from the back-forward cache sends again.
+  // A page restored from the back-forward cache drops the spinner.
   window.addEventListener("pageshow", function (event) {
     if (event.persisted) {
       document.querySelectorAll("[data-composer][aria-busy]").forEach(function (form) {
