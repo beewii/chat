@@ -708,10 +708,11 @@
   // shown; leaving the page posts it at once. Every deletion the member
   // confirmed stays hidden while this script runs, which boosted navigation
   // keeps: a page rendered while its post was on its way still lists it. A
-  // posted deletion is kept in sessionStorage until the server answers, and
-  // the next page posts it again, so one cut short or still on its way when
-  // the page reloads is neither lost nor shown; the route answers 404 once the
-  // conversation is gone.
+  // posted deletion is kept in sessionStorage until the server answers that
+  // the conversation is gone (404), and the next page loaded in full hides it
+  // and posts it again. A reload may read its list before a deletion it
+  // races is stored, whatever the old page heard back: a 204 therefore keeps
+  // the entry, at the cost of one more post from that next page.
   var DELETING_KEY = "chat-deleting";
   var pendingDelete = null;
   var deletions = {};
@@ -771,7 +772,11 @@
         order.splice(index, 1);
       }
       item.remove();
-      (removedSearchItems[id] = removedSearchItems[id] || []).push({ item: item, container: container, index: index });
+      // A refused deletion puts the item back; one the server answered
+      // never needs it.
+      if (!deletions[id].done) {
+        (removedSearchItems[id] = removedSearchItems[id] || []).push({ item: item, container: container, index: index });
+      }
       syncSearchGroup(container);
     });
   }
@@ -790,6 +795,12 @@
       }
       container.insertBefore(removed.item, next && next.parentElement === container ? next : null);
       syncSearchGroup(container);
+      // The dialog filters the item back in with its current query.
+      var root = container.closest("[cmdk-root]");
+      var input = root && root.querySelector("[cmdk-input]");
+      if (input) {
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      }
     });
     delete removedSearchItems[id];
   }
@@ -821,12 +832,10 @@
         if (response.status !== 204 && response.status !== 404) {
           throw new Error(String(response.status));
         }
-        // An answer reaching a page being left keeps the stored deletion:
-        // the next page, which may have read its list before the deletion
-        // was stored, hides it and posts it again.
-        if (!leaving) {
+        if (response.status === 404) {
           unstoreDeleting(deletion.id);
         }
+        deletion.done = true;
         forgetDraft(deletion.draftKey);
         delete removedSearchItems[deletion.id];
         deletionItems(deletion.id).forEach(function (item) {
@@ -911,6 +920,7 @@
         }
       }
     };
+    deletion.undo = undo;
     var shown = toast(message("client.chat.deleted"), undo);
     // Without a notice to undo from, the deletion waits UNDO_DELAY alone.
     if (!shown) {
@@ -922,9 +932,15 @@
     }
   });
 
+  // A page restored from the back-forward cache keeps its toasts: the one of
+  // a deletion posted here closes, as Annuler can no longer undo it.
   window.addEventListener("pagehide", function () {
     leaving = true;
+    var deletion = pendingDelete;
     sendDelete(true);
+    if (deletion && deletion.undo && deletion.undo.id && window.templ && window.templ.toast) {
+      window.templ.toast.close(deletion.undo.id);
+    }
   });
 
   window.addEventListener("pageshow", function () {
@@ -1143,6 +1159,10 @@
       announce(title.textContent.trim());
     }
   }
+
+  // Content swapped in is settled, and htmx:load sent, a moment later: a
+  // deletion is hidden at once, before the page paints it.
+  document.addEventListener("htmx:afterSwap", hideDeletions);
 
   // A boosted navigation loads a conversation without a page load: it opens
   // at its end as well.
